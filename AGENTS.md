@@ -4,8 +4,8 @@ Rank books, movies, TV and imported lists with head-to-head comparisons. Next.js
 
 ## Branches and releases
 
-- `dev` is staging, `main` is production. Both deploy automatically on Vercel when pushed; no other branch deploys.
-- Cut feature branches from `dev` with a bare slug (`pwa`, not `feature/pwa`). Open pull requests into `dev`, with `Closes #N` in the body.
+- `dev` is the default branch and where work happens; the main checkout (`~/Projects/swipe-sort`) stays on `dev`. `dev` is staging, `main` is production. Both deploy automatically on Vercel when pushed; no other branch deploys.
+- Cut feature branches from `dev` with a bare slug (`pwa`, not `feature/pwa`). Open pull requests into `dev`, with `Closes #N` in the body (the issue closes when it lands on `dev`, i.e. on staging; it reaches production at the next release).
 - Never push to `main` except the release fast-forward: `git push origin dev:main`, once CI is green on that commit.
 - `dev` may be tidied with `git push --force-with-lease` before a release; `main` never.
 - CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on every pull request and on pushes to `main` and `dev`; both branches require it.
