@@ -15,7 +15,7 @@ Source: <https://github.com/justmytwospence/swipe-sort>.
 ## Appearance and Methodology
 
 - **Appearance**: Account → Appearance offers System (the default, which follows the device's light or dark setting live), Light and Dark; the signed-out page has the same choice as a compact Theme select. The choice is kept only in this browser's local storage (`swipesort:theme`), never on the server, and a small inline script applies it before first paint. Every route, including public share pages, follows it.
-- **Methodology**: `/methodology` explains how comparisons become a ranking and where it is uncertain. It is linked from the navigation rail and mobile tab bar, Account, the signed-out page's footer, public share pages and each chart's About dialog.
+- **Methodology**: `/methodology` explains how comparisons become a ranking and where it is uncertain. It is linked from Account, the signed-out page's footer, public share pages and each chart's About dialog.
 
 ## Stack
 
