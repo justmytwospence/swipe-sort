@@ -10,6 +10,7 @@ import { useTraktSync } from "@/client/trakt";
 import { accountName, automaticName } from "./accountName";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
+import { InstallApp } from "./InstallApp";
 import { ThemePicker } from "./Theme";
 import "./account.css";
 
@@ -272,6 +273,7 @@ export function Account() {
         <div className="account-body">
           <ThemePicker />
           <p className="faint account-fine">System follows your device. Saved in this browser only.</p>
+          <InstallApp />
         </div>
       </section>
 
