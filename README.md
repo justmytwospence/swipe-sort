@@ -1,5 +1,7 @@
 # SwipeSort
 
+[![ci](https://github.com/justmytwospence/swipe-sort/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/justmytwospence/swipe-sort/actions/workflows/ci.yml) · [swipesort.net](https://swipesort.net)
+
 Compare two at a time to rank books, movies, TV shows and your own lists. SwipeSort shows you two items, learns your ordering from what you pick, and turns it into a ranking or tier list you can refine and group into piles (best sci-fi, favorite comfort reads, every season of a show, ...). Book piles can optionally be published as a frozen, shareable page.
 
 Where the items come from:
