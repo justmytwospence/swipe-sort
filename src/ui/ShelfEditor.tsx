@@ -295,9 +295,13 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
   const me = useMe();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server wants a fresh sign-in before linking: verify on the service's Account row.
+  const [reauthAsked, setReauth] = useState(false);
+  const reauth = reauthAsked || me?.account.recentAuth === false;
   const label = PROVIDER_LABEL[provider];
   const copy = copyForUnit(unit);
   const available = me?.connections?.[provider]?.available ?? false;
+  const row = `/account#connection-${provider}`;
   const connect = async () => {
     setBusy(true);
     setError(null);
@@ -305,7 +309,8 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
       const { url } = await post<{ url: string }>(`/api/account/link/${provider}`, {});
       window.location.assign(url);
     } catch (e) {
-      setError(e instanceof ApiError && e.code === "reauth" ? `For your safety, sign in again on your Account page, then connect ${label}.` : e instanceof ApiError ? e.message : `Couldn't connect ${label}. Check your connection and try again.`);
+      if (e instanceof ApiError && e.code === "reauth") setReauth(true);
+      else setError(e instanceof ApiError ? e.message : `Couldn't connect ${label}. Check your connection and try again.`);
       setBusy(false);
     }
   };
@@ -315,13 +320,23 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
       <p>
         {available
           ? `Your ${copy.plural} come from ${label}. Connect it, and once your library arrives you can build this pile from it.`
-          : `${label} isn't available on this server right now, so there are no ${copy.plural} to rank yet.`}
+          : `${label} is not configured on this server, so there are no ${copy.plural} to rank yet.`}
       </p>
       <div className="ed-connect-actions">
-        {available && (
+        {available && !reauth && (
           <button type="button" className="btn primary" disabled={busy} onClick={() => void connect()}>
             {busy ? "Connecting…" : `Connect ${label}`}
           </button>
+        )}
+        {available && reauth && (
+          <Link className="btn primary" href={row}>
+            Verify your sign-in to connect {label}
+          </Link>
+        )}
+        {!available && (
+          <Link className="btn" href={row}>
+            {label} setup
+          </Link>
         )}
         {onImport && (
           <button type="button" className="btn" onClick={onImport}>
@@ -331,7 +346,7 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
       </div>
       {error && (
         <p className="ed-error" role="alert">
-          {error} {error.startsWith("For your safety") && <Link href="/account">Account</Link>}
+          {error}
         </p>
       )}
     </div>

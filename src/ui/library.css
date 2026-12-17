@@ -596,8 +596,40 @@
 .lb-empty-actions .btn {
   min-height: 44px;
 }
+/* Connect, Reconnect or set up a missing service: compact, beside the collections, wrapping on phones. */
+.lb-connect {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+.lb-connect a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--line-3);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lb-connect a:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
 @media (max-width: 760px) {
   .lb-seg button {
+    min-height: 44px;
+  }
+  .lb-connect {
+    margin-left: 0;
+  }
+  .lb-connect a {
     min-height: 44px;
   }
 }

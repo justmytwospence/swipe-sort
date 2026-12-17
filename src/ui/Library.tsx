@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, Plus, RefreshCw, Search, X } from "lucide-react";
-import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me } from "@/client/library";
+import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me, type ProviderId } from "@/client/library";
 import { useShelves } from "@/client/shelves";
 import { ApiError, patch as apiPatch } from "@/client/api";
 import { hasWatchStatus, isSpecial, mediaTitle, watchStatusesFor, type MediaItem, type MediaUnit, type TvUnit } from "@/domain/media";
@@ -502,6 +502,44 @@ function collectionsFor(me: Me | null, bookCount: number, imports: number): Coll
   return out;
 }
 
+type ServiceLink = { provider: ProviderId; label: string; href: string; kind: "connect" | "reconnect" | "setup" };
+
+/**
+ * Links to a service's row on Account: Reconnect one that was lost or disconnected, and Connect the other
+ * service of a Hardcover-only or Trakt-only account ("setup" when this server hasn't configured it).
+ */
+export function serviceLinks(me: Me | null): ServiceLink[] {
+  const c = me?.connections;
+  if (!c?.hardcover || !c.trakt) return [];
+  const out: ServiceLink[] = [];
+  for (const [p, other] of [
+    ["hardcover", "trakt"],
+    ["trakt", "hardcover"],
+  ] as const) {
+    const name = p === "hardcover" ? "Hardcover" : "Trakt";
+    const href = `/account#connection-${p}`;
+    const lost = c[p].state === "reconnect" || c[p].state === "disconnected";
+    const missing = c[p].state === "none" && c[other].state !== "none";
+    if (!lost && !missing) continue;
+    if (!c[p].available) out.push({ provider: p, label: `${name} setup`, href, kind: "setup" });
+    else out.push({ provider: p, label: `${lost ? "Reconnect" : "Connect"} ${name}`, href, kind: lost ? "reconnect" : "connect" });
+  }
+  return out;
+}
+
+function ServiceLinks({ links }: { links: ServiceLink[] }) {
+  return (
+    <div className="lb-connect" role="group" aria-label="Services">
+      {links.map((l) => (
+        <Link key={l.provider} href={l.href}>
+          {l.kind === "connect" ? <Plus size={14} aria-hidden /> : l.kind === "reconnect" ? <RefreshCw size={14} aria-hidden /> : null}
+          {l.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
     <div className="lb-seg" role="group" aria-label={label}>
@@ -532,8 +570,9 @@ export function Library() {
   const current = picked && available.includes(picked) ? picked : (available[0] ?? null);
   const importId = importPick && imports.some((i) => i.id === importPick) ? importPick : (imports[0]?.id ?? null);
 
+  const links = serviceLinks(me);
   const switcher =
-    available.length > 1 || current === "tv" || (current === "imports" && imports.length > 1) ? (
+    available.length > 1 || current === "tv" || (current === "imports" && imports.length > 1) || links.length > 0 ? (
       <div className="lb-switch">
         {available.length > 1 && <Seg<Collection> label="Collection" value={current!} options={available.map((c) => ({ value: c, label: COLLECTION_LABEL[c] }))} onChange={setPicked} />}
         {current === "tv" && <Seg<TvUnit> label="TV unit" value={tvUnit} options={TV_UNITS_SHOWN} onChange={setTvUnit} />}
@@ -549,6 +588,7 @@ export function Library() {
             </select>
           </label>
         )}
+        {links.length > 0 && <ServiceLinks links={links} />}
       </div>
     ) : null;
 
@@ -569,7 +609,7 @@ export function Library() {
             <Link className="btn primary" href="/new?type=item">
               Import file
             </Link>
-            <Link className="btn" href="/account">
+            <Link className="btn" href="/account#connections">
               Connect a service
             </Link>
           </div>

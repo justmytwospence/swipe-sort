@@ -148,9 +148,9 @@ function TraktBanner() {
       <div className="banner" role="status">
         <span>SwipeSort lost access to your Trakt history. Your piles are safe.</span>
         <span className="spacer" />
-        <a className="btn small brass" href="/api/auth/trakt/start">
+        <Link className="btn small brass" href="/account#connection-trakt">
           Reconnect Trakt
-        </a>
+        </Link>
       </div>
     );
   if (sync.error && trakt?.connected)

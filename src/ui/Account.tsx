@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
 import { api, ApiError, del, post } from "@/client/api";
 import { loadMe, useMe, useSync, type Connection, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
+import { useTraktSync } from "@/client/trakt";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
 import { ThemePicker } from "./Theme";
@@ -46,6 +47,39 @@ const KEYS: { title: string; rows: [string[], string][] }[] = [
 
 const LABEL: Record<ProviderId, string> = { hardcover: "Hardcover", trakt: "Trakt" };
 const START: Record<ProviderId, string> = { hardcover: "/api/auth/start?return=/account", trakt: "/api/auth/trakt/start?return=/account" };
+/** What each service brings, shown as the connection row's heading. */
+const DESCRIBE: Record<ProviderId, string> = { hardcover: "Hardcover · Books", trakt: "Trakt · Movies and TV" };
+/** For whoever runs the server: what to set when a service isn't configured. */
+const SETUP: Record<ProviderId, string> = {
+  hardcover: "set HARDCOVER_CLIENT_ID and HARDCOVER_CLIENT_SECRET from your Hardcover developer app",
+  trakt: "set TRAKT_CLIENT_ID to the Client ID of your Trakt app",
+};
+/** Deep-link targets on this page: the Connections section and one row per service. */
+const ANCHORS = new Set(["connections", "connection-hardcover", "connection-trakt"]);
+/** The service a fresh sign-in was for, so the page comes back to its Connect action. */
+const NEXT_LINK = "bs_link_next";
+
+type SyncDriver = ReturnType<typeof useSync>;
+
+function rememberNextLink(provider: ProviderId | undefined) {
+  if (!provider) return;
+  try {
+    sessionStorage.setItem(NEXT_LINK, provider);
+  } catch {
+    /* storage off: the page still opens on Account */
+  }
+}
+
+/** The service whose Connect action a just-finished fresh sign-in was for, consumed once. */
+function takeNextLink(): ProviderId | null {
+  try {
+    const p = sessionStorage.getItem(NEXT_LINK);
+    sessionStorage.removeItem(NEXT_LINK);
+    return p === "hardcover" || p === "trakt" ? p : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Outcomes of a provider link, reported back on /account by the OAuth callback. */
 export function linkMessage(params: URLSearchParams): { ok: boolean; text: string } | null {
@@ -72,7 +106,12 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { y
 export function Account() {
   const me = useMe();
   const sync = useSync();
+  const traktSync = useTraktSync();
   const [confirm, setConfirm] = useState(false);
+  const [verified, setVerified] = useState<ProviderId | null>(null);
+  const meRef = useRef(me);
+  meRef.current = me;
+  const ready = !!me;
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,9 +121,32 @@ export function Account() {
     const m = linkMessage(new URLSearchParams(window.location.search));
     if (m) {
       setNotice(m);
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
   }, []);
+
+  // Deep links (#connections, #connection-trakt, #connection-hardcover) and the return from a fresh
+  // sign-in: once the account has loaded, bring the row into view with its heading and focus it.
+  useEffect(() => {
+    if (!ready) return;
+    const go = (initial: boolean) => {
+      const next = initial && meRef.current?.account.recentAuth ? takeNextLink() : null;
+      const id = next ? `connection-${next}` : window.location.hash.slice(1);
+      if (!ANCHORS.has(id)) return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+      if (next) setVerified(next);
+    };
+    const frame = requestAnimationFrame(() => go(true));
+    const onHash = () => go(false);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, [ready]);
 
   const leave = async () => {
     await forgetAccount();
@@ -148,16 +210,16 @@ export function Account() {
 
       {me && <SignInMethods me={me} />}
 
-      <section className="account-sec" aria-labelledby="acct-conn">
+      <section className="account-sec account-anchor" id="connections" tabIndex={-1} aria-labelledby="acct-conn">
         <h2 id="acct-conn">Connections</h2>
         <div className="account-body">
           {me ? (
             <>
-              {(["hardcover", "trakt"] as const).map((p) =>
-                me.connections[p].available || me.connections[p].state !== "none" ? <ConnectionRow key={p} provider={p} me={me} sync={p === "hardcover" ? sync : null} /> : null,
-              )}
+              {(["hardcover", "trakt"] as const).map((p) => (
+                <ConnectionRow key={p} provider={p} me={me} sync={p === "hardcover" ? sync : traktSync} verified={verified === p} />
+              ))}
               <p className="faint account-fine">Connections are read-only. SwipeSort never changes your data on these services.</p>
-              {(me.connections.trakt.available || me.connections.trakt.state !== "none") && <p className="faint account-fine">SwipeSort uses Trakt but is not endorsed or certified by Trakt.</p>}
+              <p className="faint account-fine">SwipeSort uses Trakt but is not endorsed or certified by Trakt.</p>
             </>
           ) : (
             <p className="muted">Loading…</p>
@@ -230,8 +292,11 @@ export function Account() {
   );
 }
 
-/** Changing sign-in methods needs a recent sign-in; offer the linked methods to sign in again. */
-function Reauth({ me }: { me: Me }) {
+/**
+ * Changing sign-in methods or connecting a service needs a recent sign-in; offer the linked methods to
+ * sign in again. `next` is the service to come back to: its Connect action is focused on return.
+ */
+function Reauth({ me, text, next }: { me: Me; text?: string; next?: ProviderId }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const again = async () => {
@@ -239,6 +304,7 @@ function Reauth({ me }: { me: Me }) {
     setError(null);
     try {
       await runPasskey("login");
+      rememberNextLink(next);
       await loadMe(true);
       window.location.reload();
     } catch (e) {
@@ -249,7 +315,7 @@ function Reauth({ me }: { me: Me }) {
   const providers = (["hardcover", "trakt"] as const).filter((p) => me.connections[p].connected && me.connections[p].available);
   return (
     <div className="account-reauth" role="note">
-      <p>To add or remove a sign-in method or connect a service, sign in again first. This proves it&apos;s still you.</p>
+      <p>{text ?? "To add or remove a sign-in method or connect a service, sign in again first."} This proves it&apos;s still you.</p>
       <div className="account-actions">
         {me.passkeys.length > 0 && (
           <button className="btn small" onClick={() => void again()} disabled={busy}>
@@ -257,7 +323,7 @@ function Reauth({ me }: { me: Me }) {
           </button>
         )}
         {providers.map((p) => (
-          <a key={p} className="btn small" href={START[p]}>
+          <a key={p} className="btn small" href={START[p]} onClick={() => rememberNextLink(next)}>
             Sign in again with {LABEL[p]}
           </a>
         ))}
@@ -358,13 +424,25 @@ function SignInMethods({ me }: { me: Me }) {
   );
 }
 
-function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; sync: ReturnType<typeof useSync> | null }) {
+function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId; me: Me; sync: SyncDriver; verified: boolean }) {
   const c: Connection = me.connections[provider];
   const label = LABEL[provider];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  // The server asked for a fresh sign-in, even if this page still thought the last one was recent.
+  const [reauth, setReauth] = useState<"connect" | "disconnect" | null>(null);
+  const connectRef = useRef<HTMLButtonElement>(null);
   const others = me.passkeys.length + (["hardcover", "trakt"] as const).filter((p) => p !== provider && me.connections[p].connected).length;
+  // Never linked or disconnected by the owner, on a server where the service is configured.
+  const linkable = c.available && (c.state === "none" || c.state === "disconnected");
+  const verb = c.state === "disconnected" ? "Reconnect" : "Connect";
+  const proof = linkable && (!me.account.recentAuth || reauth === "connect") ? "connect" : reauth === "disconnect" && c.connected ? "disconnect" : null;
+
+  // Back from a fresh sign-in made for this service: its Connect action is the obvious next step.
+  useEffect(() => {
+    if (verified) connectRef.current?.focus();
+  }, [verified]);
 
   const connect = async () => {
     setBusy(true);
@@ -373,7 +451,8 @@ function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; s
       const { url } = await post<{ url: string }>(`/api/account/link/${provider}`, {});
       window.location.assign(url);
     } catch (e) {
-      setError(e instanceof ApiError && e.code === "reauth" ? `Sign in again (above) before connecting ${label}.` : e instanceof Error ? e.message : `Couldn't connect ${label}.`);
+      if (e instanceof ApiError && e.code === "reauth") setReauth("connect");
+      else setError(e instanceof Error ? e.message : `Couldn't connect ${label}.`);
       setBusy(false);
     }
   };
@@ -383,9 +462,13 @@ function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; s
     try {
       await api("DELETE", `/api/account/link/${provider}`, { confirmed: true });
       setConfirm(false);
+      setReauth(null);
       await loadMe(true);
     } catch (e) {
-      setError(e instanceof ApiError && e.code === "reauth" ? `Sign in again (above) before disconnecting ${label}.` : e instanceof Error ? e.message : `Couldn't disconnect ${label}.`);
+      if (e instanceof ApiError && e.code === "reauth") {
+        setConfirm(false);
+        setReauth("disconnect");
+      } else setError(e instanceof Error ? e.message : `Couldn't disconnect ${label}.`);
     } finally {
       setBusy(false);
     }
@@ -395,36 +478,26 @@ function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; s
     c.state === "connected"
       ? `Connected${c.username ? ` as ${c.username}` : ""}`
       : c.state === "reconnect"
-        ? `SwipeSort lost access${c.username ? ` to ${c.username}` : ""}. Your piles are safe; reconnect to sync again.`
+        ? `SwipeSort lost access${c.username ? ` to ${c.username}` : ""}. Your piles are safe; reconnect the same ${label} account to sync again.`
         : c.state === "disconnected"
           ? `Disconnected. Your piles and imported library stay here; reconnect the same ${label} account to resume.`
           : c.available
             ? "Not connected"
-            : "Not available right now";
-  const syncLine =
-    provider === "hardcover" && sync && c.connected
-      ? sync.running
-        ? `Importing… ${sync.status?.run?.fetched ?? 0} books so far`
-        : c.lastSyncedAt
-          ? `Last synced ${ago(c.lastSyncedAt)}`
-          : "Not synced yet"
-      : c.connected && c.lastSyncedAt
-        ? `Last synced ${ago(c.lastSyncedAt)}`
-        : null;
-  const syncError = provider === "hardcover" && sync?.error && !sync.running ? (sync.error === "reconnect" ? "reconnect needed" : sync.error) : null;
+            : "Not configured on this server";
+  const noun = provider === "hardcover" ? "books" : "items";
+  const syncLine = c.connected ? (sync.running ? `Importing… ${sync.status?.run?.fetched ?? 0} ${noun} so far` : c.lastSyncedAt ? `Last synced ${ago(c.lastSyncedAt)}` : "Not synced yet") : null;
+  const syncError = c.connected && sync.error && !sync.running ? (sync.error === "reconnect" ? "reconnect needed" : sync.error) : null;
+  const anchor = `connection-${provider}`;
 
   return (
-    <div className="account-conn">
+    <div className="account-conn account-anchor" id={anchor} tabIndex={-1} role="group" aria-labelledby={`${anchor}-h`}>
       <div className="account-row">
         <div>
-          <b>{label}</b>
+          <h3 id={`${anchor}-h`}>{DESCRIBE[provider]}</h3>
           <p className={c.state === "reconnect" ? "account-error" : "muted"}>{status}</p>
-          {syncLine && (
-            <p className="muted">
-              {syncLine}
-              {syncError ? ` · ${syncError}` : ""}
-            </p>
-          )}
+          {!c.available && c.state !== "none" && <p className="muted">Not configured on this server</p>}
+          {syncLine && <p className="muted">{syncLine}</p>}
+          {syncError && <p className="account-error">Sync stopped: {syncError}</p>}
         </div>
         <div className="account-actions inline">
           {c.state === "reconnect" && c.available && (
@@ -432,14 +505,14 @@ function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; s
               Reconnect {label}
             </a>
           )}
-          {provider === "hardcover" && sync && c.state === "connected" && (
+          {c.state === "connected" && c.available && (
             <button className="btn small" onClick={() => void sync.start()} disabled={sync.running}>
               <RefreshCw size={14} className={sync.running ? "spin" : undefined} /> Sync now
             </button>
           )}
-          {(c.state === "none" || c.state === "disconnected") && c.available && (
-            <button className="btn small" onClick={() => void connect()} disabled={busy}>
-              {c.state === "disconnected" ? `Reconnect ${label}` : `Connect ${label}`}
+          {linkable && !proof && (
+            <button ref={connectRef} className={`btn small${verified ? " primary" : ""}`} onClick={() => void connect()} disabled={busy}>
+              {verb} {label}
             </button>
           )}
           {c.connected && (
@@ -449,6 +522,20 @@ function ConnectionRow({ provider, me, sync }: { provider: ProviderId; me: Me; s
           )}
         </div>
       </div>
+      {!c.available && (
+        <details className="account-setup">
+          <summary>{label} setup</summary>
+          <p className="muted">
+            {label} isn&apos;t configured on this server. Whoever runs it needs to {SETUP[provider]}, then restart SwipeSort. Your account and piles stay as they are.
+          </p>
+        </details>
+      )}
+      {verified && linkable && !proof && (
+        <p className="account-next" role="status">
+          You&apos;re verified. Press {verb} {label} to finish.
+        </p>
+      )}
+      {proof && <Reauth me={me} next={proof === "connect" ? provider : undefined} text={`Verify your sign-in to ${proof === "connect" ? verb.toLowerCase() : "disconnect"} ${label}.`} />}
       {error && !confirm && (
         <p className="account-error" role="alert">
           {error}

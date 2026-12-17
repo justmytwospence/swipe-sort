@@ -152,6 +152,43 @@
 .account-conn:first-child {
   padding-top: 0;
 }
+/* Deep-link targets (#connections, #connection-trakt, ...): land with the heading in view and show where focus went. */
+.account-anchor {
+  scroll-margin-top: 16px;
+}
+.account-anchor:focus {
+  outline: none;
+}
+.account-conn.account-anchor:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+.account-conn h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.account-setup {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.account-setup summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+.account-setup p {
+  max-width: 60ch;
+}
+.account-next {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ok);
+}
 .account-actions.inline {
   margin-top: 0;
 }
@@ -194,6 +231,7 @@
   }
   .account-row .btn,
   .account-actions .btn,
+  .account-setup summary,
   .account-methods .btn,
   .account a.account-method {
     min-height: 44px;

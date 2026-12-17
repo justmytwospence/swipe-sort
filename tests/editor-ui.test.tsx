@@ -36,11 +36,11 @@ installDomPolyfills();
 const ACCOUNT = "00000000-0000-4000-8000-0000000000ed";
 type State = "connected" | "none";
 
-function meWith(hardcover: State, trakt: State): Me {
-  const c = (state: State) => ({ available: true, state, connected: state === "connected", username: state === "connected" ? "tester" : null, lastSyncedAt: state === "connected" ? new Date(0).toISOString() : null });
+function meWith(hardcover: State, trakt: State, opts: { traktAvailable?: boolean; recentAuth?: boolean } = {}): Me {
+  const c = (state: State, available = true) => ({ available, state, connected: state === "connected", username: state === "connected" ? "tester" : null, lastSyncedAt: state === "connected" ? new Date(0).toISOString() : null });
   return {
-    account: { id: ACCOUNT, username: "tester", grantLost: false, lastSyncedAt: null, libraryRevision: 1, recentAuth: true },
-    connections: { hardcover: c(hardcover), trakt: c(trakt) },
+    account: { id: ACCOUNT, username: "tester", grantLost: false, lastSyncedAt: null, libraryRevision: 1, recentAuth: opts.recentAuth ?? true },
+    connections: { hardcover: c(hardcover), trakt: c(trakt, opts.traktAvailable ?? true) },
     passkeys: [],
     publishing: false,
   };
@@ -85,6 +85,8 @@ type Sent = { method: string; url: string; body: unknown };
 let sent: Sent[];
 let me: Me;
 let payloads: Record<string, ShelfPayload>;
+/** The answer to POST /api/account/link/:provider. */
+let linkAnswer: { status: number; body: unknown };
 
 function stubServer() {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -103,13 +105,13 @@ function stubServer() {
     const one = /^\/api\/shelves\/([^/]+)$/.exec(url.pathname);
     if (one && method === "GET") return payloads[one[1]] ? json(200, payloads[one[1]]) : json(404, { error: "not_found" });
     if (one && method === "PATCH") return json(200, { revision: 2 });
-    if (url.pathname.startsWith("/api/account/link/")) return json(200, { url: "https://trakt.example/oauth/authorize?x=1" });
+    if (url.pathname.startsWith("/api/account/link/")) return json(linkAnswer.status, linkAnswer.body);
     return json(404, { error: "not_found" });
   });
 }
 
-async function signIn(hardcover: State, trakt: State) {
-  me = meWith(hardcover, trakt);
+async function signIn(hardcover: State, trakt: State, opts: Parameters<typeof meWith>[2] = {}) {
+  me = meWith(hardcover, trakt, opts);
   await act(async () => {
     await loadMe(true);
     await reloadLibrary();
@@ -123,6 +125,7 @@ function at(url: string) {
 beforeEach(() => {
   sent = [];
   payloads = {};
+  linkAnswer = { status: 200, body: { url: "https://trakt.example/oauth/authorize?x=1" } };
   stubServer();
   setStoreAccount(ACCOUNT);
 });
@@ -282,6 +285,75 @@ describe("New pile", () => {
     at("/new?type=book");
     render(<ShelfEditor mode="create" />);
     await screen.findByRole("heading", { name: "Connect Hardcover first" });
+  });
+});
+
+describe("New pile: connecting Trakt", () => {
+  const linked = () => sent.filter((x) => x.method === "POST" && x.url === "/api/account/link/trakt");
+
+  it("Movies and every TV unit link to Trakt setup when this server hasn't configured it, and keep the file import", async () => {
+    await signIn("connected", "none", { traktAvailable: false });
+    for (const type of ["movie", "show", "season", "episode"]) {
+      at(`/new?type=${type}`);
+      render(<ShelfEditor mode="create" />);
+      await screen.findByRole("heading", { name: "Connect Trakt first" });
+      expect(screen.getByText(/Trakt is not configured on this server/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Connect Trakt" })).toBeNull();
+      expect(screen.getByRole("link", { name: "Trakt setup" }).getAttribute("href")).toBe("/account#connection-trakt");
+      expect(screen.getByRole("button", { name: "Import a file instead" })).toBeTruthy();
+      cleanup();
+    }
+    at("/new?type=movie");
+    render(<ShelfEditor mode="create" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Import a file instead" }));
+    expect(screen.getByRole("button", { name: "Choose a file" })).toBeTruthy();
+    expect(linked()).toHaveLength(0);
+  });
+
+  it("a configured, never-linked Trakt connects directly from Movies and from TV", async () => {
+    await signIn("connected", "none");
+    vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom can't navigate to the provider
+    for (const type of ["movie", "season"]) {
+      at(`/new?type=${type}`);
+      render(<ShelfEditor mode="create" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Connect Trakt" }));
+      cleanup();
+    }
+    await waitFor(() => expect(linked()).toHaveLength(2));
+    expect(linked()[0].body).toEqual({});
+  });
+
+  it("a server reauth answer, or a stale sign-in, sends the user to verify on the Trakt row", async () => {
+    await signIn("connected", "none");
+    linkAnswer = { status: 403, body: { error: "reauth", message: "For your safety, sign in again before changing how you sign in." } };
+    at("/new?type=movie");
+    render(<ShelfEditor mode="create" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Trakt" }));
+    const verify = await screen.findByRole("link", { name: "Verify your sign-in to connect Trakt" });
+    expect(verify.getAttribute("href")).toBe("/account#connection-trakt");
+    expect(screen.queryByRole("button", { name: "Connect Trakt" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Import a file instead" })).toBeTruthy();
+    cleanup();
+
+    await signIn("connected", "none", { recentAuth: false });
+    sent = [];
+    at("/new?type=show");
+    render(<ShelfEditor mode="create" />);
+    expect((await screen.findByRole("link", { name: "Verify your sign-in to connect Trakt" })).getAttribute("href")).toBe("/account#connection-trakt");
+    expect(screen.queryByRole("button", { name: "Connect Trakt" })).toBeNull();
+    expect(linked()).toHaveLength(0);
+  });
+
+  it("a disconnected Trakt library still opens for editing", async () => {
+    me = { ...meWith("connected", "connected"), connections: { ...meWith("connected", "connected").connections, trakt: { available: true, state: "disconnected", connected: false, username: "tester", lastSyncedAt: new Date(0).toISOString() } } };
+    await act(async () => {
+      await loadMe(true);
+    });
+    payloads.m2 = { ...makePayload({ unit: "movie" }), shelf: { ...makePayload({ unit: "movie" }).shelf, id: "m2", name: "Kept films" } };
+    render(<ShelfEditor mode="edit" shelfId="m2" />);
+    await screen.findByRole("heading", { name: "Edit pile" });
+    expect(screen.queryByRole("heading", { name: "Connect Trakt first" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
   });
 });
 

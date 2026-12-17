@@ -51,8 +51,9 @@ Trakt powers movies and TV. Read Trakt's [app registration guide](https://develo
 1. Prerequisites: a Trakt account linked to a **verified GitHub account** (connected once from the Developer panel). Trakt's terms also ask app owners to watch the [trakt/trakt-api](https://github.com/trakt/trakt-api) repository on GitHub for API announcements.
 2. Create a new API app at <https://developer.trakt.tv/apps>. For this Mac: name `SwipeSort Local`, redirect URI exactly `http://localhost:3000/api/auth/trakt/callback` (for another origin, `$APP_ORIGIN/api/auth/trakt/callback`). SwipeSort asks for no extra permissions (no check-in or scrobble).
 3. The app starts in **Development**: it works on localhost for you and up to 16 people you invite in Trakt. Making it available to anyone else needs Trakt's **production review**, which also requires an HTTPS origin. Nothing in this repository requests that review.
-4. Copy the app's **Client ID** (64 lowercase hex characters; it is public). SwipeSort uses PKCE and never needs the client secret, so don't store it anywhere.
-5. Locally on a Mac, put the client ID in `~/Library/Application Support/Bookswipe/trakt-client-id` (a plain file you own; not a secret). Elsewhere, set `TRAKT_CLIENT_ID`. Without it, Trakt stays switched off and everything else keeps working.
+4. Copy the app's **Client ID** exactly as Trakt shows it (it is public; keep its letter case). SwipeSort accepts 16 to 128 letters, digits, `-` and `_`, the same check the server applies. It uses PKCE and never needs the client secret, so don't store it anywhere.
+5. Locally on a Mac, put the client ID on the first line of `~/Library/Application Support/Bookswipe/trakt-client-id` (a plain file you own; not a secret). Elsewhere, set `TRAKT_CLIENT_ID`. Restart SwipeSort after setting it. Without it, Trakt stays switched off (Account shows it as not configured on this server) and everything else keeps working.
+6. Already using SwipeSort with Hardcover? Don't sign out or start a new account: open **Account → Connections → Connect Trakt** (Library and New pile link there too) and approve SwipeSort on Trakt. Movies and TV join the same account, next to your books. If SwipeSort asks you to verify your sign-in first, do it right there, then press Connect Trakt again.
 
 SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served only to that account through `/api/artwork/:id`. Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
 
@@ -68,7 +69,7 @@ Prerequisites: `brew install postgresql@17` (it does not need to be on `PATH` or
 
 1. Register a Hardcover developer app at <https://hardcover.app/account/developer-apps/new>: confidential web app, home `http://localhost:3000`, redirect URI `http://localhost:3000/api/auth/callback`, scopes `read:me:content read:library read:lists read:catalog:data`. (An app registered earlier as `Bookswipe Local` keeps working; there is no need to rename it.)
 2. In Bitwarden, keep a login named `BookswipeLocal` whose password is 64 random letters and digits (the grant-encryption key material) and with hidden custom fields `HARDCOVER_CLIENT_ID` and `HARDCOVER_CLIENT_SECRET`. Never change that password while the cluster holds data: saved grants become unreadable and you have to sign in again. If several items match the name, put the item id (not a secret) in `~/Library/Application Support/Bookswipe/vault-item`.
-3. Optional Trakt: register the app as described above and put its client ID in `~/Library/Application Support/Bookswipe/trakt-client-id`.
+3. Optional Trakt: register the app as described above (redirect URI exactly `http://localhost:3000/api/auth/trakt/callback`) and put its client ID in `~/Library/Application Support/Bookswipe/trakt-client-id`. Once the server is running, connect it from Account → Connections → Connect Trakt.
 4. Build and run:
 
 ```sh
