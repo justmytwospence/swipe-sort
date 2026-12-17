@@ -96,11 +96,18 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 
 ## Deploying (Vercel + Neon)
 
-- Use **separate Neon branches** for preview and production, and **separate OAuth clients** (with their own redirect URIs) for each origin and provider. `APP_ORIGIN` must match the origin the clients were registered with, exactly, without a trailing slash. Passkeys are bound to its hostname.
-- Set the variables from `.env.example` in Vercel per environment (Production, Preview): `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, `TAKEDOWN_EMAIL`, and for each provider you use `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Never reuse `TOKEN_KEY` across environments.
-- A public Trakt deployment needs Trakt's production approval and HTTPS.
-- Before promoting a build, run `pnpm db:migrate` with `DATABASE_URL_UNPOOLED` pointing at the target database.
-- Rollback: redeploy the previous build in Vercel. Migrations are additive, so the previous build keeps working against the newer schema.
+Releases are made from the CLI, not from Git pushes: the Vercel project is not connected to the repository, so pushing `main` never publishes anything.
+
+- **Pick the public origin once.** Passkeys are bound to the hostname of `APP_ORIGIN`, so moving to another address later strands every account whose only sign-in is a passkey. Register each provider's OAuth client against that exact origin.
+- **Keep Preview and Production fully separate:** their own Neon database, their own `TOKEN_KEY` (never reused or copied between environments or from a local install) and their own OAuth clients with their own redirect URIs. Never copy a local database, sessions, passkeys or grants into either.
+- **Staging is protected.** Preview deployments sit behind Vercel Authentication (Standard Protection). A protected Preview is for checking the build and the sign-in flows with your own accounts; it is not proof that the public can use the providers.
+- Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
+- **Build guard.** `pnpm build` first runs `scripts/check-deployment.ts`. Locally it does nothing. On Vercel it stops the build unless `APP_ORIGIN` is a bare `https://` origin, `DATABASE_URL` is a remote Postgres URL with `sslmode=require`, `TOKEN_KEY` is 32 base64 bytes, the provider settings are well formed and no test stub flag is set. A **Production** build also needs both Hardcover and Trakt configured and `SWIPESORT_RELEASE_READY=1`.
+- **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only after Trakt has approved the app for production use, Hardcover sign-in works for accounts other than yours, and the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
+- **Migrations** run separately from builds, before the deployment that needs them: `vercel env run -e <preview|production> -- pnpm db:migrate` (it uses `DATABASE_URL_UNPOOLED`). Run it twice; the second run must report that the database is up to date.
+- **Smoke check** after each deployment: `/`, `/privacy`, `/copyright` and `/methodology` return 200, and signed-out `/api/me` returns 401 with `Cache-Control: private, no-store`.
+- Trakt only lets an app in Development be used by its owner and invited users; public use needs Trakt's production review, which needs an HTTPS origin.
+- Rollback: redeploy the previous Production build in Vercel. Migrations are additive, so the previous build keeps working against the newer schema.
 
 ## Manual acceptance checklist (real account)
 
