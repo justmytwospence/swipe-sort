@@ -20,7 +20,7 @@ export default function Privacy() {
             <b>Passkeys.</b> Your device keeps the private key. SwipeSort stores only each passkey&apos;s public key, an identifier, a use counter and when it was added and last used. A passkey belongs to this site&apos;s address, so it won&apos;t sign you in anywhere else (one made on <code>localhost</code> won&apos;t work on a public address). If a passkey is your only way in and you lose it, the account can&apos;t be recovered: add a second passkey or link a service.
           </li>
           <li>
-            <b>Hardcover and Trakt.</b> Each connection is its own OAuth grant, stored encrypted and used only to read your data from that service. SwipeSort keeps the service&apos;s stable account id and your username there so it can recognise you next time; it never matches accounts by name.
+            <b>Hardcover and Trakt.</b> Each connection is its own OAuth grant, stored encrypted and used only to read your data from that service. SwipeSort keeps the service&apos;s stable account id and your username there so it can recognise you next time; it never matches accounts by name. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
           </li>
         </ul>
 
@@ -56,11 +56,12 @@ export default function Privacy() {
 
         <h2>What we store</h2>
         <p>
-          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users.
+          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users. Poster images from Trakt are the one exception: each is cached once on our server, shared by everyone whose library contains that title, and shown only to them. They aren&apos;t tied to your account.
         </p>
         <p>
           Rank history is reconstructed from your stored decisions using today&apos;s items and starting scores, so it shows how your choices moved the ranking rather than a saved record of past screens. Queued actions may also be held briefly in your browser so they survive a reload; they are cleared when you sign out or another account signs in.
         </p>
+        <p>You can save an optional private display name for your account. Without one, SwipeSort uses your linked Hardcover username, then your linked Trakt username, or “Account” if neither is available. Changing it does not change how you sign in or what appears on public pages.</p>
         <p>Your appearance choice (System, Light or Dark) is saved only in this browser&apos;s local storage. It is never sent to SwipeSort&apos;s servers or tracked.</p>
 
         <h2>How long we keep it</h2>
@@ -78,7 +79,7 @@ export default function Privacy() {
 
         <h2>Deleting your data</h2>
         <p>
-          From <a href="/account">Account</a>, &ldquo;Delete my SwipeSort data&rdquo; removes your account, passkeys, piles, judgments, imported items, cached artwork, public links and our copy of your libraries, and asks Hardcover and Trakt to revoke our access. It does not touch anything on Hardcover or Trakt. Backups of the database roll off on the provider&apos;s normal retention schedule.
+          From <a href="/account">Account</a>, &ldquo;Delete my SwipeSort data&rdquo; removes your account, passkeys, piles, judgments, imported items, public links and our copy of your libraries, and asks Hardcover and Trakt to revoke our access. It does not touch anything on Hardcover or Trakt. Shared poster images stay in the cache because they belong to no account. Backups of the database roll off on the provider&apos;s normal retention schedule.
         </p>
 
         <h2>Hardcover and Trakt</h2>

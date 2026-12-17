@@ -3,7 +3,7 @@ import { call, freshDb, loginCallback, seedAccount, sessionFor, startLogin, stub
 import { db, type Database } from "@/server/db";
 import { getConfig } from "@/server/config";
 import { traktSyncPage } from "@/server/trakt-sync";
-import { artworkAllowed, ARTWORK_MAX_BYTES, isWebp } from "@/server/trakt-images";
+import { artworkAllowed, ARTWORK_MAX_BYTES, isWebp, serveArtwork } from "@/server/trakt-images";
 import { absoluteImageUrl, normalizeTrakt } from "@/domain/trakt";
 import { hasWatchStatus, mediaTitle, type MediaItem } from "@/domain/media";
 
@@ -516,7 +516,7 @@ describe("Trakt artwork", () => {
     expect(snap.movie[0].data.artwork).toBeNull();
   });
 
-  it("fetches once, caches per owner and serves privately", async () => {
+  it("fetches once, caches for everyone and serves only to owners", async () => {
     await runToEnd();
     const m = byTitle(await items("movie"), "Movie 1");
     const get = artwork;
@@ -528,14 +528,24 @@ describe("Trakt artwork", () => {
     expect(api.imageRequests.map((r) => r.url)).toEqual([imageUrl("movies", 1)]);
     const again = await get(m.id);
     expect(again.status).toBe(200);
-    expect(api.imageRequests).toHaveLength(1); // served from trakt_images
-    const { rows } = await db().query("SELECT 1 FROM trakt_images WHERE account_id = $1", [owner]);
+    expect(api.imageRequests).toHaveLength(1); // served from artwork_cache
+    const { rows } = await db().query("SELECT 1 FROM artwork_cache");
     expect(rows).toHaveLength(1);
+    expect((await db().query("SELECT 1 FROM trakt_images")).rows).toHaveLength(0);
 
     // Another owner can never read this row's art, even with a valid session.
     const other = await seedAccount(database);
     const otherSession = await sessionFor(database, other);
     expect((await get(m.id, otherSession)).status).toBe(404);
+    // A second owner of a row with the same poster is served from the shared cache, no new fetch.
+    const { rows: copy } = await db().query<{ id: string }>(
+      "INSERT INTO media_items(account_id, source, unit, external_key, data) SELECT $1, source, unit, external_key, data FROM media_items WHERE id = $2 RETURNING id",
+      [other, m.id],
+    );
+    const shared = await get(copy[0].id, otherSession);
+    expect(shared.status).toBe(200);
+    expect(Buffer.from(await shared.arrayBuffer()).equals(WEBP)).toBe(true);
+    expect(api.imageRequests).toHaveLength(1);
     // Seasons and episodes fall back to the show's poster.
     const ep = byTitle(await items("episode"), "Severance · S01E01 · Ep 1");
     expect((await get(ep.id)).status).toBe(200);
@@ -554,12 +564,23 @@ describe("Trakt artwork", () => {
     api.images.set(imageUrl("movies", 4), { status: 500, body: Buffer.alloc(0) });
     api.images.set(imageUrl("movies", 5), { status: 302, body: Buffer.alloc(0), headers: { location: "https://evil.example/x.webp" } });
     for (const n of [2, 3, 4, 5]) expect((await get(byTitle(movies, `Movie ${n}`).id)).status).toBe(404);
-    const { rows } = await db().query("SELECT 1 FROM trakt_images WHERE account_id = $1", [owner]);
+    const { rows } = await db().query("SELECT 1 FROM artwork_cache");
     expect(rows).toHaveLength(0); // failures are never cached
     // A row with no artwork at all has no image and a 404.
     await db().query("UPDATE media_items SET data = jsonb_set(data, '{artwork}', 'null') WHERE account_id = $1 AND unit = 'movie' AND data->>'title' = 'Movie 6'", [owner]);
     const m6 = byTitle(await items("movie"), "Movie 6");
     expect(m6.image).toBeNull();
     expect((await get(m6.id)).status).toBe(404);
+  });
+
+  it("serves without storing once the shared cache is full", async () => {
+    await runToEnd();
+    const m = byTitle(await items("movie"), "Movie 1");
+    const res = await serveArtwork(owner, String(m.id), 0);
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).equals(WEBP)).toBe(true);
+    expect((await db().query("SELECT 1 FROM artwork_cache")).rows).toHaveLength(0);
+    await serveArtwork(owner, String(m.id), 0);
+    expect(api.imageRequests).toHaveLength(2); // nothing cached, so fetched again
   });
 });

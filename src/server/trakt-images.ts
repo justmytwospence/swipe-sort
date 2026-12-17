@@ -1,8 +1,9 @@
 import "server-only";
 // Owner-only Trakt artwork. `/api/artwork/:id` resolves one of the signed-in owner's media rows to
 // its stored artwork URL (seasons and episodes fall back to their show's poster); it never accepts a
-// URL from the browser. Trakt requires caching images, so bytes are fetched once per owner and URL,
-// validated, stored in `trakt_images` and only then served. Any failure is a 404 so the client
+// URL from the browser. Trakt requires caching images, so bytes are fetched once per URL, validated,
+// stored in the shared `artwork_cache` (capped at ARTWORK_CACHE_MAX_BYTES in total) and only then
+// served, and only to owners of a row that points at that URL. Any failure is a 404 so the client
 // falls back to the typeset cover.
 
 import { getConfig, type Config } from "./config";
@@ -12,6 +13,8 @@ import { notFound, rateLimit } from "./http";
 
 export const ARTWORK_HOST = "walter-r2.trakt.tv";
 export const ARTWORK_MAX_BYTES = 2 * 1024 * 1024;
+/** Total bytes the shared cache may hold; past it, posters are served without being stored. */
+export const ARTWORK_CACHE_MAX_BYTES = 200 * 1024 * 1024;
 const ARTWORK_TIMEOUT_MS = 5_000;
 
 /**
@@ -102,12 +105,12 @@ async function artworkFor(owner: string, id: number): Promise<string | null> {
 }
 
 /** GET /api/artwork/:id for the signed-in owner. */
-export async function serveArtwork(owner: string, rawId: string): Promise<Response> {
+export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_CACHE_MAX_BYTES): Promise<Response> {
   if (!/^\d{1,15}$/.test(rawId)) throw notFound();
   const url = await artworkFor(owner, Number(rawId));
   if (!url || !artworkAllowed(url)) throw notFound();
   const hash = sha256(url);
-  const { rows } = await db().query<{ content_type: string; bytes: Uint8Array }>("SELECT content_type, bytes FROM trakt_images WHERE account_id = $1 AND url_hash = $2", [owner, hash]);
+  const { rows } = await db().query<{ content_type: string; bytes: Uint8Array }>("SELECT content_type, bytes FROM artwork_cache WHERE url_hash = $1", [hash]);
   let bytes: Uint8Array | null = rows[0]?.bytes ?? null;
   let type = rows[0]?.content_type ?? "image/webp";
   if (!bytes) {
@@ -116,10 +119,10 @@ export async function serveArtwork(owner: string, rawId: string): Promise<Respon
     if (!fetched) throw notFound();
     bytes = fetched;
     type = "image/webp";
-    await db().query(
-      "INSERT INTO trakt_images(account_id, url_hash, content_type, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, url_hash) DO NOTHING",
-      [owner, hash, type, Buffer.from(fetched)],
-    );
+    const { rows: used } = await db().query<{ total: string }>("SELECT coalesce(sum(octet_length(bytes)), 0)::text AS total FROM artwork_cache");
+    if (Number(used[0]?.total ?? 0) + fetched.byteLength <= cap) {
+      await db().query("INSERT INTO artwork_cache(url_hash, content_type, bytes) VALUES ($1, $2, $3) ON CONFLICT (url_hash) DO NOTHING", [hash, type, Buffer.from(fetched)]);
+    }
   }
   const body = new Uint8Array(bytes);
   return new Response(body, {
@@ -127,7 +130,7 @@ export async function serveArtwork(owner: string, rawId: string): Promise<Respon
     headers: {
       "Content-Type": type,
       "Content-Length": String(body.byteLength),
-      "Cache-Control": "private, max-age=86400",
+      "Cache-Control": "private, max-age=2592000, immutable",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'",
     },
