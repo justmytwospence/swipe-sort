@@ -1,0 +1,132 @@
+import "server-only";
+// Owner-only Trakt artwork. `/api/artwork/:id` resolves one of the signed-in owner's media rows to
+// its stored artwork URL (seasons and episodes fall back to their show's poster); it never accepts a
+// URL from the browser. Trakt requires caching images, so bytes are fetched once per owner and URL,
+// validated, stored in `trakt_images` and only then served. Any failure is a 404 so the client
+// falls back to the typeset cover.
+
+import { getConfig, type Config } from "./config";
+import { sha256 } from "./crypto";
+import { db } from "./db";
+import { notFound, rateLimit } from "./http";
+
+export const ARTWORK_HOST = "walter-r2.trakt.tv";
+export const ARTWORK_MAX_BYTES = 2 * 1024 * 1024;
+const ARTWORK_TIMEOUT_MS = 5_000;
+
+/**
+ * Only Trakt's documented image CDN paths over HTTPS. Under the development test guard (and only
+ * there) the loopback Trakt stub's `/images/` path is allowed too.
+ */
+export function artworkAllowed(url: string, cfg: Config = getConfig()): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password || u.search || u.hash) return false;
+  if (u.protocol === "https:" && u.hostname === ARTWORK_HOST && u.port === "" && u.pathname.startsWith("/images/")) return true;
+  if (cfg.traktApi.insecure) {
+    const stub = new URL(cfg.traktApi.api);
+    if (u.origin === stub.origin && u.pathname.startsWith("/images/")) return true;
+  }
+  return false;
+}
+
+/** RIFF....WEBP */
+export function isWebp(bytes: Uint8Array): boolean {
+  if (bytes.length < 16) return false;
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP" && ["VP8 ", "VP8L", "VP8X"].includes(ascii(12, 16));
+}
+
+/** Fetch one image: no redirects, no credentials or API headers, 5 s, 2 MiB, WebP only. Null on any failure. */
+export async function fetchArtwork(url: string): Promise<Uint8Array | null> {
+  if (!artworkAllowed(url)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ARTWORK_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { method: "GET", redirect: "error", signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+    if (res.status !== 200 || !res.body) return null;
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > ARTWORK_MAX_BYTES) {
+      await res.body.cancel().catch(() => {});
+      return null;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > ARTWORK_MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) (bytes.set(c, at), (at += c.byteLength));
+    return isWebp(bytes) ? bytes : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The artwork URL for an owned Trakt row, falling back to the show's poster for seasons and episodes. */
+async function artworkFor(owner: string, id: number): Promise<string | null> {
+  const { rows } = await db().query<{ unit: string; data: { artwork?: string | null; show?: { id?: number } | null } }>(
+    "SELECT unit, data FROM media_items WHERE account_id = $1 AND id = $2 AND source = 'trakt'",
+    [owner, id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (row.data.artwork) return row.data.artwork;
+  const showId = row.data.show?.id;
+  if ((row.unit === "season" || row.unit === "episode") && Number.isSafeInteger(showId)) {
+    const { rows: show } = await db().query<{ artwork: string | null }>(
+      "SELECT data->>'artwork' AS artwork FROM media_items WHERE account_id = $1 AND source = 'trakt' AND unit = 'show' AND external_key = $2",
+      [owner, String(showId)],
+    );
+    return show[0]?.artwork ?? null;
+  }
+  return null;
+}
+
+/** GET /api/artwork/:id for the signed-in owner. */
+export async function serveArtwork(owner: string, rawId: string): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) throw notFound();
+  const url = await artworkFor(owner, Number(rawId));
+  if (!url || !artworkAllowed(url)) throw notFound();
+  const hash = sha256(url);
+  const { rows } = await db().query<{ content_type: string; bytes: Uint8Array }>("SELECT content_type, bytes FROM trakt_images WHERE account_id = $1 AND url_hash = $2", [owner, hash]);
+  let bytes: Uint8Array | null = rows[0]?.bytes ?? null;
+  let type = rows[0]?.content_type ?? "image/webp";
+  if (!bytes) {
+    await rateLimit("read", owner);
+    const fetched = await fetchArtwork(url);
+    if (!fetched) throw notFound();
+    bytes = fetched;
+    type = "image/webp";
+    await db().query(
+      "INSERT INTO trakt_images(account_id, url_hash, content_type, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, url_hash) DO NOTHING",
+      [owner, hash, type, Buffer.from(fetched)],
+    );
+  }
+  const body = new Uint8Array(bytes);
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(body.byteLength),
+      "Cache-Control": "private, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+    },
+  });
+}

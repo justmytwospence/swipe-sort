@@ -1,0 +1,180 @@
+.account {
+  max-width: 960px;
+}
+.account-head {
+  margin-bottom: 8px;
+}
+.account-head h1 {
+  margin: 0;
+  font-size: clamp(28px, 3vw, 36px);
+}
+.account-user {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.account-sec {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 8px 32px;
+  padding: 24px 0;
+  border-top: 1px solid var(--line-2);
+}
+.account-sec:first-of-type {
+  margin-top: 24px;
+}
+.account h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.account-body {
+  min-width: 0;
+}
+.account p {
+  margin: 4px 0;
+}
+.account a:not(.btn) {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.account-row p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.account-fine {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.account-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  font-size: 14px;
+}
+.account-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.account-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+.account-notice {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-2);
+  font-size: 14px;
+}
+.account-notice.ok {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.account-notice.bad {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.account-reauth {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  font-size: 14px;
+}
+.account-reauth .account-actions {
+  margin-top: 8px;
+}
+.account-methods {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.account-methods li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.account-methods b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.account-methods p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.account-conn {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.account-conn:first-child {
+  padding-top: 0;
+}
+.account-actions.inline {
+  margin-top: 0;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 24px;
+}
+.keys-group h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.keys-group dl {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.keys-group dl > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.keys-group dt {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  min-width: 92px;
+}
+.keys-group dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+@media (max-width: 760px) {
+  .account-sec {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .account-row .btn,
+  .account-actions .btn,
+  .account-methods .btn {
+    min-height: 44px;
+  }
+}

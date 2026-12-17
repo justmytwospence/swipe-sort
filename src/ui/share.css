@@ -1,0 +1,250 @@
+.share h2 {
+  font-size: 22px;
+}
+.share-lede {
+  margin: 0 0 20px;
+  max-width: 60ch;
+}
+.share-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.share-form {
+  display: grid;
+  gap: 20px;
+}
+.share-fs {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.share-fs legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.share-seg {
+  display: flex;
+}
+.share-seg button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  padding: 0 10px;
+}
+.share-toggle input:focus-visible + .share-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.share-n {
+  max-width: 160px;
+}
+.share-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  cursor: pointer;
+  position: relative;
+}
+.share-toggle[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.share-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+}
+.share-track {
+  position: relative;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--line-3);
+  transition: background-color 0.14s;
+  margin-top: 1px;
+}
+.share-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-1);
+  transition: left 0.14s;
+}
+.share-toggle input:checked + .share-track {
+  background: var(--accent);
+}
+.share-toggle input:checked + .share-track::after {
+  left: 19px;
+}
+.share-toggle-text {
+  display: grid;
+  gap: 2px;
+}
+.share-toggle-text b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.share-toggle-text small {
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.share-preview {
+  min-width: 0;
+}
+.share-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.share-preview-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.share-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.share-preview .pub-mini[data-stale] {
+  opacity: 0.55;
+  transition: opacity 0.14s;
+}
+.share-empty {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  padding: 20px;
+  text-align: center;
+  color: var(--ink-3);
+  border: 1px dashed var(--line-3);
+  border-radius: var(--radius);
+}
+.share-omit {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.share-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--line-3);
+  border-top-color: var(--accent);
+  animation: share-spin 0.7s linear infinite;
+}
+@keyframes share-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.share-warn,
+.share-note,
+.share-confirm {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-3);
+  background: var(--accent-soft);
+  font-size: 14px;
+}
+.share-warn {
+  border-color: var(--warn);
+  background: var(--bg-1);
+}
+.share-note {
+  margin-top: 16px;
+}
+.share-confirm {
+  margin: 16px 0 0;
+}
+.share-confirm p {
+  margin: 0;
+}
+.share-error {
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.share-check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.share-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.share-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.share-left {
+  margin-right: auto;
+}
+.share-url {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.share-url .input {
+  flex: 1;
+  min-width: 0;
+}
+.share-fine {
+  margin: 0;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .share-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .share-toggle,
+  .share-check {
+    min-height: 44px;
+  }
+  .share-toggle input {
+    width: 44px;
+    height: 44px;
+  }
+  .share-left {
+    margin-right: 0;
+  }
+  .share-url {
+    flex-wrap: wrap;
+  }
+  .share-url .input {
+    flex-basis: 100%;
+  }
+  .share-url .btn {
+    flex: 1 1 auto;
+  }
+}

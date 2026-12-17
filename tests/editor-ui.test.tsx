@@ -1,0 +1,365 @@
+// @vitest-environment jsdom
+// New pile and Edit pile across units: the type picker and its URL, unit-specific copy and rule fields,
+// Connect before drafting, no book-only controls outside book piles, and saved series choices.
+import "fake-indexeddb/auto";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadMe, reloadLibrary, type Me } from "@/client/library";
+import { setStoreAccount } from "@/client/store";
+import { defaultConfig, type Book, type Clause, type RuleGroup, type ShelfConfig, type Unit } from "@/domain/types";
+import type { ShelfPayload } from "@/server/shelves";
+import { clauseLabel, Rules } from "@/ui/Rules";
+import { ShelfEditor } from "@/ui/ShelfEditor";
+import { FakeServer, installDomPolyfills, makeMediaItems, makePayload } from "./ui-support";
+
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: nav.push, replace: nav.replace, back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  usePathname: () => window.location.pathname,
+}));
+vi.mock("@/ui/Shell", () => ({ Shell: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({ count }: { count: number }) => ({
+    getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * 64, size: 64, end: (index + 1) * 64 })),
+    getTotalSize: () => count * 64,
+    measure: () => {},
+    options: { scrollMargin: 0 },
+  }),
+}));
+
+installDomPolyfills();
+
+// ------------------------------------------------------------------ fixtures
+
+const ACCOUNT = "00000000-0000-4000-8000-0000000000ed";
+type State = "connected" | "none";
+
+function meWith(hardcover: State, trakt: State): Me {
+  const c = (state: State) => ({ available: true, state, connected: state === "connected", username: state === "connected" ? "tester" : null, lastSyncedAt: state === "connected" ? new Date(0).toISOString() : null });
+  return {
+    account: { id: ACCOUNT, username: "tester", grantLost: false, lastSyncedAt: null, libraryRevision: 1, recentAuth: true },
+    connections: { hardcover: c(hardcover), trakt: c(trakt) },
+    passkeys: [],
+    publishing: false,
+  };
+}
+
+function book(id: number, title: string, series: Book["series"] = []): Book {
+  return {
+    id,
+    userBookId: id,
+    title,
+    slug: null,
+    authors: [`Author ${id}`],
+    pages: 300,
+    releaseYear: 2000,
+    category: 1,
+    form: "novel",
+    formSource: "hardcover",
+    classification: "fiction",
+    classificationSource: "hardcover",
+    genres: [],
+    tags: [],
+    series,
+    image: null,
+    status: 3,
+    rating: 4,
+    dateAdded: null,
+    firstRead: null,
+    lastRead: null,
+    readCount: 1,
+    privacy: 1,
+    lists: [],
+    labels: [],
+    removed: false,
+  };
+}
+
+const SAGA_A = { id: 10, name: "Saga A", position: 1, featured: true };
+const SAGA_B = { id: 20, name: "Saga B", position: 2, featured: false };
+const BOOKS = [book(1, "In both sagas", [SAGA_A, { ...SAGA_B, position: 1 }]), book(2, "Saga B two", [SAGA_B]), book(3, "Saga A two", [{ ...SAGA_A, position: 2 }])];
+
+type Sent = { method: string; url: string; body: unknown };
+let sent: Sent[];
+let me: Me;
+let payloads: Record<string, ShelfPayload>;
+
+function stubServer() {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+    const method = init?.method ?? "GET";
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    if (method !== "GET") sent.push({ method, url: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url.pathname === "/api/me") return json(200, me);
+    if (url.pathname === "/api/library") {
+      const unit = url.searchParams.get("unit");
+      if (!unit) return json(200, { books: BOOKS, next: null, lists: [], revision: 1, lastSyncedAt: null });
+      return json(200, { items: makeMediaItems(unit as Exclude<Unit, "book">), next: null, unit, importId: url.searchParams.get("importId"), revision: 1 });
+    }
+    if (url.pathname === "/api/shelves" && method === "GET") return json(200, { shelves: [] });
+    if (url.pathname === "/api/shelves" && method === "POST") return json(201, { id: "33333333-3333-4333-8333-333333333333" });
+    const one = /^\/api\/shelves\/([^/]+)$/.exec(url.pathname);
+    if (one && method === "GET") return payloads[one[1]] ? json(200, payloads[one[1]]) : json(404, { error: "not_found" });
+    if (one && method === "PATCH") return json(200, { revision: 2 });
+    if (url.pathname.startsWith("/api/account/link/")) return json(200, { url: "https://trakt.example/oauth/authorize?x=1" });
+    return json(404, { error: "not_found" });
+  });
+}
+
+async function signIn(hardcover: State, trakt: State) {
+  me = meWith(hardcover, trakt);
+  await act(async () => {
+    await loadMe(true);
+    await reloadLibrary();
+  });
+}
+
+function at(url: string) {
+  window.history.replaceState(null, "", url);
+}
+
+beforeEach(() => {
+  sent = [];
+  payloads = {};
+  stubServer();
+  setStoreAccount(ACCOUNT);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  nav.push.mockReset();
+  at("/");
+});
+
+const question = () => (screen.getByRole("textbox", { name: "Question" }) as HTMLInputElement).value;
+const typeGroup = () => screen.getByRole("group", { name: "Pile type" });
+const fieldOptions = () => [...(screen.getAllByLabelText("Field")[0] as HTMLSelectElement).options].map((o) => o.textContent);
+const patched = () => sent.find((s) => s.method === "PATCH")?.body as { config: ShelfConfig } | undefined;
+
+// ------------------------------------------------------------------ editing
+
+describe("Edit pile", () => {
+  it("keeps a saved multi-series choice through editing, with no series chooser", async () => {
+    await signIn("connected", "none");
+    const config = defaultConfig({ rule: { kind: "group", mode: "all", children: [{ field: "status", op: "in", values: [3] }] }, grouping: { series: "group", seriesOverrides: {}, seriesChoice: { "1": 20 }, custom: [] } });
+    payloads.p1 = { ...makePayload(), shelf: { ...makePayload().shelf, id: "p1", name: "Sagas", config } };
+    render(<ShelfEditor mode="edit" shelfId="p1" />);
+    await screen.findByRole("heading", { name: "Edit pile" });
+    // Book 1 counts towards its chosen series (Saga B), so Saga B has two books and Saga A only one.
+    await waitFor(() => expect(screen.getByText("Saga B")).toBeTruthy());
+    expect(screen.queryByText("Saga A")).toBeNull();
+    expect(screen.queryByText(/several series/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Pile name"), { target: { value: "Sagas, renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(patched()).toBeTruthy());
+    expect(patched()!.config.grouping.seriesChoice).toEqual({ "1": 20 });
+    expect("unit" in patched()!.config).toBe(false); // a book pile saved before SwipeSort stays unit-less
+  });
+
+  it("a movie pile shows no book-only controls and saves as a movie pile", async () => {
+    await signIn("connected", "connected");
+    payloads.m1 = { ...makePayload({ unit: "movie" }), shelf: { ...makePayload({ unit: "movie" }).shelf, id: "m1", name: "Films" } };
+    const { container } = render(<ShelfEditor mode="edit" shelfId="m1" />);
+    await screen.findByRole("heading", { name: "Edit pile" });
+    await waitFor(() => expect(screen.getByText(/movies · 6 competitors/)).toBeTruthy());
+    expect(screen.getByText("Movies", { selector: ".ed-type-label" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Grouping" })).toBeNull();
+    expect(screen.queryByText(/unknown form or type/)).toBeNull();
+    expect(container.textContent).not.toMatch(/Hardcover|\bbooks?\b/i);
+    expect(screen.getByLabelText("Add a movie from your library")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(patched()).toBeTruthy());
+    expect(patched()!.config.unit).toBe("movie");
+  });
+
+  it("an imported pile has no rules or presets and keeps its import", async () => {
+    await signIn("none", "none");
+    const base = makePayload({ unit: "item" });
+    payloads.i1 = { ...base, shelf: { ...base.shelf, id: "i1", name: "Albums" } };
+    const { container } = render(<ShelfEditor mode="edit" shelfId="i1" />);
+    await screen.findByRole("heading", { name: "Edit pile" });
+    expect(screen.getByText("Imported list", { selector: ".ed-type-label" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Rules" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Presets" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Grouping" })).toBeNull();
+    expect(screen.getByLabelText("Add an item from your library")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Hardcover|Trakt|\bbooks?\b/i);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(patched()).toBeTruthy());
+    expect(patched()!.config).toMatchObject({ unit: "item", importId: base.shelf.config.importId });
+  });
+});
+
+// ------------------------------------------------------------------ new pile
+
+describe("New pile", () => {
+  it("changing the type changes the copy, the rule fields and the URL", async () => {
+    await signIn("connected", "connected");
+    at("/new");
+    render(<ShelfEditor mode="create" />);
+    await screen.findByRole("heading", { name: "New pile" });
+    expect(question()).toBe("Which book did you like more?");
+    expect(within(typeGroup()).getByRole("button", { name: "Books" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("heading", { name: "Grouping" })).toBeTruthy();
+
+    fireEvent.click(within(typeGroup()).getByRole("button", { name: "Movies" }));
+    expect(window.location.search).toBe("?type=movie");
+    expect(question()).toBe("Which movie did you like more?");
+    expect(screen.queryByRole("heading", { name: "Grouping" })).toBeNull();
+    expect(screen.getByText("Use my Trakt ratings")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Rule presets" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["All", "Watched", "Watchlist", "Rated"]);
+    await waitFor(() => expect(screen.getByText(/movies · 6 competitors/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+    expect(fieldOptions()).toEqual(["Genre", "Release year", "Your rating", "Watch status", "Times watched", "First watched", "Last watched"]);
+
+    fireEvent.click(within(typeGroup()).getByRole("button", { name: "TV" }));
+    expect(window.location.search).toBe("?type=show");
+    expect(question()).toBe("Which show did you like more?");
+    const compare = screen.getByRole("group", { name: "Compare" });
+    expect(within(compare).getByRole("button", { name: "Shows" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByRole("group", { name: "Rule presets" })).getByRole("button", { name: "In progress" })).toBeTruthy();
+
+    fireEvent.click(within(compare).getByRole("button", { name: "Episodes" }));
+    expect(window.location.search).toBe("?type=episode");
+    expect(question()).toBe("Which episode did you like more?");
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+    expect(fieldOptions()).toContain("Season number");
+    expect(fieldOptions()).toContain("Show");
+    expect(fieldOptions()).not.toContain("Form");
+
+    fireEvent.click(within(typeGroup()).getByRole("button", { name: "Import file" }));
+    expect(window.location.search).toBe("?type=item");
+    expect(screen.getByRole("button", { name: "Choose a file" })).toBeTruthy();
+  });
+
+  it("creates a movie pile with its unit and the watch rule it shows", async () => {
+    await signIn("connected", "connected");
+    at("/new?type=movie");
+    render(<ShelfEditor mode="create" />);
+    await screen.findByRole("heading", { name: "New pile" });
+    fireEvent.click(within(screen.getByRole("group", { name: "Rule presets" })).getByRole("button", { name: "Watched" }));
+    fireEvent.change(screen.getByLabelText("Pile name"), { target: { value: "Seen it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/s/33333333-3333-4333-8333-333333333333"));
+    const body = sent.find((s) => s.method === "POST" && s.url === "/api/shelves")!.body as { question: string; config: ShelfConfig };
+    expect(body.question).toBe("Which movie did you like more?");
+    expect(body.config.unit).toBe("movie");
+    expect(body.config.rule).toEqual({ kind: "group", mode: "all", children: [{ field: "watchStatus", op: "any", values: ["watched"] }] });
+  });
+
+  it("?template= stays books, and a Trakt-only account starts on movies", async () => {
+    await signIn("connected", "connected");
+    at("/new?template=fiction");
+    render(<ShelfEditor mode="create" templateId="fiction" />);
+    await screen.findByRole("heading", { name: "New pile" });
+    expect((screen.getByRole("textbox", { name: "Pile name" }) as HTMLInputElement).value).toBe("Fiction");
+    expect(within(typeGroup()).getByRole("button", { name: "Books" }).getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+    await signIn("none", "connected");
+    at("/new");
+    render(<ShelfEditor mode="create" />);
+    await screen.findByRole("heading", { name: "New pile" });
+    expect(within(typeGroup()).getByRole("button", { name: "Movies" }).getAttribute("aria-pressed")).toBe("true");
+    expect(question()).toBe("Which movie did you like more?");
+  });
+
+  it("asks to connect an unconnected service before drafting, and offers a file instead", async () => {
+    await signIn("connected", "none");
+    at("/new?type=movie");
+    vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom can't navigate to the provider
+    render(<ShelfEditor mode="create" />);
+    await screen.findByRole("heading", { name: "Connect Trakt first" });
+    expect(screen.queryByRole("textbox", { name: "Question" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Connect Trakt" }));
+    await waitFor(() => expect(sent.some((s) => s.method === "POST" && s.url === "/api/account/link/trakt")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Import a file instead" }));
+    expect(screen.getByRole("button", { name: "Choose a file" })).toBeTruthy();
+    cleanup();
+    await signIn("none", "connected");
+    at("/new?type=book");
+    render(<ShelfEditor mode="create" />);
+    await screen.findByRole("heading", { name: "Connect Hardcover first" });
+  });
+});
+
+// ------------------------------------------------------------------ rules
+
+describe("Rules per unit", () => {
+  const every: Clause[] = [
+    { field: "form", op: "in", values: ["novel"] },
+    { field: "classification", op: "in", values: ["fiction"] },
+    { field: "genre", op: "any", values: ["Drama"] },
+    { field: "tag", op: "all", values: ["x"] },
+    { field: "label", op: "none", values: ["y"] },
+    { field: "author", op: "any", values: ["A"] },
+    { field: "series", op: "in", values: [1] },
+    { field: "list", op: "notIn", values: [2] },
+    { field: "status", op: "in", values: [3] },
+    { field: "showId", op: "in", values: [7] },
+    { field: "watchStatus", op: "none", values: ["watchlist", "inProgress"] },
+    { field: "seriesShape", op: "inSeries" },
+    { field: "pages", op: "range", min: 1, max: 2 },
+    { field: "releaseYear", op: "unknown" },
+    { field: "readCount", op: "range", min: 1 },
+    { field: "rating", op: "range", max: 9 },
+    { field: "playCount", op: "range", min: 2 },
+    { field: "seasonNumber", op: "range", min: 1, max: 1 },
+    { field: "lastRead", op: "range", from: "2020-01-01" },
+    { field: "dateAdded", op: "unknown" },
+    { field: "firstWatched", op: "range", to: "2021-01-01" },
+    { field: "lastWatched", op: "unknown" },
+  ];
+
+  it("labels every clause field, including the watch fields", () => {
+    const lk = { series: new Map(), lists: new Map(), shows: new Map([[7, "The Wire"]]) };
+    const labels = every.map((c) => clauseLabel(c, lk));
+    expect(labels).toHaveLength(every.length);
+    expect(labels).toContain("Show is The Wire");
+    expect(labels).toContain("Watch status is none of On watchlist, In progress");
+    expect(labels).toContain("Times watched from 2");
+    expect(labels).toContain("Season number between 1 and 1");
+    expect(labels).toContain("Last watched is unknown");
+  });
+
+  it("offers only the unit's fields and statuses, and still shows a saved clause it doesn't offer", () => {
+    const rule: RuleGroup = { kind: "group", mode: "all", children: [{ field: "watchStatus", op: "any", values: ["watched"] }, { field: "form", op: "in", values: ["novel"] }] };
+    render(<Rules value={rule} onChange={vi.fn()} books={[]} lists={[]} unit="movie" items={makeMediaItems("movie")} />);
+    const statuses = within(screen.getByRole("group", { name: "Watch status" })).getAllByRole("button").map((b) => b.textContent);
+    expect(statuses).toEqual(["Watched", "Unwatched", "On watchlist", "Rated"]);
+    expect(fieldOptions()).not.toContain("Form");
+    expect([...(screen.getAllByLabelText("Field")[1] as HTMLSelectElement).options].map((o) => o.textContent)).toContain("Form");
+    expect(screen.getAllByRole("combobox", { name: "How the conditions combine" })[0].textContent).toMatch(/Movies matching all of/);
+  });
+});
+
+// ------------------------------------------------------------------ workspace sharing
+
+describe("Sharing in the workspace", () => {
+  async function open(unit: Unit) {
+    const { ShelfPage } = await import("@/ui/Shelf");
+    vi.stubGlobal("fetch", new FakeServer(unit).fetch);
+    // A fresh pile id per unit: pile stores are cached by id.
+    const id = `ws-${unit}`;
+    at(`/s/${id}`);
+    render(<ShelfPage id={id} />);
+    await screen.findByRole("navigation", { name: "Pile views" });
+  }
+
+  it("book piles keep Share; movie, TV and imported piles hide it, in the palette too", async () => {
+    await open("book");
+    expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
+    cleanup();
+    for (const unit of ["movie", "season", "item"] as const) {
+      await open(unit);
+      expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      const palette = await screen.findByRole("dialog", { name: "Command palette" });
+      expect(within(palette).queryByText("Share…")).toBeNull();
+      expect(within(palette).getByText("Edit pile")).toBeTruthy();
+      cleanup();
+    }
+  });
+});

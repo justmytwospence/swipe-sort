@@ -1,0 +1,427 @@
+/*
+ * Comparison screens: the signed-out sample, Play and Quick tier share this geometry.
+ * Rows: header, question, a flexible pair, actions. The art is sized from the space left over in
+ * both directions, so the pair fills the viewport on a phone, a laptop or a wide monitor.
+ */
+.play {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto minmax(240px, 1fr) auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg);
+}
+.play-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px clamp(8px, 2vw, 24px);
+}
+.play-top > :first-child {
+  justify-self: start;
+}
+.play-top .wordmark {
+  padding: 4px 8px;
+}
+.play-where {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  text-align: center;
+}
+.play-shelf {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(52vw, 520px);
+}
+.play-progress {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.play-bar {
+  display: block;
+  width: min(200px, 40vw);
+  height: 3px;
+  background: var(--line-2);
+}
+.play-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.16s;
+}
+.play-top-r {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.play-top-r .save-state {
+  margin-right: 8px;
+}
+.play-q {
+  margin: 0;
+  padding: 4px var(--gutter) 12px;
+  text-align: center;
+  font-size: clamp(20px, 2.4vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- the pair */
+.play-surface {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(12px, 4vw, 64px);
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  padding: 4px var(--gutter) 8px;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.play-wait {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+}
+.cand {
+  --cap: 104px;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  transition: opacity 0.14s;
+  animation: cand-in 0.16s var(--ease) both;
+}
+@keyframes cand-in {
+  from {
+    opacity: 0;
+  }
+}
+.play-surface.leaning .cand {
+  transition: none;
+}
+/* Cover and caption are one button, centred in the half; the cover takes what the caption leaves. */
+.cand-pick {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cand-art {
+  display: contents;
+}
+/* Play wraps the button and its menu so the menu sits on the cover's corner, wherever the cover lands. */
+.cand:has(> .cand-box) {
+  display: grid;
+  place-items: center;
+}
+.cand-box {
+  position: relative;
+  width: 100%;
+}
+.cand-box > .cand-pick {
+  height: auto;
+}
+.cand-cover {
+  display: block;
+  flex: none;
+  width: min(100cqw - 16px, (100cqh - var(--cap) - 28px) * 2 / 3, 360px);
+  outline: 0 solid var(--accent);
+  outline-offset: 4px;
+  transition: outline-width 0.12s;
+}
+.cand-cover > .cover,
+.cand-cover > .stack {
+  width: 100%;
+}
+.cand-pick:hover .cand-cover,
+.cand.lean .cand-cover {
+  outline-width: 3px;
+}
+.cand-pick:focus-visible {
+  outline: none;
+}
+.cand-pick:focus-visible .cand-cover {
+  outline-width: 3px;
+}
+.cand-pick:focus-visible .cand-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.cand.excluding .cand-cover {
+  outline: 3px solid var(--danger);
+}
+.cand-cap {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  height: var(--cap);
+  align-content: start;
+  overflow: hidden;
+}
+.cand-title {
+  font-size: clamp(16px, 1.7vw, 22px);
+  font-weight: 560;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cand-by {
+  color: var(--ink-2);
+  font-size: 14px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cand-hint {
+  display: inline-grid;
+  place-items: center;
+  margin-top: 6px;
+  width: 28px;
+  height: 22px;
+  border: 1px solid var(--line-3);
+  border-radius: 4px;
+  color: var(--ink-3);
+}
+@media (hover: none) {
+  .cand {
+    --cap: 76px;
+  }
+  .cand-hint {
+    display: none;
+  }
+}
+.cand-more {
+  position: absolute;
+  top: 14px;
+}
+.cand.a .cand-more {
+  left: max(14px, calc(50% - (min(100cqw - 16px, (100cqh - var(--cap) - 28px) * 2 / 3, 360px) / 2) + 6px));
+}
+.cand.b .cand-more {
+  right: max(14px, calc(50% - (min(100cqw - 16px, (100cqh - var(--cap) - 28px) * 2 / 3, 360px) / 2) + 6px));
+}
+.cand-more .btn {
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+}
+
+/* ---------------------------------------------------------------- actions */
+.play-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px var(--gutter) 20px;
+}
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 112px;
+  padding: 0 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-3);
+  background: var(--bg-1);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s;
+}
+.act:hover:not(:disabled) {
+  background: var(--bg-2);
+}
+.act:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.play-mode {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 14px;
+}
+.play-mode kbd {
+  color: inherit;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+.pair-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-bottom: 12px;
+}
+.pair-details h3 {
+  margin: 10px 0 2px;
+  font: 500 19px/1.2 var(--serif);
+  letter-spacing: 0;
+}
+.pair-details p {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- recap */
+.recap {
+  grid-row: 2 / -1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px var(--gutter);
+}
+.recap h1 {
+  margin: 4px 0 0;
+  font-size: clamp(28px, 4vw, 44px);
+}
+.recap h1 em {
+  font-style: normal;
+  color: var(--accent);
+}
+.recap p {
+  margin: 0;
+  max-width: 34em;
+}
+.recap-top {
+  display: flex;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+.recap-top > div {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  width: clamp(52px, 8vw, 88px);
+}
+.recap-top .cover,
+.recap-top .stack {
+  width: 100%;
+}
+.recap-top > div > span:last-child {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.recap-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.recap-actions .btn {
+  min-height: 48px;
+  padding: 0 22px;
+}
+
+@media (max-width: 760px) {
+  .play-surface {
+    gap: 12px;
+  }
+  .cand-pick {
+    padding: 4px;
+    gap: 8px;
+  }
+  .cand-title {
+    font-size: 16px;
+  }
+  .cand-by {
+    font-size: 13px;
+  }
+  .cand {
+    --cap: 92px;
+  }
+  .play-actions {
+    padding-bottom: 12px;
+  }
+  .act {
+    flex: 1;
+    max-width: 180px;
+  }
+  .pair-details {
+    gap: 16px;
+  }
+}
+
+/* Short and wide (a phone on its side): art beside its caption in each half, tighter chrome. */
+@media (max-height: 500px) {
+  .play {
+    grid-template-rows: auto auto minmax(180px, 1fr) auto;
+  }
+  .play-top {
+    min-height: 44px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .play-q {
+    font-size: 17px;
+    padding-bottom: 4px;
+  }
+  .cand-pick {
+    flex-direction: row;
+    text-align: left;
+  }
+  .cand-cover {
+    width: min((100cqw - 28px) / 2, (100cqh - 16px) * 2 / 3, 360px);
+  }
+  .cand-cap {
+    flex: 1;
+    height: auto;
+    justify-items: start;
+    align-content: center;
+  }
+  .play-actions {
+    padding-top: 4px;
+    padding-bottom: 8px;
+  }
+}
+@media (max-height: 500px) {
+  .cand.a .cand-more,
+  .cand.b .cand-more {
+    left: 14px;
+    right: auto;
+  }
+}

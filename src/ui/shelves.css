@@ -1,0 +1,254 @@
+.shelves {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+.shelves-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.shelves-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 24px 0;
+}
+.shelves-empty h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.shelves-empty p {
+  margin: 0;
+}
+.shelves-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.shelves-empty-actions .btn {
+  min-height: 44px;
+}
+
+/* recent shelf */
+.recent {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.recent-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.recent-copy {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.recent-copy h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.recent-copy h2 a:hover {
+  color: var(--accent);
+}
+.recent-copy .question {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+}
+.recent-copy .meta {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.recent-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.strip {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  overflow-x: auto;
+  align-items: flex-start;
+}
+.strip li {
+  flex: 0 0 96px;
+  width: 96px;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.strip li > .cover,
+.strip li > .stack {
+  width: 100%;
+}
+.strip-rank {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+/* other shelves */
+.shelf-rows {
+  border-top: 1px solid var(--line-2);
+}
+.shelf-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line-2);
+  transition: background-color 0.14s;
+}
+.shelf-row:hover {
+  background: var(--bg-2);
+}
+.row-thumb {
+  grid-row: 1 / span 2;
+  width: 40px;
+  display: block;
+}
+.row-thumb:empty {
+  aspect-ratio: 2 / 3;
+  background: var(--bg-3);
+  border-radius: 3px;
+}
+.row-thumb > .cover,
+.row-thumb > .stack {
+  width: 100%;
+}
+.row-name {
+  grid-row: 1 / span 2;
+  display: grid;
+  min-width: 0;
+}
+.row-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* quiet type label per pile */
+.pile-type {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.row-counts {
+  grid-row: 1 / span 2;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.row-time {
+  grid-row: 1 / span 2;
+  font-size: 13px;
+  min-width: 72px;
+  text-align: right;
+}
+
+/* templates */
+.templates h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.template-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.template-list a {
+  font-weight: 600;
+  color: var(--accent);
+}
+.template-list a:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+/* loading */
+.shelves-skeleton {
+  display: grid;
+  gap: 12px;
+}
+.sk-recent,
+.sk-row {
+  background: var(--bg-3);
+  border-radius: var(--radius);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+.sk-recent {
+  height: 260px;
+}
+.sk-row {
+  height: 64px;
+}
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-recent,
+  .sk-row {
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .recent {
+    padding: 16px;
+  }
+  .recent-actions .btn {
+    flex: 1;
+  }
+  .strip li {
+    flex-basis: 84px;
+    width: 84px;
+  }
+  .shelf-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+  }
+  .row-thumb {
+    grid-row: 1 / span 3;
+  }
+  .row-name {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .row-counts {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .row-time {
+    grid-row: 1 / span 3;
+    grid-column: 3;
+  }
+  .shelves-tools {
+    width: 100%;
+  }
+  .shelves-tools .search {
+    flex: 1;
+  }
+  .shelves-tools .search .input {
+    width: 100%;
+  }
+}

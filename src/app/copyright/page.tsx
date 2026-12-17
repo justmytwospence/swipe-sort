@@ -1,0 +1,66 @@
+import type { Metadata } from "next";
+import { getConfig } from "@/server/config";
+import "@/ui/public.css";
+
+export const metadata: Metadata = { title: "Copyright and takedown" };
+export const dynamic = "force-dynamic";
+
+function contact(): string | null {
+  try {
+    return getConfig().takedownEmail;
+  } catch {
+    return null;
+  }
+}
+
+export default function Copyright() {
+  const email = contact();
+  return (
+    <div className="prose">
+      <article className="prose-inner">
+        <a className="back" href="/">
+          ← SwipeSort
+        </a>
+        <h1>Copyright and takedown</h1>
+        <p className="lede">Where the images come from, and how to ask for one to be removed.</p>
+
+        <h2>Where covers come from</h2>
+        <p>
+          Book covers shown in SwipeSort, including on shared pile pages, are loaded from <a href="https://hardcover.app">Hardcover</a>&apos;s catalog, where they are uploaded by its users. SwipeSort does not host or re-upload them. SwipeSort is not affiliated with Hardcover.
+        </p>
+        <p>
+          Movie and TV posters come from <a href="https://trakt.tv">Trakt</a>. As Trakt requires, SwipeSort keeps a cached copy of each poster for the account that synced it and shows it only to that account; posters never appear on shared pages. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
+        </p>
+        <p>
+          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them.
+        </p>
+
+        <h2>Request a removal</h2>
+        {email ? (
+          <>
+            <p>
+              If you hold rights to a cover image or other content that appears on a SwipeSort page and want it removed, email <a href={`mailto:${email}`}>{email}</a>. Please include:
+            </p>
+            <ul>
+              <li>the address (URL) of the shared page, or the title and pile concerned,</li>
+              <li>the address of the image, if you can tell us which one,</li>
+              <li>who you are and how you hold the rights, and</li>
+              <li>a way to reach you.</li>
+            </ul>
+          </>
+        ) : (
+          <p className="callout">The operator hasn&apos;t configured a contact yet; sharing is disabled until they do.</p>
+        )}
+
+        <h2>What we do</h2>
+        <p>
+          We remove the image from shared pages by blocking it everywhere on this site, and we can revoke an individual share so its link stops working. Removing something here does not remove it from Hardcover or Trakt; for that, contact them directly.
+        </p>
+
+        <p className="stamp">
+          See also the <a href="/privacy">privacy notes</a>.
+        </p>
+      </article>
+    </div>
+  );
+}

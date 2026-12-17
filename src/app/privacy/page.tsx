@@ -1,0 +1,92 @@
+import type { Metadata } from "next";
+import "@/ui/public.css";
+
+export const metadata: Metadata = { title: "Privacy" };
+
+export default function Privacy() {
+  return (
+    <div className="prose">
+      <article className="prose-inner">
+        <a className="back" href="/">
+          ← SwipeSort
+        </a>
+        <h1>Privacy</h1>
+        <p className="lede">What SwipeSort keeps, why, and how to make it go away.</p>
+
+        <h2>Signing in</h2>
+        <p>An account can be opened with a passkey, with Hardcover or with Trakt, and you can add the others later from your Account page. There is no email address and no password.</p>
+        <ul>
+          <li>
+            <b>Passkeys.</b> Your device keeps the private key. SwipeSort stores only each passkey&apos;s public key, an identifier, a use counter and when it was added and last used. A passkey belongs to this site&apos;s address, so it won&apos;t sign you in anywhere else (one made on <code>localhost</code> won&apos;t work on a public address). If a passkey is your only way in and you lose it, the account can&apos;t be recovered: add a second passkey or link a service.
+          </li>
+          <li>
+            <b>Hardcover and Trakt.</b> Each connection is its own OAuth grant, stored encrypted and used only to read your data from that service. SwipeSort keeps the service&apos;s stable account id and your username there so it can recognise you next time; it never matches accounts by name.
+          </li>
+        </ul>
+
+        <h2>What we read from Hardcover</h2>
+        <p>When you connect Hardcover and allow access, SwipeSort reads:</p>
+        <ul>
+          <li>your library entries (which books you have and their status),</li>
+          <li>your ratings and read dates,</li>
+          <li>your lists, and</li>
+          <li>public catalog data for those books: titles, authors, series, cover images, page counts and similar.</li>
+        </ul>
+        <p>We never import your reviews, notes, journals or email address.</p>
+
+        <h2>What we read from Trakt</h2>
+        <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is only shown to you.</p>
+        <p>SwipeSort only reads from Hardcover and Trakt. It never changes your history, ratings, lists or watchlist there.</p>
+
+        <h2>Watch status</h2>
+        <p>Rules for movie and TV piles use only what Trakt has recorded:</p>
+        <ul>
+          <li>Watched: at least one recorded play (for a show or season, any of its episodes).</li>
+          <li>Unwatched: no recorded plays.</li>
+          <li>In progress: started, with at least one aired regular episode still unwatched.</li>
+          <li>Caught up: every aired regular episode watched, when that count is known.</li>
+          <li>On watchlist and Rated: what your watchlist and ratings say, independent of plays.</li>
+        </ul>
+        <p>Specials are kept apart and never count towards completion. SwipeSort doesn&apos;t guess that you paused or dropped anything.</p>
+
+        <h2>Imported files</h2>
+        <p>
+          When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images.
+        </p>
+
+        <h2>What we store</h2>
+        <p>
+          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users.
+        </p>
+        <p>
+          Rank history is reconstructed from your stored decisions using today&apos;s items and starting scores, so it shows how your choices moved the ranking rather than a saved record of past screens. Queued actions may also be held briefly in your browser so they survive a reload; they are cleared when you sign out or another account signs in.
+        </p>
+
+        <h2>How long we keep it</h2>
+        <p>Until you delete it. There is no automatic expiry and no analytics or advertising profile built from your data.</p>
+
+        <h2>Disconnecting a service</h2>
+        <p>
+          Disconnecting Hardcover or Trakt stops syncing, deletes the stored grant and asks the service to revoke it. Your piles, judgments and the library copy already here stay, and the service account stays reserved for you, so reconnecting the same account picks up where you left off. You can only disconnect a service when you have another way to sign in.
+        </p>
+
+        <h2>Sharing</h2>
+        <p>
+          Nothing is public by default. Only book piles can be shared. When you choose to share one, you publish an explicit snapshot: a frozen copy containing only catalog data (titles, authors, covers) and your SwipeSort ranks or tiers, exactly as shown in the preview you approve. By default, books that are private or followers-only on Hardcover are left out. The link is unguessable and the page asks search engines not to index it. We store only a fingerprint of the link, so we can&apos;t show it to you again; you can replace the link or stop sharing at any time, and the page disappears immediately. Movie, TV and imported piles can&apos;t be published.
+        </p>
+
+        <h2>Deleting your data</h2>
+        <p>
+          From <a href="/account">Account</a>, &ldquo;Delete my SwipeSort data&rdquo; removes your account, passkeys, piles, judgments, imported items, cached artwork, public links and our copy of your libraries, and asks Hardcover and Trakt to revoke our access. It does not touch anything on Hardcover or Trakt. Backups of the database roll off on the provider&apos;s normal retention schedule.
+        </p>
+
+        <h2>Hardcover and Trakt</h2>
+        <p>
+          Book data and cover images come from <a href="https://hardcover.app">Hardcover</a>. Movie and TV data and artwork come from <a href="https://trakt.tv">Trakt</a>. SwipeSort uses Trakt but is not endorsed or certified by Trakt. SwipeSort is an independent project and is not affiliated with, endorsed by or sponsored by Hardcover. Your use of each service is governed by its own terms and privacy policy.
+        </p>
+
+        <p className="stamp">Questions about copyright or removal requests: see the <a href="/copyright">copyright page</a>.</p>
+      </article>
+    </div>
+  );
+}

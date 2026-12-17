@@ -1,0 +1,133 @@
+# SwipeSort
+
+Compare two at a time to rank books, movies, TV shows and your own lists. SwipeSort shows you two items, learns your ordering from what you pick, and turns it into a ranking or tier list you can refine and group into piles (best sci-fi, favorite comfort reads, every season of a show, ...). Book piles can optionally be published as a frozen, shareable page.
+
+Where the items come from:
+
+- **Books** from your [Hardcover](https://hardcover.app) library.
+- **Movies and TV** (whole shows, seasons or episodes) from your [Trakt](https://trakt.tv) history, ratings and watchlist.
+- **Anything else** from a CSV, TSV or Excel (.xlsx) file: map a name column, and optionally a subtitle and an image link. No service connection needed.
+
+SwipeSort is an independent project and is not affiliated with Hardcover. SwipeSort uses Trakt but is not endorsed or certified by Trakt. It only reads from both services and never changes anything there.
+
+## Stack
+
+Next.js 16 (App Router) · React 19 · TypeScript · Postgres (Neon in production) · pnpm · Vitest. Provider sign-in is OAuth 2 via `oauth4webapi` (Trakt with PKCE, no client secret); passkeys via SimpleWebAuthn. File import parses in the browser with Papa Parse and `read-excel-file`.
+
+## Accounts and sign-in
+
+An account starts with any one of: a passkey, Hardcover or Trakt. More sign-in methods (another passkey, the other service) can be added from Account. There are no email addresses or passwords, and accounts are never merged by username: a service account belongs to whichever SwipeSort account first connected it.
+
+- **Passkeys** are discoverable credentials bound to the hostname of `APP_ORIGIN` (the WebAuthn relying-party ID). A passkey made on `localhost` only works on `localhost`; before moving to another address, link Hardcover or Trakt so you can still sign in. Only public keys are stored. A lost sole passkey can't be recovered, so keep a second passkey or a linked service.
+- **Disconnecting** a service stops its sync, deletes the stored grant and revokes it (best effort). Piles, judgments and the library copy stay, and the service account stays reserved for this SwipeSort account, so reconnecting the same account resumes. The last way to sign in can't be removed.
+- **Deleting** the account (Account page, `DELETE /api/account`) revokes both grants (best effort) and removes everything the account owns.
+
+## Local development
+
+```sh
+pnpm install
+cp .env.example .env.local   # then fill it in
+pnpm db:migrate
+pnpm dev
+```
+
+1. `APP_ORIGIN` and `TOKEN_KEY` are required (generate `TOKEN_KEY` with `openssl rand -base64 32`). Every provider is optional: with none configured you can still sign in with a passkey and import files.
+2. Hardcover (optional): register a developer app at <https://hardcover.app/account/developer-apps/new> as a **confidential web app**, redirect URI `$APP_ORIGIN/api/auth/callback` (locally `http://localhost:3000/api/auth/callback`), scopes `read:me:content read:library read:lists read:catalog:data`. Set `HARDCOVER_CLIENT_ID` and `HARDCOVER_CLIENT_SECRET` together.
+3. Trakt (optional): see [Registering a Trakt app](#registering-a-trakt-app) and set `TRAKT_CLIENT_ID`.
+4. Provide a database: a local Postgres or a Neon dev branch. Set `DATABASE_URL` (and `DATABASE_URL_UNPOOLED` for migrations).
+5. Optional: set `TAKEDOWN_EMAIL`. Public sharing stays disabled until a copyright contact is configured.
+
+## Registering a Trakt app
+
+Trakt powers movies and TV. Read Trakt's [app registration guide](https://developer.trakt.tv/docs/create-an-app) and [API use policy](https://developer.trakt.tv/docs/api-use-policy) first; the operator does this by hand (SwipeSort never registers or subscribes anything for you).
+
+1. Prerequisites: a Trakt account linked to a **verified GitHub account** (connected once from the Developer panel). Trakt's terms also ask app owners to watch the [trakt/trakt-api](https://github.com/trakt/trakt-api) repository on GitHub for API announcements.
+2. Create a new API app at <https://developer.trakt.tv/apps>. For this Mac: name `SwipeSort Local`, redirect URI exactly `http://localhost:3000/api/auth/trakt/callback` (for another origin, `$APP_ORIGIN/api/auth/trakt/callback`). SwipeSort asks for no extra permissions (no check-in or scrobble).
+3. The app starts in **Development**: it works on localhost for you and up to 16 people you invite in Trakt. Making it available to anyone else needs Trakt's **production review**, which also requires an HTTPS origin. Nothing in this repository requests that review.
+4. Copy the app's **Client ID** (64 lowercase hex characters; it is public). SwipeSort uses PKCE and never needs the client secret, so don't store it anywhere.
+5. Locally on a Mac, put the client ID in `~/Library/Application Support/Bookswipe/trakt-client-id` (a plain file you own; not a secret). Elsewhere, set `TRAKT_CLIENT_ID`. Without it, Trakt stays switched off and everything else keeps working.
+
+SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served only to that account through `/api/artwork/:id`. Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
+
+## Importing files
+
+New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of an `.xlsx` workbook (save legacy `.xls` as `.xlsx`), up to 5 MB, 100 columns and 5,000 rows (password-protected workbooks and workbooks over 32 MB unpacked are refused; formulas are never evaluated and external links never loaded). The browser parses the file; only the mapped fields of each row travel to the server: a name (required), a subtitle and an https image link (both optional, at most 200 and 1,024 characters). Blank rows are ignored, duplicate titles are kept as separate items, and rows with a missing name or an invalid image link are listed and left out. Each import becomes a private, frozen pile; deleting the last pile made from a file deletes its rows. Image links load straight from their hosts with no referrer and are never proxied or copied.
+
+## Running against real Hardcover (and Trakt) on a Mac
+
+For using SwipeSort with your own libraries on this machine: a production build served only on `http://localhost:3000`, with a private PostgreSQL 17 cluster in `~/Library/Application Support/Bookswipe` (Unix socket only, no TCP port). The storage names (that directory, the `bookswipe` database and IndexedDB, the `bs_*` cookies and the Bitwarden item `BookswipeLocal`) keep their original names so existing data, sessions and grants carry over.
+
+Prerequisites: `brew install postgresql@17` (it does not need to be on `PATH` or running as a service), Node 24, pnpm, and Bitwarden Agent Access (`aac-touchid`).
+
+1. Register a Hardcover developer app at <https://hardcover.app/account/developer-apps/new>: confidential web app, home `http://localhost:3000`, redirect URI `http://localhost:3000/api/auth/callback`, scopes `read:me:content read:library read:lists read:catalog:data`. (An app registered earlier as `Bookswipe Local` keeps working; there is no need to rename it.)
+2. In Bitwarden, keep a login named `BookswipeLocal` whose password is 64 random letters and digits (the grant-encryption key material) and with hidden custom fields `HARDCOVER_CLIENT_ID` and `HARDCOVER_CLIENT_SECRET`. Never change that password while the cluster holds data: saved grants become unreadable and you have to sign in again. If several items match the name, put the item id (not a secret) in `~/Library/Application Support/Bookswipe/vault-item`.
+3. Optional Trakt: register the app as described above and put its client ID in `~/Library/Application Support/Bookswipe/trakt-client-id`.
+4. Build and run:
+
+```sh
+pnpm build
+bash scripts/local.sh start    # creates the database on first run, migrates, asks Touch ID for the credentials
+```
+
+Other commands: `bash scripts/local.sh status` (database state and counts, no personal data), `bash scripts/local.sh prepare` (database and migrations only), and to shut down, stop the web server (Ctrl-C) and then `bash scripts/local.sh stop`. After a code change: stop the server, `pnpm build`, `bash scripts/local.sh start`.
+
+Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and rankings. Public sharing stays disabled because no takedown contact is set. Don't run `pnpm test:app` at the same time: both use the same cookie names on localhost.
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` | Next dev server |
+| `pnpm build` / `pnpm start` | Production build and server |
+| `pnpm typecheck` | `next typegen` then `tsc --noEmit` |
+| `pnpm test` | Vitest suite |
+| `pnpm bench` | Ranking-quality benchmark of the model and scheduler on simulated readers |
+| `pnpm db:migrate` | Apply pending SQL migrations from `db/` (uses `DATABASE_URL_UNPOOLED`, falling back to `DATABASE_URL`) |
+| `pnpm test:app` | Runs the real app against an in-memory database and stub Hardcover and Trakt servers on loopback, so you can click through it in a browser without any credentials |
+| `pnpm tsx scripts/block-cover.ts <image-url>` | Operator tool: block a cover image on all shared pages |
+
+## Deploying (Vercel + Neon)
+
+- Use **separate Neon branches** for preview and production, and **separate OAuth clients** (with their own redirect URIs) for each origin and provider. `APP_ORIGIN` must match the origin the clients were registered with, exactly, without a trailing slash. Passkeys are bound to its hostname.
+- Set the variables from `.env.example` in Vercel per environment (Production, Preview): `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, `TAKEDOWN_EMAIL`, and for each provider you use `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Never reuse `TOKEN_KEY` across environments.
+- A public Trakt deployment needs Trakt's production approval and HTTPS.
+- Before promoting a build, run `pnpm db:migrate` with `DATABASE_URL_UNPOOLED` pointing at the target database.
+- Rollback: redeploy the previous build in Vercel. Migrations are additive, so the previous build keeps working against the newer schema.
+
+## Manual acceptance checklist (real account)
+
+Run against a preview deployment with your own accounts.
+
+- [ ] Sign in with Hardcover; the consent screen lists only read scopes.
+- [ ] The library import completes and the book count matches Hardcover.
+- [ ] Create a pile from a template; play a dozen pairs with keyboard and touch; undo works.
+- [ ] Quick tier placement works; ranking and tier views agree with your choices.
+- [ ] Reload mid-round: nothing is lost; go offline and online: queued actions flush.
+- [ ] Sync now picks up a book added on Hardcover.
+- [ ] Add a passkey on Account, sign out, sign back in with it.
+- [ ] Connect Trakt; movies and TV appear in Library; make a Movies pile and a TV pile (shows, seasons and episodes).
+- [ ] Import a CSV and an .xlsx file; the preview matches the file; the pile opens in Ranking.
+- [ ] Share preview shows exactly what the public page shows; private or followers-only books are omitted by default. Movie, TV and imported piles offer no Share action.
+- [ ] Publish, open the link in a private window, then update the snapshot, replace the link (old link 404s) and stop sharing (link 404s).
+- [ ] Disconnect a service and reconnect it: piles and rankings are unchanged.
+- [ ] Delete my SwipeSort data removes everything; the app can no longer sign you in without a fresh grant.
+
+## Backups and data deletion
+
+Neon point-in-time recovery is the backup mechanism; set its retention window deliberately and note that deleted data persists in backups until that window passes. User-initiated deletion is `DELETE /api/account` (Account page): it removes the account's passkeys, piles, judgments, shares, imported items, cached artwork and library copies and revokes the Hardcover and Trakt grants.
+
+## Takedown procedure (operator)
+
+1. Receive a request at `TAKEDOWN_EMAIL`.
+2. Block the cover image everywhere: `pnpm tsx scripts/block-cover.ts <image-url> [reason]`. Blocked covers are dropped from shared pages at render time.
+3. To revoke a specific share: `DELETE FROM shares WHERE shelf_id = '<id>'`. The link stops working immediately.
+4. Reply to the requester.
+
+## Architecture
+
+- **Event-sourced piles.** A pile is an append-only log of actions (choices, ties, skips, exclusions, tier placements, edits). Rankings, tiers and the next prompt are projections replayed from the log, so undo is an event and clients can queue actions safely and retry idempotently.
+- **One typed pipeline.** Each pile compares one unit, fixed at creation: books, movies, TV shows, seasons, episodes or imported items. Books keep their Hardcover library and keys (`b:`, `s:`, `g:`); everything else is a local media item keyed `m:<id>`. The ranking engine never sees the difference.
+- **Model.** Each item gets a latent quality score. Choices and ties are modeled with an ordered-logistic likelihood; the posterior is a Gaussian fit by Laplace approximation, giving a score and an uncertainty per item.
+- **Scheduler.** The next pair is chosen by expected information gain under that posterior, so early choices separate items quickly and later ones settle close calls.
+- **Benchmark.** `pnpm bench` simulates readers with known preferences and reports how fast the ranking converges, for tuning the model and scheduler.
+- **Sharing.** Publishing builds an allowlisted payload (catalog fields plus ranks or tiers), the preview digest must match at publish time, and only a hash of the link token is stored. Only book piles can be published.

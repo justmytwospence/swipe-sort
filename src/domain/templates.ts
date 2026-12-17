@@ -1,0 +1,47 @@
+// One-click shelf starting points. They only prefill the builder; nothing is created until saved.
+
+import { DEFAULT_QUESTION, defaultConfig, type RuleGroup, type ShelfConfig, type Unit, type WatchStatus } from "./types";
+import { mediaCopy, watchStatusesFor } from "./media";
+
+export type Template = { id: string; name: string; blurb: string; question: string; config: ShelfConfig };
+
+const read: RuleGroup["children"][number] = { field: "status", op: "in", values: [3] };
+const all = (...children: RuleGroup["children"]): RuleGroup => ({ kind: "group", mode: "all", children: [read, ...children] });
+
+/** Book starting points (unchanged; their configs carry no unit, which means book). */
+export const TEMPLATES: Template[] = [
+  { id: "fiction", name: "Fiction", blurb: "Every novel, novella and story you've finished.", question: DEFAULT_QUESTION, config: defaultConfig({ rule: all({ field: "classification", op: "in", values: ["fiction"] }) }) },
+  { id: "nonfiction", name: "Nonfiction", blurb: "History, science, memoir and the rest.", question: "Which book taught you more?", config: defaultConfig({ rule: all({ field: "classification", op: "in", values: ["nonfiction"] }) }) },
+  { id: "novellas", name: "Novellas", blurb: "Short, sharp, finished in an evening.", question: DEFAULT_QUESTION, config: defaultConfig({ rule: all({ field: "form", op: "in", values: ["novella"] }) }) },
+  { id: "short-stories", name: "Short stories", blurb: "Stories and collections.", question: DEFAULT_QUESTION, config: defaultConfig({ rule: all({ field: "form", op: "in", values: ["short_story", "collection"] }) }) },
+  { id: "series", name: "Series", blurb: "Each series as one entry, ranked against the others.", question: "Which series did you like more?", config: defaultConfig({ rule: all({ field: "seriesShape", op: "inSeries" }), grouping: { series: "group", seriesOverrides: {}, seriesChoice: {}, custom: [] } }) },
+  { id: "genre", name: "By genre", blurb: "Pick a genre and rank inside it.", question: DEFAULT_QUESTION, config: defaultConfig({ rule: all({ field: "genre", op: "any", values: [] }) }) },
+  { id: "blank", name: "Custom", blurb: "Start from the whole library and add rules.", question: DEFAULT_QUESTION, config: defaultConfig({ rule: all() }) },
+];
+
+export const templateById = (id: string | null | undefined) => TEMPLATES.find((t) => t.id === id) ?? null;
+
+const statusRule = (status: WatchStatus): RuleGroup => ({ kind: "group", mode: "all", children: [{ field: "watchStatus", op: "any", values: [status] }] });
+
+/**
+ * Removable presets for one unit. Screen media default to every imported title (watched or not);
+ * Watched, Watchlist, In progress (shows and seasons) and Rated each add one watch-status condition.
+ * Imported items have no presets: an import creates its pile directly.
+ */
+export function templatesFor(unit: Unit): Template[] {
+  if (unit === "book") return TEMPLATES;
+  if (unit === "item") return [];
+  const copy = mediaCopy(unit);
+  const has = new Set(watchStatusesFor(unit));
+  const make = (id: string, name: string, blurb: string, rule: RuleGroup): Template => ({ id, name, blurb, question: copy.question, config: defaultConfig({ unit, rule }) });
+  const out: Template[] = [make("all", "All", `Every ${copy.singular} in your library, watched or not.`, { kind: "group", mode: "all", children: [] })];
+  out.push(make("watched", "Watched", `${cap(copy.plural)} with at least one recorded play.`, statusRule("watched")));
+  out.push(make("watchlist", "Watchlist", `${cap(copy.plural)} on your watchlist.`, statusRule("watchlist")));
+  if (has.has("inProgress")) out.push(make("in-progress", "In progress", `Started ${copy.plural} with aired episodes still unwatched.`, statusRule("inProgress")));
+  out.push(make("rated", "Rated", `${cap(copy.plural)} you have rated.`, statusRule("rated")));
+  return out;
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const templateFor = (unit: Unit, id: string | null | undefined): Template | null => templatesFor(unit).find((t) => t.id === id) ?? null;

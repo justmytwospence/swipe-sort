@@ -1,0 +1,165 @@
+/* Signed-out first screen: the shared comparison layout plus a sign-in footer. */
+.play.landing {
+  grid-template-rows: auto auto minmax(260px, 1fr) auto;
+}
+.landing .play-top {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.cover.sample {
+  background: #111111;
+}
+.cover.sample .sample-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.landing-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 24px;
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  padding: 16px var(--gutter) 24px;
+  border-top: 1px solid var(--line-2);
+}
+.landing-pitch {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.landing-cta {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  min-height: 48px;
+  padding: 0 24px;
+  font-size: 15px;
+}
+.landing-notice {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+.landing-fine {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.landing-fine a {
+  color: var(--ink-2);
+}
+
+/* Start ranking dialog: one compact list of sign-in choices. */
+.signin > p {
+  margin: 0 0 12px;
+}
+.signin-options {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.signin-options .btn {
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
+}
+.signin-error {
+  margin: 0 0 8px;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+.signin-fine {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+/* Result of the sample. */
+.sample-result {
+  grid-row: 2 / 4;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 12px;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 16px var(--gutter) 24px;
+}
+.sample-result h1 {
+  margin: 0;
+  font-size: clamp(26px, 3.4vw, 36px);
+  outline: none;
+}
+.sample-result > p {
+  margin: 0;
+}
+.sample-list {
+  width: 100%;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.sample-list li {
+  display: grid;
+  grid-template-columns: auto 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+ul.sample-list li {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+.sample-n {
+  width: 20px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sample-thumb {
+  width: 44px;
+}
+.sample-text {
+  display: grid;
+  min-width: 0;
+}
+.sample-text .serif {
+  font-size: 17px;
+}
+.sample-text .faint {
+  font-size: 13px;
+}
+.sample-wins {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .landing-foot {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 12px;
+    padding-bottom: 16px;
+    gap: 8px;
+  }
+  .landing-pitch {
+    font-size: 15px;
+  }
+  .landing-cta {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+  }
+  .landing-fine {
+    font-size: 12px;
+  }
+}
+@media (max-height: 500px) {
+  .play.landing {
+    grid-template-rows: auto auto minmax(200px, 1fr) auto;
+  }
+}
