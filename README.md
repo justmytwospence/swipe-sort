@@ -98,7 +98,11 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 
 Production is `https://swipesort.net` (`www` redirects to it). Staging is the protected Preview alias `swipesort-staging-spencers-projects-19cee858.vercel.app`.
 
-Releases are made from the CLI, not from Git pushes: the Vercel project is not connected to the repository, so pushing `main` never publishes anything.
+Releases go through Git. The Vercel project is connected to the repository and deploys exactly two branches:
+
+- **`dev` → staging.** Feature branches are cut from `dev` and merged into it by pull request (squash or rebase; no merge commits). Every push to `dev` builds a Preview deployment, served at the staging address behind Vercel login.
+- **`main` → production.** Release by fast-forwarding `main` to a `dev` commit whose CI is green: `git push origin dev:main`. `main` and `dev` never diverge.
+- **CI** (`.github/workflows/ci.yml`) runs typecheck, tests and build on every pull request and push to `main` or `dev`; both branches require it. Other branches never deploy (`vercel.json` `git.deploymentEnabled`).
 
 - **Pick the public origin once.** Passkeys are bound to the hostname of `APP_ORIGIN`, so moving to another address later strands every account whose only sign-in is a passkey. Register each provider's OAuth client against that exact origin.
 - **Keep Preview and Production fully separate:** their own Neon database, their own `TOKEN_KEY` (never reused or copied between environments or from a local install) and their own OAuth clients with their own redirect URIs. Never copy a local database, sessions, passkeys or grants into either.
@@ -106,10 +110,10 @@ Releases are made from the CLI, not from Git pushes: the Vercel project is not c
 - Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
 - **Build guard.** `pnpm build` first runs `scripts/check-deployment.ts`. Locally it does nothing. On Vercel it stops the build unless `APP_ORIGIN` is a bare `https://` origin, `DATABASE_URL` is a remote Postgres URL with `sslmode=require`, `TOKEN_KEY` is 32 base64 bytes, the provider settings are well formed and no test stub flag is set. A **Production** build also needs both Hardcover and Trakt configured and `SWIPESORT_RELEASE_READY=1`.
 - **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only once the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
-- **Migrations** run separately from builds, before the deployment that needs them: `vercel env run -e <preview|production> -- pnpm db:migrate` (it uses `DATABASE_URL_UNPOOLED`). Run it twice; the second run must report that the database is up to date.
+- **Migrations** run inside the Vercel build: `pnpm vercel-build` is the deployment check, then `scripts/migrate.ts` against that environment's `DATABASE_URL_UNPOOLED`, then `next build`. So merging to `dev` migrates staging and releasing migrates production. They are additive and serialized by an advisory lock; a failed migration fails the build and leaves the previous deployment serving. To run one by hand: `vercel env run -e <preview|production> -- pnpm db:migrate`.
 - **Smoke check** after each deployment: `/`, `/privacy`, `/copyright` and `/methodology` return 200, and signed-out `/api/me` returns 401 with `Cache-Control: private, no-store`.
 - Trakt launches in two stages. Trakt only lets an app in Development be used by its owner and up to 16 invited users, and its production request needs a public HTTPS site, a privacy policy link and the "uses Trakt but is not endorsed or certified by Trakt" notice (on `/privacy`). So Production first ships with the Development client ID; once Trakt grants a Production app, add the production redirect URI to it, replace Production `TRAKT_CLIENT_ID` and redeploy.
-- Rollback: redeploy the previous Production build in Vercel. Migrations are additive, so the previous build keeps working against the newer schema.
+- **Rollback:** `vercel rollback` to the previous Production deployment for an immediate fix, then revert the change on `dev` and release again so `main` matches what's live. Migrations are additive, so the previous build keeps working against the newer schema.
 
 ## Manual acceptance checklist (real account)
 
