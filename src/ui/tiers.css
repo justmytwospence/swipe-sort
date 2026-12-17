@@ -534,14 +534,14 @@
 }
 .quick-key kbd {
   color: var(--tier-ink);
-  border-color: rgba(21, 23, 27, 0.3);
+  border-color: var(--tier-rule);
   background: transparent;
 }
 .quick-key.current {
-  box-shadow: inset 0 0 0 3px var(--ink);
+  box-shadow: inset 0 0 0 3px var(--tier-selected);
 }
 .quick-key.flash {
-  box-shadow: inset 0 0 0 3px var(--accent);
+  box-shadow: inset 0 0 0 3px var(--tier-flash);
 }
 .quick-actions {
   display: flex;

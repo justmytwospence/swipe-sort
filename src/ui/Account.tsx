@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { KeyRound, RefreshCw } from "lucide-react";
+import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
 import { api, ApiError, del, post } from "@/client/api";
 import { loadMe, useMe, useSync, type Connection, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
@@ -8,6 +8,7 @@ import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
+import { ThemePicker } from "./Theme";
 import "./account.css";
 
 const KEYS: { title: string; rows: [string[], string][] }[] = [
@@ -123,14 +124,27 @@ export function Account() {
   return (
     <div className="account">
       <header className="account-head">
-        <h1>Account</h1>
-        <p className="account-user">{me?.account.username ?? "…"}</p>
+        <div>
+          <h1>Account</h1>
+          <p className="account-user">{me?.account.username ?? "…"}</p>
+        </div>
+        <a className="account-method" href="/methodology">
+          <BookOpen size={16} aria-hidden /> Methodology
+        </a>
       </header>
       {notice && (
         <p className={`account-notice ${notice.ok ? "ok" : "bad"}`} role={notice.ok ? "status" : "alert"}>
           {notice.text}
         </p>
       )}
+
+      <section className="account-sec" aria-labelledby="acct-look">
+        <h2 id="acct-look">Appearance</h2>
+        <div className="account-body">
+          <ThemePicker />
+          <p className="faint account-fine">System follows your device. Saved in this browser only.</p>
+        </div>
+      </section>
 
       {me && <SignInMethods me={me} />}
 
@@ -178,7 +192,7 @@ export function Account() {
         <h2 id="acct-data">Privacy and data</h2>
         <div className="account-body">
           <p className="muted">
-            Read the <a href="/privacy">privacy notes</a>, the <a href="/copyright">copyright and takedown policy</a>, or the <a href="/methodology">Methodology</a> behind rankings.
+            Read the <a href="/privacy">privacy notes</a> or the <a href="/copyright">copyright and takedown policy</a>.
           </p>
           <div className="account-actions">
             <button className="btn" onClick={() => void signOut()} disabled={busy}>

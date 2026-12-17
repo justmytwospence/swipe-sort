@@ -644,6 +644,27 @@ describe("Landing sample", () => {
     expect(screen.getByText("Sample · 2 of 3")).toBeTruthy();
   });
 
+  it("links Methodology before Privacy and Copyright, with a theme select, and keeps the sample actions", () => {
+    const { container } = render(<Landing />);
+    const foot = container.querySelector<HTMLElement>(".landing-foot")!;
+    const links = within(foot).getAllByRole("link");
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Methodology", "/methodology"],
+      ["Privacy", "/privacy"],
+      ["Copyright", "/copyright"],
+    ]);
+    const select = within(foot).getByRole("combobox", { name: "Theme" }) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["System", "Light", "Dark"]);
+    // The sample still plays, undoes and leads to sign-in.
+    left();
+    expect(screen.getByText("Sample · 2 of 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo (Z)" }));
+    expect(screen.getByText("Sample · 1 of 3")).toBeTruthy();
+    fireEvent.click(within(foot).getByRole("button", { name: "Start ranking" }));
+    expect(screen.getByRole("dialog", { name: "Start ranking" })).toBeTruthy();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("links sign-in to Hardcover and shows known sign-in errors only", () => {
     render(<Landing signin="denied" />);
     expect(screen.getByRole("status").textContent).toMatch(/cancelled on Hardcover/);

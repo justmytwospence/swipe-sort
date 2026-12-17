@@ -10,6 +10,13 @@ Where the items come from:
 
 SwipeSort is an independent project and is not affiliated with Hardcover. SwipeSort uses Trakt but is not endorsed or certified by Trakt. It only reads from both services and never changes anything there.
 
+Source: <https://github.com/justmytwospence/swipe-sort>.
+
+## Appearance and Methodology
+
+- **Appearance**: Account → Appearance offers System (the default, which follows the device's light or dark setting live), Light and Dark; the signed-out page has the same choice as a compact Theme select. The choice is kept only in this browser's local storage (`swipesort:theme`), never on the server, and a small inline script applies it before first paint. Every route, including public share pages, follows it.
+- **Methodology**: `/methodology` explains how comparisons become a ranking and where it is uncertain. It is linked from the navigation rail and mobile tab bar, Account, the signed-out page's footer, public share pages and each chart's About dialog.
+
 ## Stack
 
 Next.js 16 (App Router) · React 19 · TypeScript · Postgres (Neon in production) · pnpm · Vitest. Provider sign-in is OAuth 2 via `oauth4webapi` (Trakt with PKCE, no client secret); passkeys via SimpleWebAuthn. File import parses in the browser with Papa Parse and `read-excel-file`.

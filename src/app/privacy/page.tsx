@@ -61,6 +61,7 @@ export default function Privacy() {
         <p>
           Rank history is reconstructed from your stored decisions using today&apos;s items and starting scores, so it shows how your choices moved the ranking rather than a saved record of past screens. Queued actions may also be held briefly in your browser so they survive a reload; they are cleared when you sign out or another account signs in.
         </p>
+        <p>Your appearance choice (System, Light or Dark) is saved only in this browser&apos;s local storage. It is never sent to SwipeSort&apos;s servers or tracked.</p>
 
         <h2>How long we keep it</h2>
         <p>Until you delete it. There is no automatic expiry and no analytics or advertising profile built from your data.</p>

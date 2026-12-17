@@ -222,8 +222,9 @@ describe("RankHistory chart", () => {
     expect(items[3].textContent).toContain("Book 5");
     expect(items[3].textContent).toContain("#5");
     expect(screen.getByText(/Pinned:/)).toBeTruthy();
-    const pin = container.querySelector(".rh-line.pin")!;
-    expect(pin.getAttribute("stroke")).toBe("#244bea");
+    const pin = container.querySelector<SVGGElement>(".rh-line.pin")!;
+    // The pinned line takes the theme's accent (a token, so dark mode has its own value).
+    expect(pin.style.getPropertyValue("--c")).toBe("var(--chart-pin)");
     expect(Number(pin.querySelector("polyline")!.getAttribute("stroke-width"))).toBeGreaterThan(2.5);
     expect(pin.querySelectorAll("rect").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Unpin Book 5" }));

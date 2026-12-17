@@ -90,7 +90,7 @@
   border-radius: 8px;
   background: var(--bg-1);
   border: 1px solid var(--line-3);
-  box-shadow: 0 8px 24px rgba(21, 23, 27, 0.12);
+  box-shadow: var(--shadow-pop);
 }
 .lb-pop > .input,
 .lb-pop > .btn {
@@ -231,13 +231,14 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1.5px solid #fff;
-  background: rgba(21, 23, 27, 0.6);
-  color: var(--on-accent);
+  border: 1.5px solid var(--on-cover);
+  background: var(--over-cover);
+  color: var(--on-cover);
 }
 .lb-check[aria-pressed="true"] span {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--on-accent);
 }
 .lb-cell:hover .lb-check,
 .lb-check:focus-visible,

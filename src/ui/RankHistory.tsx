@@ -16,8 +16,9 @@ const H_MIN = 140;
 const COMPACT = 520;
 /** From this pane width the tracked titles sit in a panel beside the chart; below it, in a Details sheet. */
 const WIDE = 680;
-const PIN_COLOR = "#244bea";
-const COLORS = ["#415064", "#ac4900", "#126646", "#7a4fb0", "#8a6d00", "#a3324a"];
+/** Theme tokens (globals.css): each palette has its own series colours; the pinned line is the accent. */
+const PIN_COLOR = "var(--chart-pin)";
+const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"];
 const DASHES = ["", "6 3", "2 3", "8 3 2 3", "", "6 3"];
 
 // Every visible string that names the items being ranked lives here, worded for the pile's unit.
@@ -373,7 +374,7 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
               Decision
             </text>
             {lines.map((l) => (
-              <g key={l.k} className={l.pin ? "rh-line pin" : "rh-line"} stroke={l.color} fill={l.color} strokeDasharray={l.pin ? undefined : DASHES[l.ti % DASHES.length] || undefined}>
+              <g key={l.k} className={l.pin ? "rh-line pin" : "rh-line"} style={{ "--c": l.color } as CSSProperties} strokeDasharray={l.pin ? undefined : DASHES[l.ti % DASHES.length] || undefined}>
                 {l.runs.map((run, ri) =>
                   run.length > 1 ? (
                     <polyline key={ri} fill="none" strokeWidth={l.pin ? 3.5 : 1.75} strokeLinejoin="round" points={run.map((i) => `${sx(i)},${sy(ranks[i].get(l.k)!)}`).join(" ")} />
@@ -382,14 +383,14 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
                   ),
                 )}
                 {l.pin
-                  ? l.runs.flat().map((i) => <rect key={`m${i}`} x={sx(i) - 3.5} y={sy(ranks[i].get(l.k)!) - 3.5} width={7} height={7} stroke="#fff" strokeWidth={1} />)
+                  ? l.runs.flat().map((i) => <rect key={`m${i}`} x={sx(i) - 3.5} y={sy(ranks[i].get(l.k)!) - 3.5} width={7} height={7} className="rh-mark" strokeWidth={1} />)
                   : null}
               </g>
             ))}
             <line x1={sx(idx)} x2={sx(idx)} y1={m.t} y2={H - m.b} className="rh-cursor" data-testid="rh-cursor" />
             {tracked.map((k, ti) => {
               const r = ranks[idx].get(k);
-              return r == null ? null : <circle key={`c${k}`} cx={sx(idx)} cy={sy(r)} r={4.5} fill={colorOf(k, ti)} stroke="#fff" strokeWidth={1.5} />;
+              return r == null ? null : <circle key={`c${k}`} cx={sx(idx)} cy={sy(r)} r={4.5} className="rh-dot" style={{ "--c": colorOf(k, ti) } as CSSProperties} strokeWidth={1.5} />;
             })}
           </svg>
         </div>

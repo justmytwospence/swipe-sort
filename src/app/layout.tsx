@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { themeBootstrap } from "@/ui/appearance";
+import { ThemeProvider } from "@/ui/Theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,17 +10,23 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
+// No themeColor here: the theme bootstrap owns the one theme-color tag and keeps it in step.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#fafaf8",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    // The bootstrap sets data-theme and data-preference here before first paint.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
+      </head>
+      <body>
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

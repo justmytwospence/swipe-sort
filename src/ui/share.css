@@ -80,7 +80,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--bg-1);
+  background: var(--switch-thumb);
   transition: left 0.14s;
 }
 .share-toggle input:checked + .share-track {

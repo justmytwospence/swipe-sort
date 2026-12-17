@@ -33,7 +33,7 @@
 }
 .landing-cta {
   grid-column: 2;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 4;
   min-height: 48px;
   padding: 0 24px;
   font-size: 15px;
@@ -49,7 +49,19 @@
   font-size: 13px;
   color: var(--ink-2);
 }
-.landing-fine a {
+/* Methodology, legal links and the theme select: one row that wraps. */
+.landing-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+.landing-links {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.landing-links a {
   color: var(--ink-2);
 }
 
@@ -155,6 +167,13 @@ ul.sample-list li {
     width: 100%;
   }
   .landing-fine {
+    font-size: 12px;
+  }
+  .landing-meta {
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .landing-links {
     font-size: 12px;
   }
 }

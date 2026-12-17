@@ -3,10 +3,13 @@ import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Action } from "@/domain/types";
+import { readFileSync } from "node:fs";
+import type { Action, Entity, EntityEstimate, EntityKey } from "@/domain/types";
 import { rankHistory, type HistoryInput } from "@/engine/history";
-import { setStoreAccount } from "@/client/store";
+import { setStoreAccount, type ShelfSnapshot } from "@/client/store";
 import { CHART_IDS, Insights, parseChart, type ChartId } from "@/ui/Insights";
+import { THEME_KEY } from "@/ui/appearance";
+import { ThemePicker, ThemeProvider } from "@/ui/Theme";
 import { FakeServer, installDomPolyfills, KEYS, makeSnapshot } from "./ui-support";
 
 // ------------------------------------------------------------------ navigation stand-in
@@ -325,6 +328,89 @@ describe("Chart sizing and pagination", () => {
     expect(within(plot()).queryByRole("list")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(within(screen.getByRole("dialog", { name: "Comparison loops details" })).getAllByRole("listitem")).toHaveLength(3);
+  });
+});
+
+// ------------------------------------------------------------------ theme
+
+describe("Insights theme", () => {
+  /** A snapshot with `n` ranked books: over 300 draws the uncertainty map on a canvas. */
+  function denseSnapshot(n: number): ShelfSnapshot {
+    const base = makeSnapshot({ actions: chain() });
+    const keys: EntityKey[] = Array.from({ length: n }, (_, i) => `b:${i + 1}`);
+    const entities = new Map<EntityKey, Entity>(keys.map((key, i) => [key, { key, kind: "book", name: `Book ${i + 1}`, authors: [`Author ${i + 1}`], bookIds: [i + 1], covers: [null] }]));
+    const estimates: Record<EntityKey, EntityEstimate> = Object.fromEntries(
+      keys.map((key, i) => [key, { key, mean: -i, sd: 1, rank: i + 1, lo: i + 1, hi: Math.min(n, i + 1 + (i % 3 ? 2 : 80)), pTop: 0, placed: true, suggested: null, boundary: false }]),
+    );
+    return { ...base, entities, active: keys, projection: { ...base.projection!, order: keys, unplaced: [], estimates } };
+  }
+
+  /** The real light and dark tokens from globals.css, so the canvas reads what the browser would. */
+  function installPalette() {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    const blocks = [":root {", ':root[data-theme="dark"] {'].map((sel) => {
+      const start = css.indexOf(sel);
+      return css.slice(start, css.indexOf("\n}", start) + 2);
+    });
+    const style = document.createElement("style");
+    style.textContent = blocks.join("\n");
+    document.head.appendChild(style);
+    return () => style.remove();
+  }
+
+  it("redraws the dense canvas in the new palette on a theme change, without a resize or remount", () => {
+    const removePalette = installPalette();
+    const passes: string[][] = [];
+    let pass: string[] = [];
+    const ctx = {
+      fillStyle: "",
+      globalAlpha: 1,
+      setTransform() {},
+      clearRect() {
+        pass = [];
+        passes.push(pass);
+      },
+      beginPath() {},
+      moveTo() {},
+      arc() {},
+      fill() {
+        pass.push(ctx.fillStyle);
+      },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    pane(1000, 700, { plot: { width: 900, height: 480 } });
+    try {
+      const { container } = render(
+        <ThemeProvider>
+          <ThemePicker />
+          <Insights snap={denseSnapshot(301)} chart="uncertainty" onInspect={vi.fn()} onCompare={vi.fn()} onStart={vi.fn()} />
+        </ThemeProvider>,
+      );
+      const canvas = container.querySelector<HTMLCanvasElement>("canvas.ins-canvas")!;
+      const svg = within(plot()).getByRole("img");
+      expect(canvas).toBeTruthy();
+      expect(svg.getAttribute("aria-label")).toMatch(/301/);
+      // Painted back to front: early, settled, close, thin.
+      expect(passes.at(-1)).toEqual(["#748090", "#415064", "#244bea", "#ac4900"]);
+      const size = [canvas.width, canvas.height];
+      const drawn = passes.length;
+
+      fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(passes.length).toBeGreaterThan(drawn);
+      expect(passes.at(-1)).toEqual(["#92a0b4", "#b8c9e7", "#91afff", "#ffb472"]);
+      expect([canvas.width, canvas.height]).toEqual(size);
+      expect(container.querySelector("canvas.ins-canvas")).toBe(canvas);
+      expect(within(plot()).getByRole("img")).toBe(svg);
+
+      fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+      expect(passes.at(-1)).toEqual(["#748090", "#415064", "#244bea", "#ac4900"]);
+    } finally {
+      removePalette();
+      window.localStorage.removeItem(THEME_KEY);
+      delete document.documentElement.dataset.theme;
+      delete document.documentElement.dataset.preference;
+    }
   });
 });
 

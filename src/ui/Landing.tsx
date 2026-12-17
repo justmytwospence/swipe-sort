@@ -6,6 +6,7 @@ import { runPasskey, PasskeyError, type PasskeyPurpose } from "@/client/passkeys
 import { attachSwipe } from "./controls";
 import { Dialog, shortcutAllowed } from "./primitives";
 import { SampleArt, type SampleId } from "./SampleArt";
+import { ThemePicker } from "./Theme";
 import { Wordmark } from "./Brand";
 import "./play.css";
 import "./landing.css";
@@ -203,9 +204,13 @@ export function Landing({ signin, provider, available = { hardcover: true, trakt
         <button className="btn primary landing-cta" onClick={() => setStart(true)}>
           Start ranking
         </button>
-        <p className="landing-fine">
-          Read-only access to the services you connect. Piles are private until you share them. <Link href="/privacy">Privacy</Link> · <Link href="/copyright">Copyright</Link>
-        </p>
+        <p className="landing-fine">Read-only access to the services you connect. Piles are private until you share them.</p>
+        <div className="landing-meta">
+          <p className="landing-links">
+            <Link href="/methodology">Methodology</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/copyright">Copyright</Link>
+          </p>
+          <ThemePicker compact />
+        </div>
       </footer>
       <StartDialog open={start} onClose={() => setStart(false)} available={available} />
     </main>

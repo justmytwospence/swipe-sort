@@ -2,8 +2,10 @@
 @import "@fontsource-variable/dm-sans/index.css";
 
 /*
- * Bookswipe visual system: flat, light, high contrast. Covers are the only imagery; everything
- * else is type, rules and one blue accent. No gradients, shadows, bevels or textures.
+ * Bookswipe visual system: flat, high contrast, light or dark. Covers are the only imagery;
+ * everything else is type, rules and one blue accent. No gradients, bevels or textures; popovers
+ * get one soft shadow (--shadow-pop). Every colour is a token: the dark palette below overrides
+ * them all, and the head bootstrap (src/ui/appearance.ts) picks the palette before first paint.
  */
 :root {
   --bg: #fafaf8;
@@ -31,6 +33,50 @@
   --t-D: #a9d3ff;
   --t-F: #d6bdff;
   --tier-ink: #15171b;
+  /* Foreground on a fill of --ink (toasts, count badges) and of --danger. */
+  --on-ink: #ffffff;
+  --on-danger: #ffffff;
+  --on-danger-rule: rgba(255, 255, 255, 0.5);
+  /* Rule between the halves of a primary split button. */
+  --on-accent-rule: rgba(255, 255, 255, 0.4);
+  /* Over cover art, whatever the palette: covers stay as they are. */
+  --on-cover: #ffffff;
+  --cover-fallback: #2b3140;
+  --cover-edge: rgba(21, 23, 27, 0.08);
+  --over-cover: rgba(21, 23, 27, 0.6);
+  /* Outline on pastel tier fills (always dark ink). */
+  --tier-rule: rgba(21, 23, 27, 0.3);
+  --tier-selected: var(--tier-ink);
+  --tier-flash: #244bea;
+  --focus: var(--accent);
+  --selection: var(--accent-soft);
+  --selected: var(--bg-1);
+  --scrim: rgba(21, 23, 27, 0.4);
+  --shadow-pop: 0 8px 24px rgba(21, 23, 27, 0.12);
+  --switch-thumb: var(--bg-1);
+  /* Range bands: an item's 90% range of ranks. */
+  --band: rgba(36, 75, 234, 0.3);
+  /* Charts: six series (line patterns tell them apart too), the pinned one, the four evidence
+     kinds, marker outlines matching the plot background, and bars and bands. The canvas reads
+     --chart-thin, --chart-close, --chart-settled and --chart-early through getComputedStyle. */
+  --chart-1: #415064;
+  --chart-2: #ac4900;
+  --chart-3: #126646;
+  --chart-4: #7a4fb0;
+  --chart-5: #8a6d00;
+  --chart-6: #a3324a;
+  --chart-pin: var(--accent);
+  --chart-thin: #ac4900;
+  --chart-close: #244bea;
+  --chart-settled: #415064;
+  --chart-early: #748090;
+  --chart-outline: #ffffff;
+  --chart-text: var(--ink-3);
+  --chart-bar: rgba(21, 23, 27, 0.55);
+  --chart-bar-out: rgba(21, 23, 27, 0.22);
+  --chart-bar-edge: rgba(21, 23, 27, 0.2);
+  --chart-band: rgba(36, 75, 234, 0.06);
+  --chart-band-rule: rgba(36, 75, 234, 0.28);
   --serif: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
   --sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --rail: 216px;
@@ -39,6 +85,55 @@
   --tabbar: 56px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141619;
+  --bg-1: #1c1f24;
+  --bg-2: #272b32;
+  --bg-3: #333842;
+  --line: #303640;
+  --line-2: #414854;
+  --line-3: #747e8c;
+  --ink: #f3f5f8;
+  --ink-2: #c2cad5;
+  --ink-3: #a3afbf;
+  --accent: #91afff;
+  --accent-hover: #b0c6ff;
+  --accent-soft: #233660;
+  --on-accent: #101a34;
+  --danger: #ff96a2;
+  --danger-soft: #46232d;
+  --ok: #76dbaf;
+  --warn: #ffb472;
+  --on-ink: #15171b;
+  --on-danger: #2b0f16;
+  --on-danger-rule: rgba(43, 15, 22, 0.45);
+  --on-accent-rule: rgba(16, 26, 52, 0.4);
+  --cover-edge: rgba(255, 255, 255, 0.1);
+  --tier-flash: #1f43d6;
+  --selection: #2f4a85;
+  --selected: var(--bg-3);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --switch-thumb: var(--on-accent);
+  --band: rgba(145, 175, 255, 0.35);
+  --chart-1: #b8c9e7;
+  --chart-2: #ffb472;
+  --chart-3: #76dbaf;
+  --chart-4: #ceadff;
+  --chart-5: #efd074;
+  --chart-6: #ff96a2;
+  --chart-thin: #ffb472;
+  --chart-close: #91afff;
+  --chart-settled: #b8c9e7;
+  --chart-early: #92a0b4;
+  --chart-outline: #141619;
+  --chart-bar: rgba(243, 245, 248, 0.55);
+  --chart-bar-out: rgba(243, 245, 248, 0.22);
+  --chart-bar-edge: rgba(0, 0, 0, 0.35);
+  --chart-band: rgba(145, 175, 255, 0.08);
+  --chart-band-rule: rgba(145, 175, 255, 0.35);
 }
 
 *,
@@ -83,11 +178,11 @@ a {
   color: inherit;
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection);
 }
 .sr-only {
   position: absolute;
@@ -220,14 +315,69 @@ kbd {
 }
 .seg button[aria-selected="true"],
 .seg button[aria-pressed="true"],
-.seg button[aria-checked="true"] {
-  background: var(--bg-1);
+.seg button[aria-checked="true"],
+.theme-opt input:checked + .theme-face {
+  background: var(--selected);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--line-3);
 }
 @media (pointer: coarse) {
   .seg button {
     min-height: 40px;
+  }
+}
+
+/* Theme picker: the radio group is a segmented control over native radios; the compact one is a
+   labelled native select. */
+.theme-opt {
+  position: relative;
+  display: inline-flex;
+}
+.theme-opt input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 13px;
+}
+.theme-opt:hover .theme-face {
+  color: var(--ink);
+}
+.theme-opt input:focus-visible + .theme-face {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.theme-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.theme-select .select {
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .theme-face {
+    min-height: 44px;
   }
 }
 .search {
@@ -272,6 +422,11 @@ kbd {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+.input:disabled,
+.select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .input[aria-invalid="true"] {
   border-color: var(--danger);
   box-shadow: inset 0 0 0 1px var(--danger);
@@ -315,6 +470,9 @@ input[type="radio"] {
   padding: calc(16px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
   border-right: 1px solid var(--line-2);
   background: var(--bg);
+  /* A short window scrolls the rail rather than clipping the account link. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .wordmark {
   display: inline-flex;
@@ -449,12 +607,12 @@ input[type="radio"] {
 
 @media (min-width: 761px) and (max-width: 999px) {
   :root {
-    --rail: 76px;
+    --rail: 84px;
   }
   .rail {
     align-items: stretch;
-    padding-left: 6px;
-    padding-right: 6px;
+    padding-left: 4px;
+    padding-right: 4px;
   }
   .rail .wordmark {
     justify-content: center;
@@ -471,7 +629,8 @@ input[type="radio"] {
     gap: 4px;
     min-height: 56px;
     padding: 6px 2px;
-    font-size: 11px;
+    font-size: 10.5px;
+    letter-spacing: -0.01em;
     text-align: center;
   }
   .rail-link span {
@@ -502,7 +661,7 @@ input[type="radio"] {
   }
   .tabbar {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     border-top: 1px solid var(--line-2);
     background: var(--bg-1);
     padding-bottom: env(safe-area-inset-bottom);
@@ -512,11 +671,15 @@ input[type="radio"] {
     justify-items: center;
     align-content: center;
     gap: 2px;
+    min-width: 44px;
     min-height: var(--tabbar);
+    padding: 0 2px;
     font-size: 11px;
     font-weight: 600;
     color: var(--ink-3);
     text-decoration: none;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   .tabbar a[aria-current="page"] {
     color: var(--accent);
@@ -539,7 +702,7 @@ input[type="radio"] {
   aspect-ratio: 2 / 3;
   border-radius: 2px;
   overflow: hidden;
-  background: var(--fallback, #2b3140);
+  background: var(--fallback, var(--cover-fallback));
   flex: none;
 }
 .cover::after {
@@ -548,7 +711,7 @@ input[type="radio"] {
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(21, 23, 27, 0.08);
+  box-shadow: inset 0 0 0 1px var(--cover-edge);
 }
 .cover img {
   position: absolute;
@@ -564,7 +727,7 @@ input[type="radio"] {
   flex-direction: column;
   justify-content: space-between;
   padding: 12% 10%;
-  color: #ffffff;
+  color: var(--on-cover);
   container-type: inline-size;
 }
 .cover .typeset b {
@@ -605,7 +768,7 @@ input[type="radio"] {
   padding: 4px 6px;
   border-radius: 3px;
   background: var(--ink);
-  color: #ffffff;
+  color: var(--on-ink);
   text-align: center;
 }
 
@@ -677,7 +840,7 @@ input[type="radio"] {
   padding: 10px 16px;
   border-radius: var(--radius);
   background: var(--ink);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 500;
   font-size: 14px;
   animation: toast-in 0.16s var(--ease);
@@ -749,7 +912,7 @@ input[type="radio"] {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(21, 23, 27, 0.4);
+  background: var(--scrim);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -819,7 +982,7 @@ input[type="radio"] {
   border-radius: 8px;
   background: var(--bg-1);
   border: 1px solid var(--line-3);
-  box-shadow: 0 8px 24px rgba(21, 23, 27, 0.12);
+  box-shadow: var(--shadow-pop);
   display: grid;
   align-content: start;
 }

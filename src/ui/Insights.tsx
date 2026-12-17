@@ -7,6 +7,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { RankHistory } from "./RankHistory";
 import { Dialog } from "./primitives";
+import { useTheme } from "./Theme";
 import { useChartSize } from "./useChartSize";
 import { copyForUnit, useCopy, type UiCopy } from "./copy";
 import "./insights.css";
@@ -298,7 +299,9 @@ export function Insights(p: InsightsProps) {
 type Kind = "thin" | "close" | "settled" | "early";
 type Pt = { k: EntityKey; title: string; author: string; rank: number; lo: number; hi: number; w: number; c: number; kind: Kind };
 
-const KIND_COLOR: Record<Kind, string> = { thin: "#ac4900", close: "#244bea", settled: "#415064", early: "#748090" };
+/** Theme tokens (globals.css); SVG and HTML resolve them, the canvas reads their values. */
+const KIND_COLOR: Record<Kind, string> = { thin: "var(--chart-thin)", close: "var(--chart-close)", settled: "var(--chart-settled)", early: "var(--chart-early)" };
+const KINDS: Kind[] = ["early", "settled", "close", "thin"];
 const X_SPLIT = 4;
 
 function EvidenceMap(p: {
@@ -361,8 +364,9 @@ function EvidenceMap(p: {
   const dense = pts.length > 300;
   const r = dense ? 2.6 : compact ? 3.4 : 4.4;
 
-  // canvas layer for dense sets, sized in device pixels
+  // canvas layer for dense sets, sized in device pixels; redrawn in the new palette on a theme change
   const canvas = useRef<HTMLCanvasElement>(null);
+  const { resolved: theme } = useTheme();
   useEffect(() => {
     const cv = canvas.current;
     if (!dense || !cv || !width) return;
@@ -373,8 +377,10 @@ function EvidenceMap(p: {
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, width, H);
-    for (const kind of ["early", "settled", "close", "thin"] as Kind[]) {
-      g.fillStyle = KIND_COLOR[kind];
+    // A canvas cannot resolve var(): read the palette's actual values once per redraw.
+    const css = getComputedStyle(cv);
+    for (const kind of KINDS) {
+      g.fillStyle = css.getPropertyValue(`--chart-${kind}`).trim() || "gray";
       g.globalAlpha = kind === "thin" || kind === "close" ? 0.85 : 0.7;
       g.beginPath();
       pts.forEach((d, i) => {
@@ -384,7 +390,7 @@ function EvidenceMap(p: {
       });
       g.fill();
     }
-  }, [dense, pts, xy, width, H, r]);
+  }, [dense, pts, xy, width, H, r, theme]);
 
   // hover / pin
   const [hover, setHover] = useState<number | null>(null);
@@ -484,8 +490,8 @@ function EvidenceMap(p: {
             {dense && <canvas ref={canvas} className="ins-canvas" style={{ width, height: H }} aria-hidden />}
             <svg ref={svg} width={width} height={H} role="img" aria-label={COPY.scatterLabel(pts.length)} className="ins-svg">
               {/* quadrant tints */}
-              <rect x={m.l} y={m.t} width={Math.max(0, sx(X_SPLIT) - m.l)} height={Math.max(0, sy(ySplit) - m.t)} fill={KIND_COLOR.thin} opacity={0.06} />
-              <rect x={sx(X_SPLIT)} y={m.t} width={Math.max(0, m.l + iw - sx(X_SPLIT))} height={Math.max(0, sy(ySplit) - m.t)} fill={KIND_COLOR.close} opacity={0.06} />
+              <rect x={m.l} y={m.t} width={Math.max(0, sx(X_SPLIT) - m.l)} height={Math.max(0, sy(ySplit) - m.t)} style={{ fill: KIND_COLOR.thin }} opacity={0.06} />
+              <rect x={sx(X_SPLIT)} y={m.t} width={Math.max(0, m.l + iw - sx(X_SPLIT))} height={Math.max(0, sy(ySplit) - m.t)} style={{ fill: KIND_COLOR.close }} opacity={0.06} />
               {/* grid + axes */}
               {yTicks.map((v) => (
                 <g key={`y${v}`}>
@@ -531,7 +537,7 @@ function EvidenceMap(p: {
               {/* points (svg mode) */}
               {!dense &&
                 pts.map((d, i) => (
-                  <circle key={d.k} cx={xy[i].x} cy={xy[i].y} r={r} fill={KIND_COLOR[d.kind]} opacity={d.kind === "early" || d.kind === "settled" ? 0.7 : 0.9} className="ins-dot" />
+                  <circle key={d.k} cx={xy[i].x} cy={xy[i].y} r={r} style={{ fill: KIND_COLOR[d.kind] }} opacity={d.kind === "early" || d.kind === "settled" ? 0.7 : 0.9} className="ins-dot" />
                 ))}
               {/* labels */}
               {labels.map((l) => (
@@ -544,8 +550,8 @@ function EvidenceMap(p: {
               ))}
               {hxy && hp && (
                 <g pointerEvents="none">
-                  <circle cx={hxy.x} cy={hxy.y} r={r + 5} fill="none" stroke={KIND_COLOR[hp.kind]} strokeOpacity={0.5} />
-                  <circle cx={hxy.x} cy={hxy.y} r={r + 1.5} fill={KIND_COLOR[hp.kind]} stroke="#ffffff" strokeWidth={1.5} />
+                  <circle cx={hxy.x} cy={hxy.y} r={r + 5} fill="none" style={{ stroke: KIND_COLOR[hp.kind] }} strokeOpacity={0.5} />
+                  <circle cx={hxy.x} cy={hxy.y} r={r + 1.5} style={{ fill: KIND_COLOR[hp.kind], stroke: "var(--chart-outline)" }} strokeWidth={1.5} />
                 </g>
               )}
               {/* hit layer */}
@@ -965,10 +971,10 @@ function LoopRing(p: { loop: Loop; snap: ShelfSnapshot; size: number; hot: numbe
         <svg viewBox={`0 0 ${S} ${S}`} className="ins-ring-svg" aria-hidden>
           <defs>
             <marker id={`ah-${uid}`} viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M0 0.8 L7 4 L0 7.2 z" fill="#415064" />
+              <path d="M0 0.8 L7 4 L0 7.2 z" style={{ fill: "var(--chart-settled)" }} />
             </marker>
             <marker id={`ah-hot-${uid}`} viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M0 0.8 L7 4 L0 7.2 z" fill="#244bea" />
+              <path d="M0 0.8 L7 4 L0 7.2 z" style={{ fill: "var(--accent)" }} />
             </marker>
           </defs>
           <circle cx={C} cy={C} r={R} className="ins-ring-guide" />
@@ -1088,7 +1094,7 @@ function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; compact: boolean;
             const s = est[k];
             const t = snap.state.tiers.get(k);
             return (
-              <button key={k} className="ins-rib-row" onClick={() => p.onInspect(k)} title={`${e.name} · rank ${s.rank} · 90% range ${s.lo}–${s.hi}`} style={{ "--tc": t ? `var(--t-${t})` : "#748090" } as CSSProperties}>
+              <button key={k} className="ins-rib-row" onClick={() => p.onInspect(k)} title={`${e.name} · rank ${s.rank} · 90% range ${s.lo}–${s.hi}`} style={{ "--tc": t ? `var(--t-${t})` : "var(--chart-early)" } as CSSProperties}>
                 <span className="num faint ins-rib-rank">{s.rank}</span>
                 <span className="ins-rib-title">{e.name}</span>
                 <span className="ins-rib-track">

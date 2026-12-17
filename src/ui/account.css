@@ -2,7 +2,27 @@
   max-width: 960px;
 }
 .account-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-bottom: 8px;
+}
+.account-head > div {
+  min-width: 0;
+}
+.account a.account-method {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+}
+.account a.account-method:hover {
+  text-decoration: underline;
 }
 .account-head h1 {
   margin: 0;
@@ -174,7 +194,8 @@
   }
   .account-row .btn,
   .account-actions .btn,
-  .account-methods .btn {
+  .account-methods .btn,
+  .account a.account-method {
     min-height: 44px;
   }
 }
