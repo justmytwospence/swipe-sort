@@ -15,7 +15,12 @@ const config: NextConfig = {
   poweredByHeader: false,
   outputFileTracingExcludes: { "*": ["concept/**", "tests/**", "scripts/**"] },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The worker and its offline page are always revalidated, so a deploy reaches installed apps on next launch.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, max-age=0" }, { key: "Service-Worker-Allowed", value: "/" }] },
+      { source: "/offline.html", headers: [{ key: "Cache-Control", value: "no-cache, max-age=0" }] },
+    ];
   },
 };
 
