@@ -41,6 +41,7 @@ function meWith(hardcover: ConnSpec, trakt: ConnSpec, recentAuth = true): Me {
 }
 const defaultMe = () => meWith({ state: "connected" }, { state: "none" });
 let me: Me = defaultMe();
+let refreshMe: () => Promise<Me | null> = async () => me;
 
 type Driver = { status: { run: { id: string; phase: string; fetched: number; retry_at: null; error: null } | null; done: boolean; lastSyncedAt: null } | null; running: boolean; error: string | null; start: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> };
 const driver = (): Driver => ({ status: null, running: false, error: null, start: vi.fn(), resume: vi.fn() });
@@ -59,7 +60,7 @@ vi.mock("@/client/library", () => ({
   useAutoSync: () => {},
   reloadLibrary: () => Promise.resolve(),
   reloadMedia: () => Promise.resolve(),
-  loadMe: () => Promise.resolve(me),
+  loadMe: () => refreshMe(),
   useLibrary: () => ({
     books: Array.from({ length: bookCount }, (_, i) => ({ id: i + 1, title: `Book ${i + 1}`, authors: [], genres: [], status: 3, form: "novel", classification: "fiction", removed: false, image: null })),
     lists: [],
@@ -81,6 +82,7 @@ installDomPolyfills();
 beforeEach(() => {
   nav.path = "/";
   me = defaultMe();
+  refreshMe = async () => me;
   sync = driver();
   traktSync = driver();
   shelves = [pile("p1", "Best sci-fi")];
@@ -186,6 +188,14 @@ describe("Public share page", () => {
 });
 
 describe("Account", () => {
+  it("lists Suggested review shortcuts and distinguishes C from Continue", () => {
+    render(<Account />);
+    const shortcuts = screen.getByRole("heading", { name: "Keyboard shortcuts" }).closest("section")!;
+    for (const label of ["Suggested tiers", "Previous / next", "Use suggestion", "Assign and advance", "Continue outside Suggested tiers"]) {
+      expect(within(shortcuts).getByText(label)).toBeTruthy();
+    }
+  });
+
   it("links Methodology by the heading and puts Appearance before sign-in methods", () => {
     render(<Account />);
     const heading = screen.getByRole("heading", { level: 1, name: "Account" });
@@ -213,6 +223,82 @@ describe("Account", () => {
     expect(screen.getByRole("button", { name: "Delete my SwipeSort data" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "privacy notes" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByRole("link", { name: "copyright and takedown policy" }).getAttribute("href")).toBe("/copyright");
+  });
+});
+
+describe("Display names", () => {
+  it("chooses linked provider names without exposing the generated username", () => {
+    me = meWith({ state: "none" }, { state: "none" });
+    me.account.username = "Reader 123";
+    const view = render(<Shell><Account /></Shell>);
+    const rail = () => navs().rail;
+    expect(within(rail()).getByRole("link", { name: "Account" })).toBeTruthy();
+    expect(screen.queryByText("Reader 123")).toBeNull();
+    expect(screen.getByRole("button", { name: "Set display name" })).toBeTruthy();
+    me.connections.trakt = { ...conn({ state: "connected" }), username: " Trakt user " };
+    view.rerender(<Shell><Account /></Shell>);
+    expect(within(rail()).getByRole("link", { name: "Trakt user" })).toBeTruthy();
+    me.connections.hardcover = { ...conn({ state: "reconnect" }), username: "Hardcover user" };
+    view.rerender(<Shell><Account /></Shell>);
+    expect(within(rail()).getByRole("link", { name: "Hardcover user" })).toBeTruthy();
+    me.connections.hardcover.state = "disconnected";
+    view.rerender(<Shell><Account /></Shell>);
+    expect(within(rail()).getByRole("link", { name: "Trakt user" })).toBeTruthy();
+    me.account.displayName = "My name";
+    view.rerender(<Shell><Account /></Shell>);
+    expect(within(rail()).getByRole("link", { name: "My name" })).toBeTruthy();
+    expect(document.getElementById("connection-trakt")!.textContent).toContain("Trakt user");
+  });
+
+  it("saves and resets, refreshing both surfaces", async () => {
+    const fetcher = vi.fn(async (_url: string, _options: RequestInit) => new Response(JSON.stringify({ displayName: "Custom" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetcher);
+    const view = render(<Shell><Account /></Shell>);
+    refreshMe = async () => { me = { ...me, account: { ...me.account, displayName: JSON.parse(fetcher.mock.lastCall![1]!.body as string).displayName } }; view.rerender(<Shell><Account /></Shell>); return me; };
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    const input = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: "  Custom  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(navs().rail).getByRole("link", { name: "Custom" })).toBeTruthy());
+    expect(screen.getByText("Custom", { selector: ".account-user" })).toBeTruthy();
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({ displayName: "Custom" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    expect(screen.getByText("Automatic name: reader")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use automatic name" }));
+    await waitFor(() => expect(within(navs().rail).getByRole("link", { name: "reader" })).toBeTruthy());
+    expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string)).toEqual({ displayName: null });
+  });
+
+  it("reports a successful write when refresh fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ displayName: "Saved" }), { status: 200 })));
+    refreshMe = async () => null;
+    render(<Account />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Saved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Name saved. Reload to see it.");
+  });
+
+  it("discards cancel and Escape, disables blank save, and keeps failed drafts", async () => {
+    render(<Account />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    let input = screen.getByLabelText("Display name") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "   " } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t save your display name. Try again.");
+    expect(input.value).toBe("Draft");
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit display name" })));
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    input = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(input.value).toBe("reader");
+    fireEvent.change(input, { target: { value: "Other" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+    expect((screen.getByLabelText("Display name") as HTMLInputElement).value).toBe("reader");
   });
 });
 

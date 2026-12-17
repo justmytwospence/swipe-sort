@@ -36,6 +36,113 @@ function setup(over: Partial<TiersProps> = {}, actions: Action[] = []) {
   return { props, ...render(<Tiers {...props} />) };
 }
 
+function ranked(actions: Action[] = []) {
+  const snap = makeSnapshot({ actions });
+  const order = ["b:2", "b:1", "b:3"];
+  const estimates = { ...snap.projection!.estimates };
+  for (const [i, key] of order.entries()) estimates[key] = { ...estimates[key], mean: 3 - i, placed: true, suggested: (["A", "B", "C"] as const)[i] };
+  return { ...snap, projection: { ...snap.projection!, order, unplaced: KEYS.filter((k) => !order.includes(k)), estimates } };
+}
+
+const cover = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}: suggested`) });
+const key = (value: string, options: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: value, ...options });
+const current = () => document.querySelector('.swarm-cover[aria-current="true"]');
+
+describe("Suggested review", () => {
+  it("starts with the strongest difference, announces it, and navigates without changing tiers", () => {
+    const { props } = setup({ mode: "suggested", snap: ranked() });
+    expect(current()).toBe(cover("Book 2"));
+    const live = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    expect(live?.textContent).toMatch(/Book 2/);
+    expect(live?.textContent).toMatch(/1 of 3/);
+    key("ArrowRight");
+    expect(current()).toBe(cover("Book 1"));
+    key("ArrowLeft");
+    expect(current()).toBe(cover("Book 2"));
+    expect(props.onTier).not.toHaveBeenCalled();
+  });
+
+  it("assigns one item per key, accepts Enter and preserves the pass when estimates reorder", () => {
+    const snap = ranked();
+    const { props, rerender } = setup({ mode: "suggested", snap });
+    key("c");
+    expect(props.onTier).toHaveBeenCalledExactlyOnceWith(["b:2"], "C");
+    expect(current()).toBe(cover("Book 1"));
+    const updated = ranked([place(["b:2"], "C")]);
+    updated.projection!.estimates["b:3"].mean = 10;
+    rerender(<Tiers {...props} snap={updated} />);
+    expect(current()).toBe(cover("Book 1"));
+    key("Enter");
+    expect(props.onTier).toHaveBeenLastCalledWith(["b:1"], "B");
+    expect(current()).toBe(cover("Book 3"));
+    key("A", { shiftKey: true });
+    expect(props.onTier).toHaveBeenLastCalledWith(["b:3"], "A");
+    expect(screen.getByText("Review complete")).toBeTruthy();
+    key("ArrowLeft");
+    expect(current()).toBe(cover("Book 3"));
+  });
+
+  it("does not dispatch when the chosen tier already matches", () => {
+    const { props } = setup({ mode: "suggested", snap: ranked([place(["b:2"], "A")]) });
+    fireEvent.click(screen.getByRole("button", { name: "All ranked" }));
+    key("Enter");
+    expect(props.onTier).not.toHaveBeenCalled();
+    expect(current()).toBe(cover("Book 1"));
+  });
+
+  it("reviews a selected subset and bulk accepts only unresolved selections", () => {
+    const { props, rerender } = setup({ mode: "suggested", snap: ranked() });
+    fireEvent.click(cover("Book 2"), { shiftKey: true });
+    fireEvent.click(cover("Book 3"));
+    expect(current()).toBe(cover("Book 2"));
+    key("f");
+    expect(props.onTier).toHaveBeenCalledWith(["b:2"], "F");
+    expect(current()).toBe(cover("Book 3"));
+    rerender(<Tiers {...props} snap={ranked([place(["b:2"], "F")])} />);
+    fireEvent.click(screen.getByRole("button", { name: /Accept 1 suggestion/ }));
+    expect(props.onAccept).toHaveBeenCalledWith([{ tier: "C", keys: ["b:3"] }]);
+    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+  });
+
+  it("clears a selection with Escape and ordinary cover clicks inspect", () => {
+    const { props } = setup({ mode: "suggested", snap: ranked() });
+    fireEvent.click(cover("Book 3"), { shiftKey: true });
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+    key("Escape");
+    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+    fireEvent.click(cover("Book 1"));
+    expect(props.onInspect).toHaveBeenCalledWith("b:1");
+    expect(current()).toBe(cover("Book 1"));
+  });
+
+  it("ignores repeated decisions, modified keys, inputs and paused review", () => {
+    const { props, rerender } = setup({ mode: "suggested", snap: ranked() });
+    key("c", { repeat: true });
+    key("c", { ctrlKey: true });
+    key("ArrowRight", { shiftKey: true });
+    const input = document.createElement("input");
+    document.body.append(input);
+    fireEvent.keyDown(input, { key: "c" });
+    input.remove();
+    expect(props.onTier).not.toHaveBeenCalled();
+    expect(current()).toBe(cover("Book 2"));
+    rerender(<Tiers {...props} reviewPaused />);
+    key("c");
+    expect(props.onTier).not.toHaveBeenCalled();
+  });
+
+  it("shows no-evidence and no-differences states, and removes shortcuts on leaving Suggested", () => {
+    const { props, rerender } = setup({ mode: "suggested", snap: makeSnapshot() });
+    expect(screen.getByText(/Compare .* to get suggestions/)).toBeTruthy();
+    rerender(<Tiers {...props} snap={ranked([place(["b:2"], "A"), place(["b:1"], "B"), place(["b:3"], "C")])} />);
+    expect(screen.getByText("No differences")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All ranked" })).toBeTruthy();
+    rerender(<Tiers {...props} mode="mine" snap={ranked()} />);
+    key("c");
+    expect(props.onTier).not.toHaveBeenCalled();
+  });
+});
+
 describe("My tiers", () => {
   it("renders all six lanes with their counts and the untiered count", () => {
     setup({}, [place(["b:1", "b:2"], "S"), place(["b:3"], "F")]);

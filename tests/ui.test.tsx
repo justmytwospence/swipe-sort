@@ -1,16 +1,25 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
 import { reloadLibrary } from "@/client/library";
+import { resetStoreAccount, setStoreAccount } from "@/client/store";
 import { Inspector } from "@/ui/Inspector";
 import { Landing } from "@/ui/Landing";
 import { Play, type PlayProps } from "@/ui/Play";
 import { Ranking } from "@/ui/Ranking";
+import { ShelfPage } from "@/ui/Shelf";
 import { QuickTier } from "@/ui/Tiers";
 import { FakeServer, installDomPolyfills, makeSnapshot } from "./ui-support";
+
+const workspaceNav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => workspaceNav,
+  useSearchParams: () => new URLSearchParams({ view: "tiers" }),
+  usePathname: () => "/s/shelf",
+}));
 
 // jsdom has no layout, so the virtualizer would render no rows: render them all.
 vi.mock("@tanstack/react-virtual", () => ({
@@ -56,6 +65,26 @@ function setupPlay(over: Partial<PlayProps> = {}, snapOpts: Parameters<typeof ma
   const view = render(<Play {...props} />);
   return { props, ...view };
 }
+
+describe("Suggested tiers workspace shortcuts", () => {
+  it("reserves C while Suggested is open, even with an empty review", async () => {
+    const server = new FakeServer();
+    const fetch = vi.fn(server.fetch);
+    vi.stubGlobal("fetch", fetch);
+    workspaceNav.replace.mockClear();
+    setStoreAccount("suggested-shortcuts-test");
+    const workspace = render(<ShelfPage id="suggested-shortcuts" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Suggested" }));
+    fireEvent.keyDown(document.body, { key: "c" });
+    expect(fetch.mock.calls.some(([input]) => String(input).endsWith("/round"))).toBe(false);
+    expect(workspaceNav.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "My tiers" }));
+    fireEvent.keyDown(document.body, { key: "c" });
+    await waitFor(() => expect(workspaceNav.replace).toHaveBeenCalledWith("/s/suggested-shortcuts?view=play", { scroll: false }));
+    workspace.unmount();
+    resetStoreAccount();
+  });
+});
 
 describe("Play keyboard", () => {
   const key = (k: string, init: KeyboardEventInit = {}, target: Element | Window = document.body) => fireEvent.keyDown(target, { key: k, ...init });

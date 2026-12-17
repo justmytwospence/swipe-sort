@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
-import { api, ApiError, del, post } from "@/client/api";
+import { api, ApiError, del, patch, post } from "@/client/api";
 import { loadMe, useMe, useSync, type Connection, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
 import { useTraktSync } from "@/client/trakt";
+import { accountName, automaticName } from "./accountName";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
 import { ThemePicker } from "./Theme";
@@ -36,9 +37,17 @@ const KEYS: { title: string; rows: [string[], string][] }[] = [
     ],
   },
   {
+    title: "Suggested tiers",
+    rows: [
+      [["←", "→"], "Previous / next"],
+      [["Enter"], "Use suggestion"],
+      [["S", "A", "B", "C", "D", "F"], "Assign and advance"],
+    ],
+  },
+  {
     title: "Pile",
     rows: [
-      [["C"], "Continue"],
+      [["C"], "Continue outside Suggested tiers"],
       [["1", "2", "3", "4"], "Switch views"],
       [["/"], "Search"],
     ],
@@ -102,6 +111,64 @@ export function linkMessage(params: URLSearchParams): { ok: boolean; text: strin
 }
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+function DisplayName({ me }: { me: Me }) {
+  const name = accountName(me);
+  const fallback = automaticName(me);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  const close = () => {
+    setEditing(false);
+    setMessage(null);
+    requestAnimationFrame(() => editRef.current?.focus());
+  };
+  const save = async (displayName: string | null) => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      await patch<{ displayName: string | null }>("/api/account", { displayName });
+      const refreshed = await loadMe(true).catch(() => null);
+      if (refreshed) close();
+      else setMessage("Name saved. Reload to see it.");
+    } catch {
+      setMessage("Couldn’t save your display name. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="account-name">
+      {name && <p className="account-user">{name}</p>}
+      {!editing ? (
+        <button ref={editRef} type="button" className="btn ghost account-name-edit" onClick={() => { setDraft(name ?? ""); setMessage(null); setEditing(true); }}>
+          {name ? "Edit display name" : "Set display name"}
+        </button>
+      ) : (
+        <form className="account-name-form" onSubmit={(event) => { event.preventDefault(); if (!saving && draft.trim() && draft.trim() !== name) void save(draft.trim()); }} onKeyDown={(event) => { if (event.key === "Escape" && !saving) { event.preventDefault(); close(); } }}>
+          <label htmlFor="display-name">Display name</label>
+          <input className="input" ref={inputRef} id="display-name" value={draft} maxLength={60} onChange={(event) => setDraft(event.target.value)} disabled={saving} />
+          {me.account.displayName != null && <p className="faint account-fine">Automatic name: {fallback ?? "Account"}</p>}
+          <div className="account-name-actions">
+            <button className="btn" type="submit" disabled={saving || !draft.trim() || draft.trim() === name}>Save</button>
+            <button className="btn ghost" type="button" disabled={saving} onClick={close}>Cancel</button>
+            {me.account.displayName != null && <button className="btn ghost" type="button" disabled={saving} onClick={() => void save(null)}>Use automatic name</button>}
+          </div>
+          {message && <p role="alert">{message}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
 
 export function Account() {
   const me = useMe();
@@ -188,7 +255,7 @@ export function Account() {
       <header className="account-head">
         <div>
           <h1>Account</h1>
-          <p className="account-user">{me?.account.username ?? "…"}</p>
+          {me && <DisplayName key={me.account.id} me={me} />}
         </div>
         <a className="account-method" href="/methodology">
           <BookOpen size={16} aria-hidden /> Methodology

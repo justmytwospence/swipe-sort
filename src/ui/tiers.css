@@ -316,6 +316,49 @@
 }
 
 /* suggested */
+.tiers-view:has(.review-strip) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.review-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 8px var(--gutter) 12px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--bg-1);
+}
+.review-scope, .review-nav, .review-actions, .review-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.review-scope button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.review-item { flex: 1 1 180px; font-size: 12px; }
+.review-item > div { min-width: 0; }
+.review-title { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; text-align: left; }
+.review-tiers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.review-tier {
+  min-width: 36px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--tier-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.review-empty { flex: 1; }
+@container ws (max-width: 599px) {
+  .review-item { flex-basis: 100%; }
+  .review-actions { width: 100%; }
+  .review-tiers { flex: 1; }
+  .review-tier { min-width: 0; }
+}
 .suggested {
   flex: 1;
   min-height: 0;
@@ -325,6 +368,10 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .tiers-view:has(.review-strip) { display: block; overflow: auto; }
+  .tiers-view > .suggested { overflow: visible; }
 }
 .swarm-scroll {
   flex: none;
@@ -393,6 +440,22 @@
 }
 .swarm-item {
   position: absolute;
+}
+.swarm-item.current { z-index: 6; }
+.swarm-item.current .swarm-cover {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
+  box-shadow: 0 0 0 3px var(--bg-1);
+}
+.swarm-item.current .swarm-cover::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--ink);
 }
 .whisker {
   position: absolute;
@@ -466,6 +529,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.diff-list li.current {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+  border-radius: var(--radius);
 }
 .diff-list li .linkish {
   flex: 1;

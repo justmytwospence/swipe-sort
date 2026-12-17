@@ -126,7 +126,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
       }
       if (!shortcutAllowed(e)) return;
       const k = e.key.toLowerCase();
-      if (k === "c" && s.active.length >= 2) (e.preventDefault(), void continueRanking());
+      if (k === "c" && !(view === "tiers" && tierMode === "suggested") && s.active.length >= 2) (e.preventDefault(), void continueRanking());
       else if (k === "z") (e.preventDefault(), undo());
       else if (k === "?") setHelpOpen(true);
       else if (k === "/") {
@@ -136,7 +136,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, inspect, selected.length, continueRanking, undo, setView, s.active.length]);
+  }, [view, tierMode, inspect, selected.length, continueRanking, undo, setView, s.active.length]);
 
   // The shelf loads in the browser only: render the skeleton on the server and on the first client pass.
   if (!mounted) return <WorkspaceSkeleton />;
@@ -287,6 +287,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
               snap={s}
               mode={tierMode}
               setMode={setTierMode}
+              reviewPaused={!!inspect}
               selected={selected}
               setSelected={setSelected}
               onTier={tier}
@@ -547,8 +548,10 @@ const shortcuts = (c: UiCopy): [string, string][] => [
   ["Z", "Undo"],
   ["I", "Details about the pair"],
   ["E then ← / →", `Exclude ${c.aOne} from this pile`],
-  ["S A B C D F", `Quick tier: place the ${c.singular}`],
-  ["C", "Continue ranking"],
+  ["S A B C D F", `Quick tier: place the ${c.singular}. Suggested: assign and advance.`],
+  ["← / → (Suggested)", "Previous / next item"],
+  ["Enter (Suggested)", "Use suggestion and advance"],
+  ["C", "Continue ranking outside Suggested tiers"],
   ["1 2 3 4", "Ranking, Tiers, Insights, Excluded"],
   ["/", "Search this pile"],
   ["⌘K / Ctrl K", "Command palette"],

@@ -9,6 +9,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
 import { Menu, shortcutAllowed } from "./primitives";
+import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
 import "./tiers.css";
 
@@ -22,12 +23,13 @@ export type TiersProps = {
   onAccept: (groups: { tier: Tier; keys: EntityKey[] }[]) => void;
   onInspect: (k: EntityKey) => void;
   onQuick: () => void;
+  reviewPaused?: boolean;
 };
 
 const vtName = (k: EntityKey) => `bk-${k.replace(/[^a-z0-9]/gi, "-")}`;
 
 export function Tiers(p: TiersProps) {
-  return <div className="tiers-view">{p.mode === "mine" ? <Board {...p} /> : <Suggested {...p} />}</div>;
+  return <div className="tiers-view">{p.mode === "mine" ? <Board {...p} /> : <Suggested key={p.snap.payload?.shelf.id ?? "loading"} {...p} />}</div>;
 }
 
 // ------------------------------------------------------------------ My tiers
@@ -39,6 +41,7 @@ function TierToolbar({ p, children }: { p: TiersProps; children?: React.ReactNod
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (doc.startViewTransition && !reduce) doc.startViewTransition(() => p.setMode(m));
     else p.setMode(m);
+    if (m === "suggested") requestAnimationFrame(() => document.querySelector<HTMLElement>(".review-strip")?.focus());
   };
   return (
     <div className="tiers-bar">
@@ -276,11 +279,46 @@ function Suggested(p: TiersProps) {
   const { snap } = p;
   const copy = useCopy(snap);
   const est = snap.projection?.estimates ?? {};
-  const placed = (snap.projection?.order ?? []).filter((k) => snap.entities.has(k));
+  const active = new Set(snap.active);
+  const placed = (snap.projection?.order ?? []).filter((k) => active.has(k) && snap.entities.has(k) && est[k]?.suggested);
+  const ordered = placed.slice().sort((a, b) => est[b].mean - est[a].mean);
+  const disagree = ordered.filter((k) => est[k].suggested !== (snap.state.tiers.get(k) ?? null));
   const noEvidence = (snap.projection?.unplaced ?? []).length;
+  const [scope, setScope] = useState<ReviewScope>("differences");
   const [picked, setPicked] = useState<EntityKey[]>([]);
+  const [review, setReview] = useState<Review | null>(null);
+  const [graded, setGraded] = useState<Set<EntityKey>>(() => new Set());
+  const region = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
+  const current = review?.keys[review.index] ?? null;
+  const entity = current ? snap.entities.get(current) : null;
+  const mine = current ? snap.state.tiers.get(current) ?? null : null;
+  const suggestion = current ? est[current]?.suggested : null;
+
+  const start = (nextScope: ReviewScope, picks: EntityKey[], retain?: EntityKey | null, excluded = new Set<EntityKey>()) => {
+    const keys = reviewKeys(ordered, disagree, picks, nextScope).filter((k) => !excluded.has(k));
+    setReview({ keys, index: retain && keys.includes(retain) ? keys.indexOf(retain) : 0 });
+    setGraded(new Set());
+  };
+  const changePicks = (keys: EntityKey[]) => {
+    setPicked(keys);
+    start(scope, keys, keys.length ? current : null);
+  };
+
+  useEffect(() => {
+    if (!review && placed.length) start(scope, picked);
+    // Initialize once when the projection arrives, even for an empty pass.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap.projection, review]);
+  const available = snap.active.filter((k) => snap.entities.has(k));
+  const availableSignature = available.slice().sort().join("|");
+  useEffect(() => {
+    setReview((r) => r ? pruneReview(r, new Set(available)) : r);
+    setPicked((old) => old.filter((k) => available.includes(k)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableSignature]);
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -293,14 +331,13 @@ function Suggested(p: TiersProps) {
   const W = 44, H = 66;
   const lo = Math.min(-2.6, ...placed.map((k) => est[k].mean - 0.3));
   const hi = Math.max(2.6, ...placed.map((k) => est[k].mean + 0.3));
-  const pad = 24;
-  const x = (v: number) => pad + ((hi - v) / (hi - lo)) * (width - 2 * pad); // S on the left
-  // Beeswarm: place each cover in the first lane where it doesn't overlap.
+  const pad = 34;
+  const x = (v: number) => pad + ((hi - v) / (hi - lo)) * Math.max(0, width - 2 * pad);
+  const means = ordered.map((k) => `${k}:${est[k].mean}`).join("|");
   const layout = useMemo(() => {
     const lanes: number[][] = [];
     const out = new Map<EntityKey, { cx: number; lane: number }>();
-    const sorted = placed.slice().sort((a, b) => est[b].mean - est[a].mean);
-    for (const k of sorted) {
+    for (const k of ordered) {
       const cx = x(est[k].mean);
       let lane = 0;
       while (lanes[lane]?.some((o) => Math.abs(o - cx) < W + 4)) lane++;
@@ -309,103 +346,147 @@ function Suggested(p: TiersProps) {
     }
     return { out, lanes: lanes.length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placed.join(), width, lo, hi]);
-  const bands = [hi, ...[...TIER_THRESHOLDS].reverse(), lo];
-  const disagree = placed.filter((k) => est[k].suggested && est[k].suggested !== (snap.state.tiers.get(k) ?? null));
-  const accept = (keys: EntityKey[]) => {
-    const groups = new Map<Tier, EntityKey[]>();
-    for (const k of keys) {
-      const t = est[k]?.suggested;
-      if (t) groups.set(t, [...(groups.get(t) ?? []), k]);
-    }
-    p.onAccept([...groups].map(([tier, ks]) => ({ tier, keys: ks })));
-    setPicked([]);
-  };
-  const laneH = H + 18;
+  }, [means, width, lo, hi]);
+  useLayoutEffect(() => {
+    const pane = scroll.current;
+    const container = pane && getComputedStyle(pane).overflowY === "visible" ? pane.parentElement : pane;
+    const cover = pane?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!container || !cover) return;
+    const a = container.getBoundingClientRect(), b = cover.getBoundingClientRect();
+    if (b.top < a.top) container.scrollTop -= a.top - b.top + 8;
+    else if (b.bottom > a.bottom) container.scrollTop += b.bottom - a.bottom + 8;
+    if (b.left < a.left) container.scrollLeft -= a.left - b.left + 8;
+    else if (b.right > a.right) container.scrollLeft += b.right - a.right + 8;
+  }, [current, layout]);
 
+  const decide = (key: EntityKey, tier: Tier, pointer = false) => {
+    if ((snap.state.tiers.get(key) ?? null) !== tier) p.onTier([key], tier);
+    setGraded((old) => new Set(old).add(key));
+    if (key === current) setReview((r) => r ? moveReview(r, 1, true) : r);
+    if (pointer) region.current?.focus();
+  };
+  const eligible = picked.filter((k) => disagree.includes(k) && !graded.has(k));
+  const acceptBulk = () => {
+    const groups = new Map<Tier, EntityKey[]>();
+    for (const k of eligible) {
+      const tier = est[k].suggested;
+      if (tier) groups.set(tier, [...(groups.get(tier) ?? []), k]);
+    }
+    if (!groups.size) return;
+    p.onAccept([...groups].map(([tier, keys]) => ({ tier, keys })));
+    setPicked([]);
+    start(scope, [], null, new Set(eligible));
+    region.current?.focus();
+  };
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (p.reviewPaused || ev.isComposing || !shortcutAllowed(ev, true)) return;
+      if (ev.key === "Escape" && picked.length) {
+        ev.preventDefault(); changePicks([]); return;
+      }
+      const arrow = ev.key === "ArrowLeft" || ev.key === "ArrowRight";
+      if (arrow && !ev.shiftKey) {
+        ev.preventDefault();
+        setReview((r) => r ? moveReview(r, ev.key === "ArrowLeft" ? -1 : 1, false) : r);
+        return;
+      }
+      if (!current || ev.repeat) return;
+      const letter = ev.key.toUpperCase();
+      if ((TIERS as readonly string[]).includes(letter) && (!ev.shiftKey || ev.key === letter)) {
+        ev.preventDefault(); decide(current, letter as Tier);
+      } else if (ev.key === "Enter" && !ev.shiftKey && suggestion && !(ev.target instanceof Element && ev.target.closest("button, a, [role=button]"))) {
+        ev.preventDefault(); decide(current, suggestion);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const refocusAfterPointer = (detail: number) => {
+    if (detail > 0) region.current?.focus({ preventScroll: true });
+  };
+  const bands = [hi, ...[...TIER_THRESHOLDS].reverse(), lo];
+  const laneH = H + 18;
+  const complete = !!review && review.keys.length > 0 && review.index >= review.keys.length;
+  const status = entity && current ? `${review!.index + 1} of ${review!.keys.length}. ${entity.name}. Yours: ${mine ?? "—"}. Suggested: ${suggestion ?? "—"}.` : complete ? "Review complete. End of pass." : "";
   return (
     <>
       <TierToolbar p={p} />
-      <div className="suggested">
+      <div className="review-strip" ref={region} tabIndex={-1} role="region" aria-label="Suggested tier review">
+        <div className="review-scope">
+          {picked.length ? <><b>Selected · {picked.length}</b><button className="btn small" onClick={() => changePicks([])}>Clear selection</button></> : <>
+            <button className="btn small" aria-pressed={scope === "differences"} onClick={(e) => { setScope("differences"); start("differences", []); refocusAfterPointer(e.detail); }}>Differences</button>
+            <button className="btn small" aria-pressed={scope === "all"} onClick={(e) => { setScope("all"); start("all", []); refocusAfterPointer(e.detail); }}>All ranked</button>
+          </>}
+        </div>
+        <div className="review-nav">
+          <button className="btn small" aria-label="Previous item" aria-keyshortcuts="ArrowLeft" disabled={!review || review.index === 0} onClick={(e) => { setReview((r) => r ? moveReview(r, -1, false) : r); refocusAfterPointer(e.detail); }}>←</button>
+          <span className="num">{review?.keys.length ? `${Math.min(review.index + 1, review.keys.length)} of ${review.keys.length}` : "0 of 0"}</span>
+          <button className="btn small" aria-label="Next item" aria-keyshortcuts="ArrowRight" disabled={!review || review.index >= review.keys.length - 1} onClick={(e) => { setReview((r) => r ? moveReview(r, 1, false) : r); refocusAfterPointer(e.detail); }}>→</button>
+        </div>
+        {entity && current ? <>
+          <div className="review-item">
+            <EntityCover entity={entity} width={32} />
+            <div><button className="linkish review-title" onClick={() => p.onInspect(current)}>{entity.name}</button>
+              <div className="muted">{entity.authors.slice(0, 2).join(" · ")}</div>
+              <div>Yours: {mine ?? "—"} · Suggested: {suggestion ?? "—"}</div></div>
+          </div>
+          <div className="review-actions" role="group" aria-label="Assign tier">
+            <button className="btn small" aria-keyshortcuts="Enter" disabled={!suggestion} onClick={() => suggestion && decide(current, suggestion, true)}>Use {suggestion}</button>
+            <div className="review-tiers">{TIERS.map((t) => <button key={t} className={`review-tier t-${t}`} aria-label={`Assign ${t} and advance`} aria-keyshortcuts={t} onClick={() => decide(current, t, true)}>{t}</button>)}</div>
+          </div>
+        </> : <div className="review-empty">{complete ? <>Review complete <button className="btn small" onClick={() => start(scope, picked)}>Review again</button></> : placed.length ? "No differences" : `Compare ${copy.plural} to get suggestions`}</div>}
+        <span className="sr-only" aria-live="polite" aria-atomic="true">{status}</span>
+      </div>
+      <div className="suggested" ref={scroll}>
         <div className="board-tools">
-          <span className="muted">
-            Estimated strength, strongest on the left. Bars show the 90% range. {noEvidence ? `${noEvidence} ${copy.noun(noEvidence)} ${noEvidence === 1 ? "has" : "have"} no evidence yet and ${noEvidence === 1 ? "isn't" : "aren't"} shown.` : ""}
-          </span>
+          <span className="muted">Estimated strength, strongest on the left. Bars show the 90% range. {noEvidence ? `${noEvidence} ${copy.noun(noEvidence)} ${noEvidence === 1 ? "has" : "have"} no evidence yet and ${noEvidence === 1 ? "isn't" : "aren't"} shown.` : ""}</span>
           <span className="tools-gap" />
-          {picked.length ? (
-            <button className="btn small primary" onClick={() => accept(picked)}>
-              Accept {picked.length} suggestion{picked.length === 1 ? "" : "s"}
-            </button>
-          ) : disagree.length ? (
-            <button className="btn small" onClick={() => setPicked(disagree)}>
-              Select all {disagree.length} differences
-            </button>
-          ) : null}
+          {picked.length ? eligible.length > 0 && <button className="btn small primary" onClick={acceptBulk}>Accept {eligible.length} suggestion{eligible.length === 1 ? "" : "s"}</button> : disagree.length > 0 && <button className="btn small" onClick={() => changePicks(disagree)}>Select all {disagree.length} differences</button>}
         </div>
         <div className="swarm-scroll" ref={wrap}>
           <div className="swarm" style={{ height: 40 + Math.max(1, layout.lanes) * laneH }}>
             {TIERS.map((t, i) => {
               const left = x(bands[i]), right = x(bands[i + 1]);
-              return (
-                <div key={t} className={`band band-${t}`} style={{ left, width: right - left }}>
-                  <span className="band-letter">{t}</span>
-                </div>
-              );
+              return <div key={t} className={`band band-${t}`} style={{ left, width: right - left }}><span className="band-letter">{t}</span></div>;
             })}
             {placed.map((k) => {
               const pos = layout.out.get(k);
               if (!pos) return null;
               const e = snap.entities.get(k)!;
               const s = est[k];
-              const mine = snap.state.tiers.get(k) ?? null;
-              const diff = s.suggested && s.suggested !== mine;
+              const own = snap.state.tiers.get(k) ?? null;
+              const diff = s.suggested && s.suggested !== own;
               const span = 1.645 * s.sd;
               const isPicked = picked.includes(k);
-              return (
-                <div key={k} className="swarm-item" style={{ left: pos.cx - W / 2, top: 34 + pos.lane * laneH }}>
-                  <span className="whisker" style={{ left: x(s.mean + span) - pos.cx + W / 2, width: x(s.mean - span) - x(s.mean + span) }} />
-                  <button
-                    className={`swarm-cover ${diff ? "diff" : ""} ${isPicked ? "sel" : ""} ${s.boundary ? "edge" : ""}`}
-                    style={{ width: W, viewTransitionName: vtName(k) } as CSSProperties}
-                    onClick={(ev) => (diff && (ev.shiftKey || picked.length) ? setPicked(isPicked ? picked.filter((x) => x !== k) : [...picked, k]) : p.onInspect(k))}
-                    aria-label={`${e.name}: suggested ${s.suggested}${mine ? `, yours ${mine}` : ", no tier yet"}`}
-                    title={`${e.name}\nSuggested ${s.suggested}${mine ? ` · yours ${mine}` : ""}`}
-                  >
-                    <EntityCover entity={e} />
-                    {diff && (
-                      <span className="diff-badge">
-                        {mine ?? "–"}→{s.suggested}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              );
+              return <div key={k} className={`swarm-item ${current === k ? "current" : ""}`} style={{ left: pos.cx - W / 2, top: 34 + pos.lane * laneH }}>
+                <span className="whisker" style={{ left: x(s.mean + span) - pos.cx + W / 2, width: x(s.mean - span) - x(s.mean + span) }} />
+                <button className={`swarm-cover ${diff ? "diff" : ""} ${isPicked ? "sel" : ""} ${s.boundary ? "edge" : ""}`} style={{ width: W, viewTransitionName: vtName(k) } as CSSProperties}
+                  onClick={(ev) => {
+                    if (diff && (ev.shiftKey || picked.length)) changePicks(isPicked ? picked.filter((v) => v !== k) : [...picked, k]);
+                    else { if (review?.keys.includes(k)) setReview({ ...review, index: review.keys.indexOf(k) }); p.onInspect(k); }
+                  }} aria-current={current === k ? "true" : undefined} aria-pressed={!!isPicked}
+                  aria-label={`${e.name}: suggested ${s.suggested}${own ? `, yours ${own}` : ", no tier yet"}`}
+                  title={`${e.name}\nSuggested ${s.suggested}${own ? ` · yours ${own}` : ""}`}>
+                  <EntityCover entity={e} />
+                  {diff && <span className="diff-badge">{own ?? "–"}→{s.suggested}</span>}
+                </button>
+              </div>;
             })}
           </div>
         </div>
-        {disagree.length > 0 && (
-          <div className="diff-list">
-            <h3>Different from your tiers</h3>
-            <ul>
-              {disagree.slice(0, 50).map((k) => {
-                const e = snap.entities.get(k)!;
-                const mine = snap.state.tiers.get(k) ?? null;
-                return (
-                  <li key={k}>
-                    <EntityCover entity={e} width={28} />
-                    <button className="linkish" onClick={() => p.onInspect(k)}>
-                      {e.name}
-                    </button>
-                    <span className={`tier-chip ${mine ? `t-${mine}` : "none"}`}>{mine ?? "–"}</span>→<span className={`tier-chip t-${est[k].suggested}`}>{est[k].suggested}</span>
-                    <button className="btn small" onClick={() => accept([k])}>
-                      Use {est[k].suggested}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        {disagree.length > 0 && <div className="diff-list"><h3>Different from your tiers</h3><ul>
+          {disagree.slice(0, 50).map((k) => {
+            const e = snap.entities.get(k)!;
+            const own = snap.state.tiers.get(k) ?? null;
+            return <li key={k} className={current === k ? "current" : ""}>
+              <EntityCover entity={e} width={28} />
+              <button className="linkish" onClick={() => p.onInspect(k)}>{e.name}</button>
+              <span className={`tier-chip ${own ? `t-${own}` : "none"}`}>{own ?? "–"}</span>→<span className={`tier-chip t-${est[k].suggested}`}>{est[k].suggested}</span>
+              <button className="btn small" onClick={() => { const t = est[k].suggested; if (t) decide(k, t, true); }}>Use {est[k].suggested}</button>
+            </li>;
+          })}
+        </ul></div>}
       </div>
     </>
   );
