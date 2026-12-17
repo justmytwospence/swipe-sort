@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { Library, LibraryBig, CircleUser, RefreshCw } from "lucide-react";
+import { BookOpen, Library, LibraryBig, CircleUser, RefreshCw } from "lucide-react";
 import { reloadLibrary, useAutoSync, useMe, useSync } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { useTraktAutoSync, useTraktSync } from "@/client/trakt";
@@ -35,6 +35,9 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
             </Link>
             <Link href="/library" className="rail-link" aria-current={current("/library")}>
               <Library size={18} aria-hidden /> <span>Library</span>
+            </Link>
+            <Link href="/methodology" className="rail-link" aria-current={current("/methodology")}>
+              <BookOpen size={18} aria-hidden /> <span>Methodology</span>
             </Link>
           </div>
           {(shelves?.length ?? 0) > 0 && (
@@ -74,6 +77,10 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
           <Link href="/library" aria-current={current("/library")}>
             <Library size={20} aria-hidden />
             Library
+          </Link>
+          <Link href="/methodology" aria-current={current("/methodology")}>
+            <BookOpen size={20} aria-hidden />
+            Methodology
           </Link>
           <Link href="/account" aria-current={current("/account")}>
             <CircleUser size={20} aria-hidden />

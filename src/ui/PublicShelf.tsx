@@ -85,7 +85,7 @@ export function PublicShelf({ shelf, takedownEmail }: { shelf: PublicShelfData; 
         <PublicBody shelf={shelf} />
         <footer className="pub-foot">
           <p>
-            Made with <a href="/">SwipeSort</a> · Book data from{" "}
+            Made with <a href="/">SwipeSort</a> · <a href="/methodology">Methodology</a> · Book data from{" "}
             <a href="https://hardcover.app" rel="noreferrer noopener" target="_blank">
               Hardcover
             </a>
