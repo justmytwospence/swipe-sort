@@ -35,7 +35,7 @@ export default function Privacy() {
         <p>We never import your reviews, notes, journals or email address.</p>
 
         <h2>What we read from Trakt</h2>
-        <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is only shown to you.</p>
+        <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is shown to you, and on a public page only if you publish a movie or TV pile that includes that title.</p>
         <p>SwipeSort only reads from Hardcover and Trakt. It never changes your history, ratings, lists or watchlist there.</p>
 
         <h2>Watch status</h2>
@@ -56,7 +56,7 @@ export default function Privacy() {
 
         <h2>What we store</h2>
         <p>
-          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users. Poster images from Trakt are the one exception: each is cached once on our server, shared by everyone whose library contains that title, and shown only to them. They aren&apos;t tied to your account.
+          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users. Poster images from Trakt are the one exception: each is cached once on our server, shared by everyone whose library contains that title, and shown only to them, or on a public page that includes that title. They aren&apos;t tied to your account.
         </p>
         <p>
           Rank history is reconstructed from your stored decisions using today&apos;s items and starting scores, so it shows how your choices moved the ranking rather than a saved record of past screens. Queued actions may also be held briefly in your browser so they survive a reload; they are cleared when you sign out or another account signs in.
@@ -74,7 +74,21 @@ export default function Privacy() {
 
         <h2>Sharing</h2>
         <p>
-          Nothing is public by default. Only book piles can be shared. When you choose to share one, you publish an explicit snapshot: a frozen copy containing only catalog data (titles, authors, covers) and your SwipeSort ranks or tiers, exactly as shown in the preview you approve. By default, books that are private or followers-only on Hardcover are left out. The link is unguessable and the page asks search engines not to index it. We store only a fingerprint of the link, so we can&apos;t show it to you again; you can replace the link or stop sharing at any time, and the page disappears immediately. Movie, TV and imported piles can&apos;t be published.
+          Nothing is public by default. When you choose to share a pile, you publish an explicit snapshot: a frozen copy exactly as shown in the preview you approve. The link is unguessable and the page asks search engines not to index it. We store only a fingerprint of the link, so we can&apos;t show it to you again; you can replace the link or stop sharing at any time, and the page disappears immediately.
+        </p>
+        <ul>
+          <li>
+            <b>Book piles</b> show catalog data (titles, authors, covers) and your SwipeSort ranks or tiers. By default, books that are private or followers-only on Hardcover are left out.
+          </li>
+          <li>
+            <b>Movie and TV piles</b> (movies, shows, seasons and episodes) show titles, release years (for movies and shows), the show name and season and episode numbers (for seasons and episodes), Trakt&apos;s poster images, and your SwipeSort ranks or tiers. They never show when you watched something, how often, your Trakt ratings, your watchlist, your Trakt username or any account id.
+          </li>
+          <li>
+            <b>Imported piles</b> show only the name and subtitle of each row and your ranks or tiers. The image links in your file are never published: the page uses typeset covers instead, and nothing else from your file is included.
+          </li>
+        </ul>
+        <p>
+          Shared posters are served by SwipeSort from the same shared cache as your own, and only for entries in the snapshot you published; a poster of a link that was stopped or replaced is not served. Public pages may be cached by browsers for up to a day.
         </p>
 
         <h2>Deleting your data</h2>

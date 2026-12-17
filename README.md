@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/justmytwospence/swipe-sort/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/justmytwospence/swipe-sort/actions/workflows/ci.yml) · [swipesort.net](https://swipesort.net)
 
-Compare two at a time to rank books, movies, TV shows and your own lists. SwipeSort shows you two items, learns your ordering from what you pick, and turns it into a ranking or tier list you can refine and group into piles (best sci-fi, favorite comfort reads, every season of a show, ...). Book piles can optionally be published as a frozen, shareable page.
+Compare two at a time to rank books, movies, TV shows and your own lists. SwipeSort shows you two items, learns your ordering from what you pick, and turns it into a ranking or tier list you can refine and group into piles (best sci-fi, favorite comfort reads, every season of a show, ...). Any pile can optionally be published as a frozen, shareable page.
 
 Where the items come from:
 
@@ -57,7 +57,7 @@ Trakt powers movies and TV. Read Trakt's [app registration guide](https://develo
 5. Locally on a Mac, put the client ID on the first line of `~/Library/Application Support/Bookswipe/trakt-client-id` (a plain file you own; not a secret). Elsewhere, set `TRAKT_CLIENT_ID`. Restart SwipeSort after setting it. Without it, Trakt stays switched off (Account shows it as not configured on this server) and everything else keeps working.
 6. Already using SwipeSort with Hardcover? Don't sign out or start a new account: open **Account → Connections → Connect Trakt** (Library and New pile link there too) and approve SwipeSort on Trakt. Movies and TV join the same account, next to your books. If SwipeSort asks you to verify your sign-in first, do it right there, then press Connect Trakt again.
 
-SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served only to that account through `/api/artwork/:id`. Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
+SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served to that account through `/api/artwork/:id` (and, for titles in a shared movie or TV pile, on its public page through `/api/share/:token/artwork/:entry`). Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
 
 ## Importing files
 
@@ -130,19 +130,19 @@ Run against a preview deployment with your own accounts.
 - [ ] Add a passkey on Account, sign out, sign back in with it.
 - [ ] Connect Trakt; movies and TV appear in Library; make a Movies pile and a TV pile (shows, seasons and episodes).
 - [ ] Import a CSV and an .xlsx file; the preview matches the file; the pile opens in Ranking.
-- [ ] Share preview shows exactly what the public page shows; private or followers-only books are omitted by default. Movie, TV and imported piles offer no Share action.
+- [ ] Share preview shows exactly what the public page shows; private or followers-only books are omitted by default. Movie, TV and imported shares show the same fields in the preview and on the page, and their posters load.
 - [ ] Publish, open the link in a private window, then update the snapshot, replace the link (old link 404s) and stop sharing (link 404s).
 - [ ] Disconnect a service and reconnect it: piles and rankings are unchanged.
 - [ ] Delete my SwipeSort data removes everything; the app can no longer sign you in without a fresh grant.
 
 ## Backups and data deletion
 
-Neon point-in-time recovery is the backup mechanism; set its retention window deliberately and note that deleted data persists in backups until that window passes. User-initiated deletion is `DELETE /api/account` (Account page): it removes the account's passkeys, piles, judgments, shares, imported items and library copies and revokes the Hardcover and Trakt grants. Trakt posters live in the shared `artwork_cache` (one copy per image URL, capped at 200 MB in total, served only to owners of a matching row); they belong to no account and are not removed with one.
+Neon point-in-time recovery is the backup mechanism; set its retention window deliberately and note that deleted data persists in backups until that window passes. User-initiated deletion is `DELETE /api/account` (Account page): it removes the account's passkeys, piles, judgments, shares, imported items and library copies and revokes the Hardcover and Trakt grants. Trakt posters live in the shared `artwork_cache` (one copy per image URL, capped at 200 MB in total, served only to owners of a matching row or through a published share that includes the title); they belong to no account and are not removed with one.
 
 ## Takedown procedure (operator)
 
 1. Receive a request at `TAKEDOWN_EMAIL`.
-2. Block the cover image everywhere: `pnpm tsx scripts/block-cover.ts <image-url> [reason]`. Blocked covers are dropped from shared pages at render time.
+2. Block the cover image everywhere: `pnpm tsx scripts/block-cover.ts <image-url> [reason]` (the Trakt poster URL works the same way). Blocked covers and posters are dropped from shared pages at render time and the poster route 404s for them.
 3. To revoke a specific share: `DELETE FROM shares WHERE shelf_id = '<id>'`. The link stops working immediately.
 4. Reply to the requester.
 
@@ -153,4 +153,4 @@ Neon point-in-time recovery is the backup mechanism; set its retention window de
 - **Model.** Each item gets a latent quality score. Choices and ties are modeled with an ordered-logistic likelihood; the posterior is a Gaussian fit by Laplace approximation, giving a score and an uncertainty per item.
 - **Scheduler.** The next pair is chosen by expected information gain under that posterior, so early choices separate items quickly and later ones settle close calls.
 - **Benchmark.** `pnpm bench` simulates readers with known preferences and reports how fast the ranking converges, for tuning the model and scheduler.
-- **Sharing.** Publishing builds an allowlisted payload (catalog fields plus ranks or tiers), the preview digest must match at publish time, and only a hash of the link token is stored. Only book piles can be published.
+- **Sharing.** Publishing builds an allowlisted payload (catalog fields plus ranks or tiers), the preview digest must match at publish time, and only a hash of the link token is stored. Books, movies, TV (shows, seasons, episodes) and imported piles can all be published, each with its own per-unit allowlist; the payload carries opaque poster ids, never an image URL, and the ids map to Trakt artwork in a server-only `shares.artwork` column. `GET /api/share/:token/artwork/:entry` serves only posters of that link's snapshot (never a URL from the request), from `artwork_cache`, with `Cache-Control: public, max-age=86400`. Imported piles publish without images.

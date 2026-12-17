@@ -29,10 +29,10 @@ export default function Copyright() {
           Book covers shown in SwipeSort, including on shared pile pages, are loaded from <a href="https://hardcover.app">Hardcover</a>&apos;s catalog, where they are uploaded by its users. SwipeSort does not host or re-upload them. SwipeSort is not affiliated with Hardcover.
         </p>
         <p>
-          Movie and TV posters come from <a href="https://trakt.tv">Trakt</a>. As Trakt requires, SwipeSort keeps a cached copy of each poster for the account that synced it and shows it only to that account; posters never appear on shared pages. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
+          Movie and TV posters come from <a href="https://trakt.tv">Trakt</a>. As Trakt requires, SwipeSort keeps a cached copy of each poster. It is shown to the account that synced it and on the public page of a shared movie or TV pile that includes that title, and only there: the page can only request posters of entries in its own published snapshot. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
         </p>
         <p>
-          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them.
+          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them, and a shared imported pile shows typeset covers instead.
         </p>
 
         <h2>Request a removal</h2>
@@ -54,7 +54,7 @@ export default function Copyright() {
 
         <h2>What we do</h2>
         <p>
-          We remove the image from shared pages by blocking it everywhere on this site, and we can revoke an individual share so its link stops working. Removing something here does not remove it from Hardcover or Trakt; for that, contact them directly.
+          We remove the image from shared pages by blocking it everywhere on this site (book covers and movie or TV posters alike, including the poster route, though a copy already cached by a browser can linger for up to a day), and we can revoke an individual share so its link stops working. Removing something here does not remove it from Hardcover or Trakt; for that, contact them directly.
         </p>
 
         <p className="stamp">
