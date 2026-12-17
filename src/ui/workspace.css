@@ -196,16 +196,31 @@
 }
 
 /* ------------------------------------------------------------------ list */
+/* Keep the sticky toolbar flush with the tabs as the unranked tray scrolls away. */
+.view-scroll:has(> .list-head) {
+  padding-top: 0;
+}
+.view-scroll > .unranked {
+  padding-top: 12px;
+}
 .list-head {
   position: sticky;
   top: 0;
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px 0;
+  gap: 8px 14px;
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 10px var(--gutter);
   background: var(--bg);
   border-bottom: 1px solid var(--line-2);
+}
+.list-head .search {
+  min-width: 0;
+}
+.list-head .input {
+  padding-right: 36px;
+  max-width: 100%;
 }
 .search.small .input {
   min-height: 36px;
@@ -220,6 +235,12 @@
   right: 2px;
 }
 .list-legend {
+  order: 1;
+  margin-left: auto;
+  /* Center over the range column, before evidence, tier and row padding. */
+  margin-right: calc(74px + 30px + 2 * 10px + 8px);
+  flex: 0 0 220px;
+  justify-content: center;
   font-size: 13px;
   display: inline-flex;
   align-items: center;
@@ -233,6 +254,19 @@
 }
 .placed-note {
   font-size: 13px;
+}
+@container ws (max-width: 959px) {
+  .list-head:has(.placed-note) {
+    flex-wrap: wrap;
+  }
+  .list-head .search {
+    flex: 1 1 0;
+    max-width: 260px;
+  }
+  .list-head .placed-note {
+    order: 2;
+    flex-basis: 100%;
+  }
 }
 .rank-list {
   position: relative;
@@ -470,7 +504,7 @@
     width: 100%;
   }
   .list-head .search {
-    flex: 1;
+    max-width: none;
   }
   .selection-bar {
     gap: 6px;
