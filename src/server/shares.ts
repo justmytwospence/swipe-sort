@@ -4,17 +4,28 @@ import { getConfig } from "./config";
 import { randomToken, sha256 } from "./crypto";
 import { HttpError, notFound } from "./http";
 import { projection, shelfContext, shelfRow } from "./shelves";
-import type { PublicEntry, PublicShelf, ShareOptions, Tier } from "@/domain/types";
+import type { AnyPublicShelf, PublicEntry, PublicMediaEntry, PublicMediaShelf, PublicShelf, ShareOptions, Tier, Unit } from "@/domain/types";
 import { TIERS } from "@/domain/types";
-import { unitOf } from "@/domain/media";
+import { isMedia, unitOf, type MediaItem } from "@/domain/media";
+import { artworkUrls, serveSharedPoster } from "./trakt-images";
 
 export const coverId = (url: string) => sha256(`cover:${url}`).slice(0, 32);
 
 /** Build the exact public payload: an allowlist of catalog fields plus SwipeSort ranks and declared tiers. */
-export async function buildPublic(owner: string, shelfId: string, options: ShareOptions): Promise<{ payload: PublicShelf; digest: string; revision: number; omitted: { nonPublic: number; unplaced: number; excluded: number } }> {
-  // Only book piles publish: movie, TV and imported piles have no public artwork or privacy rules yet.
-  if (unitOf((await shelfRow(owner, shelfId)).config) !== "book") throw new HttpError(422, "share_unsupported", "Only book piles can be shared for now.");
+export type Built = {
+  payload: AnyPublicShelf;
+  digest: string;
+  revision: number;
+  omitted: { nonPublic: number; unplaced: number; excluded: number };
+  /** Server only: public poster image id to Trakt artwork URL. Stored with the share, never returned to a browser. */
+  sources: Record<string, string>;
+  /** Owner preview only: public poster image id to the owner's own `/api/artwork/:id`. Never stored. */
+  previewArt: Record<string, string>;
+};
+
+export async function buildPublic(owner: string, shelfId: string, options: ShareOptions): Promise<Built> {
   const ctx = await shelfContext(owner, shelfId);
+  if (ctx.unit !== "book") return buildPublicMedia(owner, ctx, options);
   const p = await projection(ctx);
   const byKey = new Map(ctx.entities.map((e) => [e.key, e]));
   const booksById = new Map(ctx.books.map((b) => [b.id, b]));
@@ -49,12 +60,73 @@ export async function buildPublic(owner: string, shelfId: string, options: Share
     publishedAt: new Date().toISOString(),
   };
   const digest = sha256(JSON.stringify({ ...payload, publishedAt: null, revision: ctx.shelf.revision, lib: ctx.libraryRevision }));
-  return { payload, digest, revision: ctx.shelf.revision, omitted: { nonPublic, unplaced: p.unplaced.length, excluded: ctx.state.excluded.size } };
+  return { payload, digest, revision: ctx.shelf.revision, omitted: { nonPublic, unplaced: p.unplaced.length, excluded: ctx.state.excluded.size }, sources: {}, previewArt: {} };
+}
+
+/**
+ * The allowlist for movie, TV and imported piles, per unit: movie and show give title and year;
+ * season and episode give the show name and numbers; an imported item gives its title and subtitle
+ * lines. Posters (Trakt units only) are opaque image ids; imported images are hotlinks chosen by the
+ * importer and are never published. Watch dates, plays, ratings, watchlist state and ids stay out.
+ */
+function mediaEntry(item: MediaItem, rank: number | null, tier: Tier | null, imageId: string | null): PublicMediaEntry {
+  const base = { rank, tier, title: item.title };
+  const poster = { poster: imageId ? { imageId } : null };
+  switch (item.unit) {
+    case "movie":
+    case "show":
+      return { ...base, year: item.releaseYear, ...poster };
+    case "season":
+      return { ...base, show: item.show?.name ?? item.title, season: item.seasonNumber, ...poster };
+    case "episode":
+      return { ...base, show: item.show?.name ?? "", season: item.seasonNumber, episode: item.episodeNumber, ...poster };
+    default:
+      return { ...base, subtitle: item.subtitle.slice(0, 4) };
+  }
+}
+
+async function buildPublicMedia(owner: string, ctx: Awaited<ReturnType<typeof shelfContext>>, options: ShareOptions): Promise<Built> {
+  const p = await projection(ctx);
+  const byKey = new Map(ctx.entities.map((e) => [e.key, e]));
+  const itemsById = new Map(ctx.items.filter(isMedia).map((i) => [i.id, i]));
+  const itemOf = (key: string) => itemsById.get(byKey.get(key)!.bookIds[0]);
+  const allowed = (key: string) => byKey.has(key) && !!itemOf(key);
+  const order = options.scope.kind === "tiers" ? [] : p.order.filter(allowed).slice(0, options.scope.kind === "top" ? options.scope.n : undefined);
+  const placed: [string, Tier | null, number | null][] =
+    options.scope.kind === "tiers"
+      ? TIERS.flatMap((t) => ctx.state.tierOrder.filter((k) => ctx.state.tiers.get(k) === t && ctx.active.includes(k) && allowed(k)).map((k): [string, Tier | null, number | null] => [k, t, null]))
+      : order.map((k, i): [string, Tier | null, number | null] => [k, null, i + 1]);
+  const trakt = ctx.unit !== "item";
+  const urls = trakt ? await artworkUrls(owner, placed.map(([k]) => itemOf(k)!.id)) : new Map<number, string>();
+  const sources: Record<string, string> = {};
+  const previewArt: Record<string, string> = {};
+  const entries = placed.map(([k, tier, rank]) => {
+    const item = itemOf(k)!;
+    const url = urls.get(item.id);
+    const imageId = url ? coverId(url) : null;
+    if (url && imageId) {
+      sources[imageId] = url;
+      previewArt[imageId] ??= `/api/artwork/${item.id}`;
+    }
+    return mediaEntry(item, rank, tier, imageId);
+  });
+  const payload: PublicMediaShelf = {
+    title: options.title,
+    question: options.showQuestion ? ctx.shelf.question : null,
+    scope: options.scope,
+    unit: ctx.unit as Exclude<Unit, "book">,
+    entries,
+    publishedAt: new Date().toISOString(),
+  };
+  const digest = sha256(JSON.stringify({ ...payload, publishedAt: null, revision: ctx.shelf.revision, lib: ctx.libraryRevision }));
+  return { payload, digest, revision: ctx.shelf.revision, omitted: { nonPublic: 0, unplaced: p.unplaced.length, excluded: ctx.state.excluded.size }, sources, previewArt };
 }
 
 export function publishingEnabled(): boolean {
   return !!getConfig().takedownEmail;
 }
+
+const sourcesJson = (b: Built) => (Object.keys(b.sources).length ? JSON.stringify(b.sources) : null);
 
 export async function publish(owner: string, shelfId: string, options: ShareOptions, previewDigest: string, replaceLink: boolean): Promise<{ url: string | null; publishedAt: string }> {
   if (!publishingEnabled()) throw new HttpError(403, "publishing_disabled", "Sharing is not available until a copyright contact is configured.");
@@ -63,14 +135,14 @@ export async function publish(owner: string, shelfId: string, options: ShareOpti
   const { rows } = await db().query<{ digest: string }>("SELECT digest FROM shares WHERE account_id = $1 AND shelf_id = $2", [owner, shelfId]);
   const cfg = getConfig();
   if (rows[0] && !replaceLink) {
-    await db().query("UPDATE shares SET options = $3, payload = $4, published_at = now() WHERE account_id = $1 AND shelf_id = $2", [owner, shelfId, JSON.stringify(options), JSON.stringify(built.payload)]);
+    await db().query("UPDATE shares SET options = $3, payload = $4, artwork = $5, published_at = now() WHERE account_id = $1 AND shelf_id = $2", [owner, shelfId, JSON.stringify(options), JSON.stringify(built.payload), sourcesJson(built)]);
     return { url: null, publishedAt: built.payload.publishedAt };
   }
   const token = randomToken(32);
   await db().query(
-    `INSERT INTO shares(account_id, shelf_id, digest, options, payload, published_at) VALUES ($1, $2, $3, $4, $5, now())
-     ON CONFLICT (shelf_id) DO UPDATE SET digest = EXCLUDED.digest, options = EXCLUDED.options, payload = EXCLUDED.payload, published_at = now()`,
-    [owner, shelfId, sha256(token), JSON.stringify(options), JSON.stringify(built.payload)],
+    `INSERT INTO shares(account_id, shelf_id, digest, options, payload, artwork, published_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+     ON CONFLICT (shelf_id) DO UPDATE SET digest = EXCLUDED.digest, options = EXCLUDED.options, payload = EXCLUDED.payload, artwork = EXCLUDED.artwork, published_at = now()`,
+    [owner, shelfId, sha256(token), JSON.stringify(options), JSON.stringify(built.payload), sourcesJson(built)],
   );
   return { url: `${cfg.origin}/share/${token}`, publishedAt: built.payload.publishedAt };
 }
@@ -80,15 +152,45 @@ export async function revoke(owner: string, shelfId: string): Promise<void> {
   await db().query("DELETE FROM shares WHERE account_id = $1 AND shelf_id = $2", [owner, shelfId]);
 }
 
-/** Public lookup. Unknown, revoked and deleted links are indistinguishable. Blocked covers are dropped at render. */
-export async function publicShelf(token: string): Promise<PublicShelf | null> {
-  if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
-  const { rows } = await db().query<{ payload: PublicShelf }>("SELECT payload FROM shares WHERE digest = $1", [sha256(token)]);
+const SHARE_TOKEN = /^[A-Za-z0-9_-]{40,64}$/;
+
+/** The image ids among `ids` that an operator has blocked. */
+async function blockedIds(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  return new Set((await db().query<{ image_id: string }>("SELECT image_id FROM cover_blocks WHERE image_id = ANY($1::text[])", [ids])).rows.map((r) => r.image_id));
+}
+
+/** Public lookup for any unit. Unknown, revoked and deleted links are indistinguishable. Blocked covers and posters are dropped at render. */
+export async function publicSnapshot(token: string): Promise<AnyPublicShelf | null> {
+  if (!SHARE_TOKEN.test(token)) return null;
+  const { rows } = await db().query<{ payload: AnyPublicShelf }>("SELECT payload FROM shares WHERE digest = $1", [sha256(token)]);
   if (!rows[0]) return null;
   const payload = rows[0].payload;
-  const ids = [...new Set(payload.entries.flatMap((e) => e.covers.map((c) => c.imageId)))];
-  const blocked = new Set(ids.length ? (await db().query<{ image_id: string }>("SELECT image_id FROM cover_blocks WHERE image_id = ANY($1::text[])", [ids])).rows.map((r) => r.image_id) : []);
+  if (payload.unit) {
+    const blocked = await blockedIds([...new Set(payload.entries.flatMap((e) => (e.poster ? [e.poster.imageId] : [])))]);
+    return { ...payload, entries: payload.entries.map((e) => (e.poster && blocked.has(e.poster.imageId) ? { ...e, poster: null } : e)) };
+  }
+  const blocked = await blockedIds([...new Set(payload.entries.flatMap((e) => e.covers.map((c) => c.imageId)))]);
   return { ...payload, entries: payload.entries.map((e) => ({ ...e, covers: e.covers.filter((c) => !blocked.has(c.imageId)) })) };
+}
+
+/** Book-typed view of `publicSnapshot`, as before sharing covered other units. */
+export const publicShelf = publicSnapshot as (token: string) => Promise<PublicShelf | null>;
+
+/**
+ * GET /api/share/:token/artwork/:entry. Serves a poster only if that image id belongs to an entry of
+ * this link's published snapshot, is not blocked, and has a stored source; the URL comes from the
+ * snapshot's private record and never from the request. Everything else is the same 404.
+ */
+export async function sharedPoster(token: string, imageId: string): Promise<Response> {
+  if (!SHARE_TOKEN.test(token) || !/^[A-Za-z0-9_-]{32}$/.test(imageId)) throw notFound();
+  const digest = sha256(token);
+  const { rows } = await db().query<{ payload: AnyPublicShelf; artwork: Record<string, string> | null }>("SELECT payload, artwork FROM shares WHERE digest = $1", [digest]);
+  const row = rows[0];
+  const url = row?.artwork && Object.hasOwn(row.artwork, imageId) ? row.artwork[imageId] : null;
+  if (!row || !url || !(row.payload.entries as (PublicEntry | PublicMediaEntry)[]).some((e) => !("covers" in e) && e.poster?.imageId === imageId)) throw notFound();
+  if ((await blockedIds([imageId])).size) throw notFound();
+  return serveSharedPoster(url, digest);
 }
 
 export async function ownerShare(owner: string, shelfId: string) {

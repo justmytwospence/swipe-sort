@@ -411,10 +411,37 @@ export type PublicEntry = {
   members: number;
 };
 
-export type PublicShelf = {
+/**
+ * One entry of a published movie, TV or imported pile. Keys depend on the unit and nothing else is
+ * ever added: movie and show have `year`; season adds `show` and `season`; episode adds `show`,
+ * `season` and `episode`; an imported item has `subtitle` lines. `poster` is an opaque public image
+ * id (never a URL) and exists only for Trakt units.
+ */
+export type PublicMediaEntry = {
+  rank: number | null;
+  tier: Tier | null;
+  title: string;
+  year?: number | null;
+  show?: string;
+  season?: number | null;
+  episode?: number | null;
+  subtitle?: string[];
+  poster?: { imageId: string } | null;
+};
+
+export type PublicShelfOf<E> = {
   title: string;
   question: string | null;
   scope: ShareOptions["scope"];
-  entries: PublicEntry[];
+  entries: E[];
   publishedAt: string;
 };
+
+/** A published book pile: the original payload shape. */
+export type PublicShelf = PublicShelfOf<PublicEntry> & { unit?: undefined };
+
+/** A published movie, TV or imported pile. `unit` is present here and never on a book pile. */
+export type PublicMediaShelf = PublicShelfOf<PublicMediaEntry> & { unit: Exclude<Unit, "book"> };
+
+/** Any published pile. */
+export type AnyPublicShelf = PublicShelf | PublicMediaShelf;

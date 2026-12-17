@@ -239,11 +239,4 @@ describe("file imports", () => {
     const s2 = await call("GET", `/api/shelves/${first.body.id}`, { session });
     expect((await call("PATCH", `/api/shelves/${first.body.id}`, { session, body: { revision: s2.body.shelf.revision, config: { ...config, include: [otherIds[0]] } } })).body.error).toBe("invalid_members");
   });
-
-  it("does not publish imported piles", async () => {
-    const first = await post(req());
-    const r = await call("POST", `/api/shelves/${first.body.id}/share/preview`, { session, body: { title: "Mine", showQuestion: false, scope: { kind: "ranking" } } });
-    expect(r.status).toBe(422);
-    expect(r.body.error).toBe("share_unsupported");
-  });
 });

@@ -6,7 +6,7 @@ import { append, startRound } from "./actions";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
 import { createImport } from "./import";
-import { buildPublic, ownerShare, publish, publishingEnabled, revoke } from "./shares";
+import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
 import { startSync, syncPage, syncStatus } from "./sync";
 import { startTraktSync, traktConnection, traktSyncPage, traktSyncStatus } from "./trakt-sync";
@@ -160,10 +160,12 @@ add("POST", "shelves/:id/round", async ({ req, account, params }) => {
   await rateLimit("action", account.id);
   return json({ round: await startRound(account.id, params[0], r) });
 });
+/** Public, cacheable poster of a published snapshot; the entry must be in it and no URL is ever read from the request. */
+add("GET", "share/:token/artwork/:entry", ({ params }) => sharedPoster(params[0], params[1]), false);
 add("POST", "shelves/:id/share/preview", async ({ req, account, params }) => {
   const options = await body(req, ShareOptions);
   await rateLimit("share", account.id);
-  const built = await buildPublic(account.id, params[0], options);
+  const { sources: _sources, ...built } = await buildPublic(account.id, params[0], options);
   return json({ ...built, enabled: publishingEnabled(), current: await ownerShare(account.id, params[0]) });
 });
 add("POST", "shelves/:id/share", async ({ req, account, params }) => {

@@ -511,18 +511,4 @@ describe("media library and piles API", () => {
     expect(bad.status).toBe(422);
     expect(bad.body.message).toBe("Some of those items are not in this pile.");
   });
-
-  it("refuses to publish non-book piles while book sharing still works", async () => {
-    await promote(owner, "movie", MOVIES);
-    const movies = await create("Movies", defaultConfig({ unit: "movie" }));
-    const options = { title: "Mine", showQuestion: true, scope: { kind: "ranking" } };
-    const preview = await call("POST", `/api/shelves/${movies.body.id}/share/preview`, { session, body: options });
-    expect(preview.status).toBe(422);
-    expect(preview.body.error).toBe("share_unsupported");
-    const publish = await call("POST", `/api/shelves/${movies.body.id}/share`, { session, body: { options, digest: "x".repeat(64), confirmed: true } });
-    expect(publish.status).toBe(422);
-    expect((await db().query("SELECT 1 FROM shares WHERE shelf_id = $1", [movies.body.id])).rows).toHaveLength(0);
-    const books = await create("Books", defaultConfig());
-    expect((await call("POST", `/api/shelves/${books.body.id}/share/preview`, { session, body: options })).status).toBe(200);
-  });
 });
