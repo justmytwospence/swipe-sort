@@ -11,7 +11,7 @@
 .pub-page {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 48px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  padding: calc(48px + env(safe-area-inset-top)) var(--gutter) calc(48px + env(safe-area-inset-bottom));
 }
 .pub-body {
   container-type: inline-size;
