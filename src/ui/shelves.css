@@ -32,174 +32,170 @@
   min-height: 44px;
 }
 
-/* recent shelf */
-.recent {
+/* piles: equal cards, most recently active first, at most two columns */
+.pile-grid {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(420px, calc(50% - 8px))), 1fr));
   gap: 16px;
-  padding: 20px;
+}
+.pile-card {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  gap: 12px;
+  padding: 16px;
   background: var(--bg-1);
   border: 1px solid var(--line-2);
-  border-radius: var(--radius);
+  border-radius: 10px;
   min-width: 0;
 }
-.recent-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px 24px;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-.recent-copy {
+.pile-card-copy {
+  display: grid;
+  gap: 4px;
   min-width: 0;
-  flex: 1 1 320px;
 }
-.recent-copy h2 {
+.pile-card-copy h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
-.recent-copy h2 a:hover {
+.pile-card-copy h2 a {
+  text-decoration: none;
+}
+.pile-card-copy h2 a:hover {
   color: var(--accent);
 }
-.recent-copy .question {
-  margin: 6px 0 0;
-  color: var(--ink-2);
+.pile-card-meta,
+.pile-card-copy .question,
+.pile-card-progress,
+.pile-card-empty {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.recent-copy .meta {
-  margin: 6px 0 0;
+.pile-card-meta {
   font-size: 13px;
   color: var(--ink-3);
 }
-.recent-actions {
-  display: flex;
+.pile-card-copy .question {
+  color: var(--ink-2);
+}
+/* quiet type label per pile */
+.pile-type {
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.pile-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
-}
-.strip {
-  display: flex;
-  gap: 12px;
+  max-width: 400px;
   margin: 0;
-  padding: 0 0 4px;
+  padding: 0;
   list-style: none;
-  overflow-x: auto;
-  align-items: flex-start;
+  align-items: start;
 }
-.strip li {
-  flex: 0 0 96px;
-  width: 96px;
+.pile-strip li {
   display: grid;
   gap: 6px;
   justify-items: center;
+  min-width: 0;
 }
-.strip li > .cover,
-.strip li > .stack {
+.pile-strip li > .cover,
+.pile-strip li > .stack {
   width: 100%;
+}
+.pile-slot-empty {
+  aspect-ratio: 2 / 3;
+  border: 1px dashed var(--line-2);
+  border-radius: 3px;
 }
 .strip-rank {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-2);
 }
-
-/* other shelves */
-.shelf-rows {
-  border-top: 1px solid var(--line-2);
-}
-.shelf-row {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--line-2);
-  transition: background-color 0.14s;
-}
-.shelf-row:hover {
-  background: var(--bg-2);
-}
-.row-thumb {
-  grid-row: 1 / span 2;
-  width: 40px;
-  display: block;
-}
-.row-thumb:empty {
-  aspect-ratio: 2 / 3;
-  background: var(--bg-3);
-  border-radius: 3px;
-}
-.row-thumb > .cover,
-.row-thumb > .stack {
-  width: 100%;
-}
-.row-name {
-  grid-row: 1 / span 2;
-  display: grid;
-  min-width: 0;
-}
-.row-title {
-  font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* quiet type label per pile */
-.pile-type {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ink-3);
-}
-.row-counts {
-  grid-row: 1 / span 2;
+.pile-card-progress {
   font-size: 13px;
   color: var(--ink-2);
 }
-.row-time {
-  grid-row: 1 / span 2;
-  font-size: 13px;
-  min-width: 72px;
-  text-align: right;
+.pile-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-self: end;
 }
 
 /* templates */
 .templates h2 {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   font-size: 15px;
 }
-.template-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 24px;
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
 }
-.template-list a {
-  font-weight: 600;
+.template-grid li {
+  display: grid;
+  min-width: 0;
+}
+.template-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  min-height: 44px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 0.14s, border-color 0.14s;
+}
+.template-tile:hover {
+  background: var(--bg-1);
+  border-color: var(--line-3);
+}
+.template-tile:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.template-icon {
   color: var(--accent);
 }
-.template-list a:hover {
-  color: var(--accent-hover);
-  text-decoration: underline;
+.template-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.template-name {
+  font-weight: 600;
+}
+.template-blurb {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.template-chevron {
+  color: var(--ink-3);
+  transition: color 0.14s, transform 0.14s;
+}
+.template-tile:hover .template-chevron {
+  color: var(--accent);
+  transform: translateX(2px);
 }
 
 /* loading */
-.shelves-skeleton {
-  display: grid;
-  gap: 12px;
-}
-.sk-recent,
-.sk-row {
+.sk-card {
+  height: 300px;
   background: var(--bg-3);
-  border-radius: var(--radius);
+  border-radius: 10px;
   animation: sk-pulse 1.4s ease-in-out infinite;
-}
-.sk-recent {
-  height: 260px;
-}
-.sk-row {
-  height: 64px;
 }
 @keyframes sk-pulse {
   50% {
@@ -207,40 +203,21 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sk-recent,
-  .sk-row {
+  .sk-card {
     animation: none;
+  }
+  .template-tile,
+  .template-chevron {
+    transition: none;
+  }
+  .template-tile:hover .template-chevron {
+    transform: none;
   }
 }
 
 @media (max-width: 760px) {
-  .recent {
-    padding: 16px;
-  }
-  .recent-actions .btn {
+  .pile-card-actions .btn {
     flex: 1;
-  }
-  .strip li {
-    flex-basis: 84px;
-    width: 84px;
-  }
-  .shelf-row {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-  }
-  .row-thumb {
-    grid-row: 1 / span 3;
-  }
-  .row-name {
-    grid-row: 1;
-    grid-column: 2;
-  }
-  .row-counts {
-    grid-row: 2;
-    grid-column: 2;
-  }
-  .row-time {
-    grid-row: 1 / span 3;
-    grid-column: 3;
   }
   .shelves-tools {
     width: 100%;

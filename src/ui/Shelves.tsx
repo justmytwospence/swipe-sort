@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { Book, BookOpen, ChevronRight, FileSpreadsheet, Files, Film, GraduationCap, Library, Plus, Search, SlidersHorizontal, Tags, Tv, type LucideIcon } from "lucide-react";
 import { useLibrary, useMe, useSync, type Me } from "@/client/library";
 import { useShelves, type ShelfSummary } from "@/client/shelves";
 import { TEMPLATES } from "@/domain/templates";
@@ -35,8 +35,6 @@ export function Shelves() {
   const term = q.trim().toLowerCase();
   const searching = term.length > 0;
   const filtered = useMemo(() => (shelves ?? []).filter((s) => s.name.toLowerCase().includes(term)), [shelves, term]);
-  const recent = searching ? null : (filtered[0] ?? null);
-  const rows = searching ? filtered : filtered.slice(1);
   // "Bringing in your library" only while a linked Hardcover library has never finished its first sync.
   const hc = me?.connections?.hardcover;
   const importing = !!me && !!hc && hc.state === "connected" && !hc.lastSyncedAt;
@@ -49,7 +47,7 @@ export function Shelves() {
         <header className="page-head">
           <div>
             <h1>Piles</h1>
-            <p className="count num">{showBooks && library.loaded ? `${bookCount} books in your library` : "\u00a0"}</p>
+            <p className="count num">{shelves ? pileCount(shelves.length, searching ? filtered.length : null) : "\u00a0"}</p>
           </div>
           <div className="shelves-tools">
             {(shelves?.length ?? 0) > 4 && (
@@ -89,12 +87,10 @@ export function Shelves() {
           </div>
         )}
 
-        {recent && <RecentShelf shelf={recent} />}
-
-        {rows.length > 0 && (
-          <section className="shelf-rows" aria-label="Your piles">
-            {rows.map((s) => (
-              <ShelfRow key={s.id} shelf={s} />
+        {filtered.length > 0 && (
+          <section className="pile-grid" aria-label="Your piles">
+            {filtered.map((s) => (
+              <PileCard key={s.id} shelf={s} />
             ))}
           </section>
         )}
@@ -110,30 +106,15 @@ export function Shelves() {
 
         <section className="templates" aria-labelledby="start">
           <h2 id="start">Start from a template</h2>
-          <ul className="template-list">
-            {showBooks &&
-              TEMPLATES.map((t) => (
-                <li key={t.id}>
-                  <Link href={`/new?template=${t.id}`}>{t.name}</Link>
-                  <span className="muted"> {t.blurb}</span>
-                </li>
-              ))}
+          <ul className="template-grid">
+            {showBooks && TEMPLATES.map((t) => <TemplateTile key={t.id} href={`/new?template=${t.id}`} name={t.name} blurb={t.blurb} icon={TEMPLATE_ICONS[t.id] ?? BookOpen} />)}
             {src.screen && (
               <>
-                <li>
-                  <Link href="/new?type=movie">Movies</Link>
-                  <span className="muted"> Every movie from Trakt, watched or not.</span>
-                </li>
-                <li>
-                  <Link href="/new?type=show">TV shows</Link>
-                  <span className="muted"> Shows, seasons or episodes from Trakt.</span>
-                </li>
+                <TemplateTile href="/new?type=movie" name="Movies" blurb="Every movie from Trakt, watched or not." icon={Film} />
+                <TemplateTile href="/new?type=show" name="TV shows" blurb="Shows, seasons or episodes from Trakt." icon={Tv} />
               </>
             )}
-            <li>
-              <Link href="/new?type=item">Import file</Link>
-              <span className="muted"> A list of anything from a spreadsheet.</span>
-            </li>
+            <TemplateTile href="/new?type=item" name="Import file" blurb="A list of anything from a spreadsheet." icon={FileSpreadsheet} />
           </ul>
         </section>
       </div>
@@ -141,73 +122,96 @@ export function Shelves() {
   );
 }
 
-function RecentShelf({ shelf }: { shelf: ShelfSummary }) {
-  const top = shelf.top.slice(0, 8);
-  const copy = copyForUnit(shelf.unit ?? "book");
+const pileCount = (total: number, shown: number | null) => {
+  const piles = (n: number) => `${n} pile${n === 1 ? "" : "s"}`;
+  return shown === null ? piles(total) : `${shown} of ${piles(total)}`;
+};
+
+const TEMPLATE_ICONS: Record<string, LucideIcon> = {
+  fiction: BookOpen,
+  nonfiction: GraduationCap,
+  novellas: Book,
+  "short-stories": Files,
+  series: Library,
+  genre: Tags,
+  blank: SlidersHorizontal,
+};
+
+function TemplateTile({ href, name, blurb, icon: Icon }: { href: string; name: string; blurb: string; icon: LucideIcon }) {
   return (
-    <section className="recent" aria-label={`Recent pile: ${shelf.name}`}>
-      <div className="recent-top">
-        <div className="recent-copy">
-          <h2>
-            <Link href={`/s/${shelf.id}`}>{shelf.name}</Link>
-          </h2>
-          <p className="question">{shelf.question}</p>
-          <p className="meta num">
-            <span className="pile-type">{typeLabel(shelf.unit)}</span> · {shelf.placed} of {shelf.size} ranked · Last active {ago(shelf.lastActiveAt)}
-          </p>
-        </div>
-        <div className="recent-actions">
-          {shelf.size >= 2 ? (
-            <Link className="btn primary" href={`/s/${shelf.id}?view=play`}>
-              Compare
-            </Link>
-          ) : (
-            <Link className="btn primary" href={`/s/${shelf.id}/edit`}>
-              Edit pile
-            </Link>
-          )}
-          <Link className="btn" href={`/s/${shelf.id}`}>
-            Open pile
-          </Link>
-        </div>
-      </div>
-      {top.length > 0 && (
-        <ol className="strip" aria-label={shelf.preview ? `${copy.Many} on ${shelf.name}` : `Top of ${shelf.name}`}>
-          {top.map((e, i) => (
-            <li key={e.key}>
-              <EntityCover entity={e} eager />
-              {!shelf.preview && <span className="strip-rank num">{i + 1}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+    <li>
+      <Link href={href} className="template-tile">
+        <Icon className="template-icon" size={20} aria-hidden />
+        <span className="template-copy">
+          <span className="template-name">{name}</span>
+          <span className="template-blurb">{blurb}</span>
+        </span>
+        <ChevronRight className="template-chevron" size={16} aria-hidden />
+      </Link>
+    </li>
   );
 }
 
-function ShelfRow({ shelf }: { shelf: ShelfSummary }) {
-  const top = shelf.top[0];
+const PREVIEW_SLOTS = 4;
+
+function PileCard({ shelf }: { shelf: ShelfSummary }) {
+  const top = shelf.top.slice(0, PREVIEW_SLOTS);
+  const copy = copyForUnit(shelf.unit ?? "book");
+  const titleId = `pile-${shelf.id}`;
   return (
-    <Link href={`/s/${shelf.id}`} className="shelf-row">
-      <span className="row-thumb">{top ? <EntityCover entity={top} /> : null}</span>
-      <span className="row-name">
-        <span className="row-title">{shelf.name}</span>
-        <span className="pile-type">{typeLabel(shelf.unit)}</span>
-      </span>
-      <span className="row-counts num">
+    <article className="pile-card" aria-labelledby={titleId}>
+      <div className="pile-card-copy">
+        <h2 id={titleId}>
+          <Link href={`/s/${shelf.id}`}>{shelf.name}</Link>
+        </h2>
+        <p className="pile-card-meta">
+          <span className="pile-type">{typeLabel(shelf.unit)}</span> · Last active {ago(shelf.lastActiveAt)}
+        </p>
+        <p className="question">{shelf.question}</p>
+      </div>
+      {top.length > 0 ? (
+        <ol className="pile-strip" aria-label={shelf.preview ? `${copy.Many} on ${shelf.name}` : `Top of ${shelf.name}`}>
+          {Array.from({ length: PREVIEW_SLOTS }, (_, i) => {
+            const e = top[i];
+            return e ? (
+              <li key={e.key}>
+                <EntityCover entity={e} />
+                {!shelf.preview && <span className="strip-rank num">{i + 1}</span>}
+              </li>
+            ) : (
+              <li key={`empty-${i}`} className="pile-slot-empty" aria-hidden />
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="pile-card-empty muted">{shelf.size === 0 ? "No items yet" : "\u00a0"}</p>
+      )}
+      <p className="pile-card-progress num">
         {shelf.placed} of {shelf.size} ranked{shelf.unplaced ? ` · ${shelf.unplaced} new` : ""}
-      </span>
-      <span className="row-time faint">{ago(shelf.lastActiveAt)}</span>
-    </Link>
+      </p>
+      <div className="pile-card-actions">
+        {shelf.size >= 2 ? (
+          <Link className="btn primary" href={`/s/${shelf.id}?view=play`}>
+            Compare
+          </Link>
+        ) : (
+          <Link className="btn primary" href={`/s/${shelf.id}/edit`}>
+            Edit pile
+          </Link>
+        )}
+        <Link className="btn" href={`/s/${shelf.id}`}>
+          Open pile
+        </Link>
+      </div>
+    </article>
   );
 }
 
 function ShelvesSkeleton() {
   return (
-    <div className="shelves-skeleton" aria-hidden>
-      <div className="sk-recent" />
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="sk-row" />
+    <div className="pile-grid shelves-skeleton" aria-hidden>
+      {[0, 1].map((i) => (
+        <div key={i} className="sk-card" />
       ))}
     </div>
   );

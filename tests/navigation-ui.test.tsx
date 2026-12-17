@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Methodology is a direct destination: the rail, the mobile tab bar and Account link to it, the
+// Methodology stays in Account rather than the main navigation. The
 // immersive comparison screens stay navigation-free, and Account keeps its existing controls with
 // Appearance first. Connections are always visible: both services on Account in every state, and a
 // direct way from Library to a missing or lost service's row.
@@ -12,6 +12,8 @@ import { Account } from "@/ui/Account";
 import { Library } from "@/ui/Library";
 import { PublicBody, PublicShelf } from "@/ui/PublicShelf";
 import { Shell } from "@/ui/Shell";
+import { Shelves } from "@/ui/Shelves";
+import type { ShelfSummary } from "@/client/shelves";
 import { installDomPolyfills } from "./ui-support";
 
 const nav = vi.hoisted(() => ({ path: "/" }));
@@ -44,7 +46,11 @@ type Driver = { status: { run: { id: string; phase: string; fetched: number; ret
 const driver = (): Driver => ({ status: null, running: false, error: null, start: vi.fn(), resume: vi.fn() });
 let sync = driver();
 let traktSync = driver();
-let shelves: { id: string; name: string }[] = [{ id: "p1", name: "Best sci-fi" }];
+const cover = (i: number): ShelfSummary["top"][number] => ({ key: `b:${i}`, kind: "book", name: `Cover ${i}`, authors: [], bookIds: [i], covers: [null] });
+function pile(id: string, name: string, over: Partial<ShelfSummary> = {}): ShelfSummary {
+  return { id, unit: "book", importId: null, name, question: "Which book did you like more?", lastActiveAt: new Date(0).toISOString(), size: 10, placed: 4, unplaced: 0, judgments: 3, top: [1, 2, 3].map(cover), preview: false, shared: false, ...over };
+}
+let shelves: ShelfSummary[] = [pile("p1", "Best sci-fi")];
 let bookCount = 3;
 
 vi.mock("@/client/library", () => ({
@@ -77,7 +83,7 @@ beforeEach(() => {
   me = defaultMe();
   sync = driver();
   traktSync = driver();
-  shelves = [{ id: "p1", name: "Best sci-fi" }];
+  shelves = [pile("p1", "Best sci-fi")];
   bookCount = 3;
   vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
 });
@@ -98,7 +104,7 @@ const navs = () => {
 };
 
 describe("Shell navigation", () => {
-  it("the rail links Methodology right after Library, before recent piles and the account", () => {
+  it("the rail keeps recent piles and the account below the main destinations", () => {
     render(
       <Shell>
         <p>page</p>
@@ -109,16 +115,14 @@ describe("Shell navigation", () => {
       ["SwipeSort", "/"],
       ["Piles", "/"],
       ["Library", "/library"],
-      ["Methodology", "/methodology"],
       ["Best sci-fi", "/s/p1"],
       ["reader", "/account"],
     ]);
-    expect(within(rail).getByRole("link", { name: "Methodology" }).querySelector("svg")).toBeTruthy();
     // The sync action still sits above the account link.
     expect(within(rail).getByRole("button", { name: /Sync/ })).toBeTruthy();
   });
 
-  it("the mobile tab bar has four destinations: Piles, Library, Methodology, Account", () => {
+  it("the mobile tab bar has three destinations: Piles, Library, Account", () => {
     nav.path = "/library";
     render(
       <Shell>
@@ -129,7 +133,6 @@ describe("Shell navigation", () => {
     expect(links(tabbar)).toEqual([
       ["Piles", "/"],
       ["Library", "/library"],
-      ["Methodology", "/methodology"],
       ["Account", "/account"],
     ]);
     const current = within(tabbar)
@@ -139,7 +142,7 @@ describe("Shell navigation", () => {
     expect(current).toEqual(["Library"]);
   });
 
-  it("marks Methodology current on its own path", () => {
+  it("leaves main navigation unselected on Methodology", () => {
     nav.path = "/methodology";
     render(
       <Shell>
@@ -147,7 +150,7 @@ describe("Shell navigation", () => {
       </Shell>,
     );
     const { rail, tabbar } = navs();
-    for (const el of [rail, tabbar]) expect(within(el).getByRole("link", { name: "Methodology" }).getAttribute("aria-current")).toBe("page");
+    for (const el of [rail, tabbar]) expect(el.querySelector('[aria-current="page"]')).toBeNull();
   });
 
   it("immersive screens have no navigation", () => {
@@ -420,5 +423,107 @@ describe("Library connections", () => {
     bookCount = 0;
     render(<Library />);
     expect(screen.getByRole("link", { name: "Connect a service" }).getAttribute("href")).toBe("/account#connections");
+  });
+});
+
+describe("Piles page", () => {
+  const cards = () => screen.getAllByRole("article");
+  const tileHrefs = () =>
+    within(screen.getByRole("region", { name: "Start from a template" }))
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("href"));
+
+  it("renders every pile as an equal card, most recent first, with its own actions", () => {
+    shelves = [
+      pile("a", "All read", { size: 184, placed: 25, top: [1, 2, 3, 4, 5, 6].map(cover) }),
+      pile("m", "Movies", { unit: "movie", question: "Which movie did you like more?", size: 524, placed: 2, unplaced: 522, top: [7, 8].map(cover) }),
+    ];
+    render(<Shelves />);
+    expect(screen.getByText("2 piles")).toBeTruthy();
+    expect(screen.queryByText(/books in your library/)).toBeNull();
+    const [all, movies] = cards();
+    expect(all.getAttribute("aria-labelledby")).toBe("pile-a");
+    expect(within(all).getByRole("heading", { name: "All read" })).toBeTruthy();
+    expect(within(movies).getByRole("heading", { name: "Movies" })).toBeTruthy();
+    expect(within(all).getByText("25 of 184 ranked")).toBeTruthy();
+    expect(within(movies).getByText("2 of 524 ranked · 522 new")).toBeTruthy();
+    for (const [card, id] of [[all, "a"], [movies, "m"]] as const) {
+      expect(within(card).getByRole("link", { name: "Compare" }).getAttribute("href")).toBe(`/s/${id}?view=play`);
+      expect(within(card).getByRole("link", { name: "Open pile" }).getAttribute("href")).toBe(`/s/${id}`);
+    }
+    // At most four covers; empty slots fill out a short pile without inventing ranks.
+    const allStrip = within(all).getByRole("list", { name: "Top of All read" });
+    expect(allStrip.querySelectorAll("li:not(.pile-slot-empty)")).toHaveLength(4);
+    expect(within(allStrip).getAllByText(/^[1-4]$/)).toHaveLength(4);
+    const movieStrip = within(movies).getByRole("list", { name: "Top of Movies" });
+    expect(movieStrip.querySelectorAll("li:not(.pile-slot-empty)")).toHaveLength(2);
+    expect(movieStrip.querySelectorAll("li.pile-slot-empty")).toHaveLength(2);
+    expect(within(movieStrip).queryByText("3")).toBeNull();
+  });
+
+  it("numbers nothing in an unranked preview and offers Edit pile for tiny piles", () => {
+    shelves = [
+      pile("p", "Preview", { placed: 0, preview: true }),
+      pile("e", "Empty", { size: 0, placed: 0, top: [] }),
+      pile("o", "One", { size: 1, placed: 0, top: [cover(9)] }),
+    ];
+    render(<Shelves />);
+    const [preview, empty, one] = cards();
+    expect(within(preview).queryByText(/^[1-4]$/)).toBeNull();
+    expect(within(empty).getByText("No items yet")).toBeTruthy();
+    for (const [card, id] of [[empty, "e"], [one, "o"]] as const) {
+      expect(within(card).queryByRole("link", { name: "Compare" })).toBeNull();
+      expect(within(card).getByRole("link", { name: "Edit pile" }).getAttribute("href")).toBe(`/s/${id}/edit`);
+    }
+    expect(screen.getByText("3 piles")).toBeTruthy();
+  });
+
+  it("searches five piles as cards and restores all when cleared", () => {
+    shelves = ["Sci-fi", "Fantasy", "Horror", "Sci-fi films", "Romance"].map((n, i) => pile(`s${i}`, n));
+    render(<Shelves />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a pile" }), { target: { value: "sci" } });
+    expect(cards().map((c) => c.getAttribute("aria-labelledby"))).toEqual(["pile-s0", "pile-s3"]);
+    expect(screen.getByText("2 of 5 piles")).toBeTruthy();
+    expect(within(cards()[1]).getByRole("link", { name: "Compare" }).getAttribute("href")).toBe("/s/s3?view=play");
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a pile" }), { target: { value: "zzz" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(cards()).toHaveLength(5);
+    expect(screen.getByText("5 piles")).toBeTruthy();
+  });
+
+  it("offers every template as one full tile link with its description", () => {
+    me = meWith({ state: "connected" }, { state: "connected" });
+    render(<Shelves />);
+    expect(tileHrefs()).toEqual([
+      "/new?template=fiction",
+      "/new?template=nonfiction",
+      "/new?template=novellas",
+      "/new?template=short-stories",
+      "/new?template=series",
+      "/new?template=genre",
+      "/new?template=blank",
+      "/new?type=movie",
+      "/new?type=show",
+      "/new?type=item",
+    ]);
+    const movies = screen.getByRole("link", { name: /^Movies/ });
+    expect(movies.className).toBe("template-tile");
+    expect(movies.textContent).toContain("Every movie from Trakt, watched or not.");
+    expect(screen.getByRole("link", { name: /^Fiction/ }).textContent).toContain("Every novel, novella and story you've finished.");
+    expect(screen.getByRole("link", { name: /^Import file/ }).textContent).toContain("A list of anything from a spreadsheet.");
+  });
+
+  it("shows only Trakt and import tiles for a Trakt-only account without books", () => {
+    me = meWith({ state: "none" }, { state: "connected" });
+    bookCount = 0;
+    render(<Shelves />);
+    expect(tileHrefs()).toEqual(["/new?type=movie", "/new?type=show", "/new?type=item"]);
+  });
+
+  it("shows only the import tile with no connections or books", () => {
+    me = meWith({ state: "none" }, { state: "none" });
+    bookCount = 0;
+    render(<Shelves />);
+    expect(tileHrefs()).toEqual(["/new?type=item"]);
   });
 });
