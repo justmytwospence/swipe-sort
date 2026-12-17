@@ -26,7 +26,10 @@ export function artworkAllowed(url: string, cfg: Config = getConfig()): boolean 
     return false;
   }
   if (u.username || u.password || u.search || u.hash) return false;
-  if (u.protocol === "https:" && u.hostname === ARTWORK_HOST && u.port === "" && u.pathname.startsWith("/images/")) return true;
+  if (u.protocol === "https:" && !u.port) {
+    if (u.hostname === ARTWORK_HOST && u.pathname.startsWith("/images/")) return true;
+    if (u.hostname === "media.trakt.tv" && /^\/(movies|shows|seasons)\/\d+\/medium\/poster\.webp$/.test(u.pathname)) return true;
+  }
   if (cfg.traktApi.insecure) {
     const stub = new URL(cfg.traktApi.api);
     if (u.origin === stub.origin && u.pathname.startsWith("/images/")) return true;

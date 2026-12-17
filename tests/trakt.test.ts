@@ -495,6 +495,19 @@ describe("Trakt artwork", () => {
     expect(isWebp(new Uint8Array(PNG))).toBe(false);
   });
 
+  it("keeps current scheme-less Trakt posters without trusting arbitrary CDN URLs", () => {
+    const path = "media.trakt.tv/movies/884/medium/poster.webp";
+    const snap = normalizeTrakt(
+      { historyMovies: [watchMovie(movie(884, "A", { images: { poster: [path] } }))], historyEpisodes: [], ratings: [], watchlist: [], showSeasons: [] },
+      { imageAllowed: (url) => artworkAllowed(url) },
+    );
+    expect(snap.movie[0].data.artwork).toBe(`https://${path}`);
+    for (const kind of ["shows", "seasons"]) expect(artworkAllowed(`https://${path.replace("movies", kind)}`)).toBe(true);
+    for (const url of [`http://${path}`, `https://${path}?x=1`, `https://${path.replace(".tv/", ".tv.example/")}`, `https://${path.replace("movies", "users")}`]) {
+      expect(artworkAllowed(url)).toBe(false);
+    }
+  });
+
   it("does not store artwork from other hosts", () => {
     const snap = normalizeTrakt(
       { historyMovies: [watchMovie(movie(1, "A", { images: { poster: ["https://evil.example/images/a.webp"] } }))], historyEpisodes: [], ratings: [], watchlist: [], showSeasons: [] },
