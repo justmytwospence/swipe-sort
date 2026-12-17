@@ -104,17 +104,45 @@ async function artworkFor(owner: string, id: number): Promise<string | null> {
   return null;
 }
 
-/** GET /api/artwork/:id for the signed-in owner. */
-export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_CACHE_MAX_BYTES): Promise<Response> {
-  if (!/^\d{1,15}$/.test(rawId)) throw notFound();
-  const url = await artworkFor(owner, Number(rawId));
-  if (!url || !artworkAllowed(url)) throw notFound();
+/**
+ * Artwork sources for several of an owner's Trakt rows at once, with the same show-poster fallback as
+ * `artworkFor`. Only URLs the image allowlist accepts are returned. Server-side only: the sources
+ * are never sent to a browser.
+ */
+export async function artworkUrls(owner: string, ids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!ids.length) return out;
+  const { rows } = await db().query<{ id: number; unit: string; artwork: string | null; show_id: string | null }>(
+    "SELECT id, unit, data->>'artwork' AS artwork, data->'show'->>'id' AS show_id FROM media_items WHERE account_id = $1 AND source = 'trakt' AND id = ANY($2::bigint[])",
+    [owner, ids],
+  );
+  const showIds = [...new Set(rows.filter((r) => !r.artwork && (r.unit === "season" || r.unit === "episode") && r.show_id && /^\d{1,15}$/.test(r.show_id)).map((r) => r.show_id!))];
+  const shows = new Map<string, string>();
+  if (showIds.length) {
+    const { rows: s } = await db().query<{ key: string; artwork: string | null }>(
+      "SELECT external_key AS key, data->>'artwork' AS artwork FROM media_items WHERE account_id = $1 AND source = 'trakt' AND unit = 'show' AND external_key = ANY($2::text[])",
+      [owner, showIds],
+    );
+    for (const r of s) if (r.artwork) shows.set(r.key, r.artwork);
+  }
+  for (const r of rows) {
+    const url = r.artwork ?? (r.show_id ? shows.get(r.show_id) : null) ?? null;
+    if (url && artworkAllowed(url)) out.set(Number(r.id), url);
+  }
+  return out;
+}
+
+type PosterOptions = { cap?: number; cacheControl?: string; rateSubject: string };
+
+/** Serve one validated poster URL from the shared cache, fetching and storing it on a miss. */
+async function posterResponse(url: string, { cap = ARTWORK_CACHE_MAX_BYTES, cacheControl = "private, max-age=2592000, immutable", rateSubject }: PosterOptions): Promise<Response> {
+  if (!artworkAllowed(url)) throw notFound();
   const hash = sha256(url);
   const { rows } = await db().query<{ content_type: string; bytes: Uint8Array }>("SELECT content_type, bytes FROM artwork_cache WHERE url_hash = $1", [hash]);
   let bytes: Uint8Array | null = rows[0]?.bytes ?? null;
   let type = rows[0]?.content_type ?? "image/webp";
   if (!bytes) {
-    await rateLimit("read", owner);
+    await rateLimit("read", rateSubject);
     const fetched = await fetchArtwork(url);
     if (!fetched) throw notFound();
     bytes = fetched;
@@ -130,9 +158,21 @@ export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_C
     headers: {
       "Content-Type": type,
       "Content-Length": String(body.byteLength),
-      "Cache-Control": "private, max-age=2592000, immutable",
+      "Cache-Control": cacheControl,
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'",
     },
   });
 }
+
+/** GET /api/artwork/:id for the signed-in owner. */
+export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_CACHE_MAX_BYTES): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) throw notFound();
+  const url = await artworkFor(owner, Number(rawId));
+  if (!url) throw notFound();
+  return posterResponse(url, { cap, rateSubject: owner });
+}
+
+/** A poster of a published snapshot, resolved server-side by `shares.ts`. Public and cacheable for a day. */
+export const serveSharedPoster = (url: string, rateSubject: string, cap = ARTWORK_CACHE_MAX_BYTES): Promise<Response> =>
+  posterResponse(url, { cap, rateSubject: `share:${rateSubject}`, cacheControl: "public, max-age=86400" });

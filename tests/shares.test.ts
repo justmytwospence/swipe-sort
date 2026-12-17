@@ -155,20 +155,6 @@ describe("publishing", () => {
     expect(await publicShelf(token)).not.toBeNull();
   });
 
-  it("refuses movie, TV and imported piles server-side while book links keep working", async () => {
-    const token = tokenOf((await publish()).body.url);
-    await db().transaction((tx) => promoteMedia(tx, owner, "trakt", "movie", [{ externalKey: "1", data: { title: "Arrival" } }, { externalKey: "2", data: { title: "Heat" } }]));
-    const movies = await call("POST", "/api/shelves", { session, body: { name: "Movies", question: "Which movie did you like more?", config: defaultConfig({ unit: "movie" }) } });
-    expect(movies.status).toBe(201);
-    const p = await call("POST", `/api/shelves/${movies.body.id}/share/preview`, { session, body: options });
-    expect(p.status).toBe(422);
-    expect(p.body.error).toBe("share_unsupported");
-    const pub = await call("POST", `/api/shelves/${movies.body.id}/share`, { session, body: { options, digest: "d".repeat(64), confirmed: true } });
-    expect(pub.status).toBe(422);
-    expect((await db().query("SELECT 1 FROM shares WHERE shelf_id = $1", [movies.body.id])).rows).toHaveLength(0);
-    expect(await publicShelf(token)).not.toBeNull();
-  });
-
   it("is disabled without a takedown contact", async () => {
     const p = await preview();
     delete process.env.TAKEDOWN_EMAIL;
