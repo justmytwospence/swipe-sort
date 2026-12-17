@@ -6,6 +6,7 @@ import { Library, LibraryBig, CircleUser, RefreshCw } from "lucide-react";
 import { reloadLibrary, useAutoSync, useMe, useSync } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { useTraktAutoSync, useTraktSync } from "@/client/trakt";
+import { accountName } from "./accountName";
 import { Wordmark } from "./Brand";
 import { ToastProvider } from "./primitives";
 
@@ -54,7 +55,7 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
           <div className="rail-foot">
             {(me?.connections?.hardcover?.state === "connected" || me?.connections?.trakt?.state === "connected") && <SyncLine />}
             <Link href="/account" className="rail-link" aria-current={current("/account")}>
-              <CircleUser size={18} aria-hidden /> <span>{me?.account.username ?? "Account"}</span>
+              <CircleUser size={18} aria-hidden /> <span>{(me && accountName(me)) ?? "Account"}</span>
             </Link>
           </div>
         </nav>

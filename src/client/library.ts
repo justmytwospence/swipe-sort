@@ -18,8 +18,10 @@ export type Me = {
   account: {
     /** Stable account id: binds caches and queued work. */
     id: string;
-    /** Display name. */
+    /** Internal account username, unchanged by display name preferences. */
     username: string;
+    /** Optional private display name override. */
+    displayName?: string | null;
     /** The Hardcover grant was lost (only when Hardcover is linked). */
     grantLost: boolean;
     /** Last Hardcover sync. */

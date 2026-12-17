@@ -191,6 +191,39 @@ describe("sessions", () => {
   });
 });
 
+describe("display name", () => {
+  it("updates only the signed-in account without changing its identity or revision, and clears the override", async () => {
+    const { session, accountId } = await signIn();
+    const otherId = randomUUID();
+    await db().query("INSERT INTO accounts(id, username, display_name) VALUES ($1, 'other', 'Other name')", [otherId]);
+    const before = (await call("GET", "/api/me", { session })).body.account;
+    expect(before.displayName).toBeNull();
+    await db().query("UPDATE sessions SET created_at = now() - interval '1 day' WHERE account_id = $1", [accountId]);
+    const saved = await call("PATCH", "/api/account", { session, body: { displayName: "  My name  " } });
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toBe("private, no-store");
+    expect(saved.body).toEqual({ displayName: "My name" });
+    const after = (await call("GET", "/api/me", { session })).body.account;
+    expect(after).toMatchObject({ displayName: "My name", username: before.username, libraryRevision: before.libraryRevision });
+    expect((await db().query("SELECT username, display_name FROM accounts WHERE id = $1", [otherId])).rows[0]).toEqual({ username: "other", display_name: "Other name" });
+    expect((await call("PATCH", "/api/account", { session, body: { displayName: null } })).body).toEqual({ displayName: null });
+    expect((await call("GET", "/api/me", { session })).body.account.displayName).toBeNull();
+  });
+
+  it("rejects invalid writes and enforces authentication and origin", async () => {
+    const { session } = await signIn();
+    for (const value of ["", "   ", "a".repeat(61), "😀".repeat(31), "\nName", "Name\u0085", "Name\u202e", "Name\u2066", 42]) {
+      expect((await call("PATCH", "/api/account", { session, body: { displayName: value } })).status).toBe(422);
+    }
+    for (const value of [{}, { displayName: "Name", extra: true }]) {
+      expect((await call("PATCH", "/api/account", { session, body: value })).status).toBe(422);
+    }
+    expect((await call("PATCH", "/api/account", { session, origin: "https://evil.example", body: { displayName: "Name" } })).status).toBe(403);
+    expect((await call("PATCH", "/api/account", { body: { displayName: "Name" } })).status).toBe(401);
+    expect((await call("PATCH", "/api/account", { session, body: { displayName: "😀".repeat(30) } })).status).toBe(200);
+  });
+});
+
 describe("request guards", () => {
   it("refuses cross-origin writes", async () => {
     const { session } = await signIn();
@@ -230,7 +263,7 @@ describe("upgrade to SwipeSort accounts (002)", () => {
 
     const me = await call("GET", "/api/me", { session: token });
     expect(me.status).toBe(200);
-    expect(me.body.account).toMatchObject({ id, username: "reader", grantLost: false, libraryRevision: 3, recentAuth: false });
+    expect(me.body.account).toMatchObject({ id, username: "reader", displayName: null, grantLost: false, libraryRevision: 3, recentAuth: false });
     expect(me.body.connections.hardcover).toMatchObject({ state: "connected", username: "reader" });
     expect(me.body.passkeys).toEqual([]);
     const row = (await db().query<{ grant_sealed: string; hardcover_username: string }>("SELECT grant_sealed, hardcover_username FROM accounts WHERE id = $1", [id])).rows[0];

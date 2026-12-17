@@ -33,6 +33,24 @@
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+.account-name-form {
+  display: grid;
+  gap: 8px;
+  max-width: 32rem;
+  margin-top: 8px;
+}
+.account-name-form .input {
+  width: 100%;
+  min-width: 0;
+}
+.account-name-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.account-name-edit {
+  margin-top: 4px;
+}
 .account-sec {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
