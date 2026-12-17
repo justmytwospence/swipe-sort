@@ -266,6 +266,42 @@ describe("config", () => {
     expect(() => getConfig({ ...base(), TRAKT_CLIENT_ID: "has spaces in it!" })).toThrow(/TRAKT_CLIENT_ID/);
   });
 
+  describe("Trakt client id", () => {
+    // Synthetic ids only: the shape of a current Trakt Client ID (mixed case, 43 characters) and the legacy 64 hex.
+    const MIXED = "Zq3_Lm9-Xv2Pk7Rt4Wb8Nc1Hd6Fg0Js5Ya2Ue9Io3Kp";
+    const LEGACY = "0123456789abcdef".repeat(4);
+    const trakt = (id: string | undefined) => getConfig({ ...base(), ...(id === undefined ? {} : { TRAKT_CLIENT_ID: id }) }).trakt;
+
+    it("accepts a mixed-case 43-character id exactly as written", () => {
+      expect(MIXED).toHaveLength(43);
+      expect(trakt(MIXED)).toEqual({ clientId: MIXED });
+    });
+
+    it("still accepts a legacy 64-character hex id", () => {
+      expect(LEGACY).toMatch(/^[0-9a-f]{64}$/);
+      expect(trakt(LEGACY)).toEqual({ clientId: LEGACY });
+    });
+
+    it("leaves Trakt off when the id is missing or blank", () => {
+      expect(trakt(undefined)).toBeNull();
+      expect(trakt("")).toBeNull();
+      expect(trakt("  \n")).toBeNull();
+    });
+
+    it("trims surrounding whitespace but rejects whitespace inside the id", () => {
+      expect(trakt(`  ${MIXED}\r\n`)).toEqual({ clientId: MIXED });
+      for (const bad of [`${MIXED.slice(0, 20)} ${MIXED.slice(20)}`, `${MIXED.slice(0, 20)}\t${MIXED.slice(20)}`, `${MIXED.slice(0, 20)}\n${MIXED.slice(20)}`])
+        expect(() => trakt(bad)).toThrow(/TRAKT_CLIENT_ID/);
+    });
+
+    it("rejects invalid characters and lengths outside 16 to 128", () => {
+      for (const bad of [`${MIXED}!`, `${MIXED}.x`, `${MIXED.slice(0, 30)}/${MIXED.slice(31)}`, `${MIXED.slice(0, 30)}é${MIXED.slice(31)}`, "a".repeat(15), "a".repeat(129)])
+        expect(() => trakt(bad)).toThrow(/TRAKT_CLIENT_ID/);
+      expect(trakt("a".repeat(16))).toEqual({ clientId: "a".repeat(16) });
+      expect(trakt("a".repeat(128))).toEqual({ clientId: "a".repeat(128) });
+    });
+  });
+
   it("allows the Trakt test override only in development test mode on loopback", () => {
     const dev = { ...base(), NODE_ENV: "development", BOOKSWIPE_TEST_MODE: "1" } as NodeJS.ProcessEnv;
     expect(getConfig({ ...dev, BOOKSWIPE_TEST_TRAKT: "http://127.0.0.1:9999" }).traktApi).toMatchObject({ token: "http://127.0.0.1:9999/oauth/token", api: "http://127.0.0.1:9999" });

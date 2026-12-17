@@ -32,6 +32,9 @@ die() {
   exit 1
 }
 
+# shellcheck source=scripts/trakt-client-id.sh
+. scripts/trakt-client-id.sh
+
 # Never let inherited settings point migrations or the server somewhere else.
 unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE PGOPTIONS
 unset DATABASE_URL_UNPOOLED BOOKSWIPE_TEST_MODE BOOKSWIPE_TEST_PROVIDER BOOKSWIPE_TEST_TRAKT TRAKT_CLIENT_ID TAKEDOWN_EMAIL
@@ -141,21 +144,7 @@ stop() {
   fi
 }
 
-# Optional public Trakt client ID from the private state directory. Malformed means stop, not "Trakt off".
-trakt_client_id() {
-  local f="$root/trakt-client-id" id
-  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
-    echo "Trakt sign-in: off (no $f)"
-    return 0
-  fi
-  if [ -L "$f" ]; then die "$f is a symlink; refusing to use it"; fi
-  [ -f "$f" ] || die "$f is not a regular file"
-  [ -O "$f" ] || die "$f is not owned by $(id -un)"
-  id="$(tr -d '[:space:]' <"$f")"
-  [[ "$id" =~ ^[0-9a-f]{64}$ ]] || die "$f must contain only the 64-character Trakt client ID (lowercase hex)"
-  export TRAKT_CLIENT_ID="$id"
-  echo "Trakt sign-in: on"
-}
+# Optional public Trakt client ID: trakt_client_id, from scripts/trakt-client-id.sh (sourced above).
 
 start() {
   [ -f .next/BUILD_ID ] || die "no production build; run pnpm build first"
