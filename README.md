@@ -96,6 +96,8 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 
 ## Deploying (Vercel + Neon)
 
+Production is `https://swipesort.net` (`www` redirects to it). Staging is the protected Preview alias `swipesort-staging-spencers-projects-19cee858.vercel.app`.
+
 Releases are made from the CLI, not from Git pushes: the Vercel project is not connected to the repository, so pushing `main` never publishes anything.
 
 - **Pick the public origin once.** Passkeys are bound to the hostname of `APP_ORIGIN`, so moving to another address later strands every account whose only sign-in is a passkey. Register each provider's OAuth client against that exact origin.
@@ -103,10 +105,10 @@ Releases are made from the CLI, not from Git pushes: the Vercel project is not c
 - **Staging is protected.** Preview deployments sit behind Vercel Authentication (Standard Protection). A protected Preview is for checking the build and the sign-in flows with your own accounts; it is not proof that the public can use the providers.
 - Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
 - **Build guard.** `pnpm build` first runs `scripts/check-deployment.ts`. Locally it does nothing. On Vercel it stops the build unless `APP_ORIGIN` is a bare `https://` origin, `DATABASE_URL` is a remote Postgres URL with `sslmode=require`, `TOKEN_KEY` is 32 base64 bytes, the provider settings are well formed and no test stub flag is set. A **Production** build also needs both Hardcover and Trakt configured and `SWIPESORT_RELEASE_READY=1`.
-- **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only after Trakt has approved the app for production use, Hardcover sign-in works for accounts other than yours, and the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
+- **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only once the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
 - **Migrations** run separately from builds, before the deployment that needs them: `vercel env run -e <preview|production> -- pnpm db:migrate` (it uses `DATABASE_URL_UNPOOLED`). Run it twice; the second run must report that the database is up to date.
 - **Smoke check** after each deployment: `/`, `/privacy`, `/copyright` and `/methodology` return 200, and signed-out `/api/me` returns 401 with `Cache-Control: private, no-store`.
-- Trakt only lets an app in Development be used by its owner and invited users; public use needs Trakt's production review, which needs an HTTPS origin.
+- Trakt launches in two stages. Trakt only lets an app in Development be used by its owner and up to 16 invited users, and its production request needs a public HTTPS site, a privacy policy link and the "uses Trakt but is not endorsed or certified by Trakt" notice (on `/privacy`). So Production first ships with the Development client ID; once Trakt grants a Production app, add the production redirect URI to it, replace Production `TRAKT_CLIENT_ID` and redeploy.
 - Rollback: redeploy the previous Production build in Vercel. Migrations are additive, so the previous build keeps working against the newer schema.
 
 ## Manual acceptance checklist (real account)
@@ -129,7 +131,7 @@ Run against a preview deployment with your own accounts.
 
 ## Backups and data deletion
 
-Neon point-in-time recovery is the backup mechanism; set its retention window deliberately and note that deleted data persists in backups until that window passes. User-initiated deletion is `DELETE /api/account` (Account page): it removes the account's passkeys, piles, judgments, shares, imported items, cached artwork and library copies and revokes the Hardcover and Trakt grants.
+Neon point-in-time recovery is the backup mechanism; set its retention window deliberately and note that deleted data persists in backups until that window passes. User-initiated deletion is `DELETE /api/account` (Account page): it removes the account's passkeys, piles, judgments, shares, imported items and library copies and revokes the Hardcover and Trakt grants. Trakt posters live in the shared `artwork_cache` (one copy per image URL, capped at 200 MB in total, served only to owners of a matching row); they belong to no account and are not removed with one.
 
 ## Takedown procedure (operator)
 
