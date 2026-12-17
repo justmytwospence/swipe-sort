@@ -176,6 +176,7 @@ describe("Edit pile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(patched()).toBeTruthy());
     expect(patched()!.config.unit).toBe("movie");
+    expect((patched() as unknown as { name: string }).name).toBe("Films");
   });
 
   it("an imported pile has no rules or presets and keeps its import", async () => {
@@ -258,7 +259,8 @@ describe("New pile", () => {
     at("/new?template=fiction");
     render(<ShelfEditor mode="create" templateId="fiction" />);
     await screen.findByRole("heading", { name: "New pile" });
-    expect((screen.getByRole("textbox", { name: "Pile name" }) as HTMLInputElement).value).toBe("Fiction");
+    expect((screen.getByRole("textbox", { name: "Pile name" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("textbox", { name: "Pile name" }) as HTMLInputElement).placeholder).toBe("Fiction Books");
     expect(within(typeGroup()).getByRole("button", { name: "Books" }).getAttribute("aria-pressed")).toBe("true");
     cleanup();
     await signIn("none", "connected");
@@ -267,6 +269,37 @@ describe("New pile", () => {
     await screen.findByRole("heading", { name: "New pile" });
     expect(within(typeGroup()).getByRole("button", { name: "Movies" }).getAttribute("aria-pressed")).toBe("true");
     expect(question()).toBe("Which movie did you like more?");
+  });
+
+  it("uses live suggestions, preserves a custom name across types and saves a blank override", async () => {
+    await signIn("connected", "connected");
+    at("/new?template=fiction");
+    render(<ShelfEditor mode="create" templateId="fiction" />);
+    const input = screen.getByLabelText("Pile name") as HTMLInputElement;
+    expect(input.placeholder).toBe("Fiction Books");
+    fireEvent.change(input, { target: { value: "Fiction Books" } });
+    fireEvent.click(within(typeGroup()).getByRole("button", { name: "Movies" }));
+    const movieName = screen.getByLabelText("Pile name") as HTMLInputElement;
+    expect(movieName.value).toBe("Fiction Books");
+    fireEvent.click(within(screen.getByRole("group", { name: "Rule presets" })).getByRole("button", { name: "Watched" }));
+    expect(movieName.placeholder).toBe("Watched Movies");
+    fireEvent.change(movieName, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalled());
+    expect((sent.find((s) => s.method === "POST" && s.url === "/api/shelves")!.body as { name: string }).name).toBe("Watched Movies");
+  });
+
+  it("uses the copied title until its rules change", async () => {
+    await signIn("connected", "connected");
+    const base = makePayload();
+    payloads.p1 = { ...base, shelf: { ...base.shelf, id: "p1", name: "My original" } };
+    at("/new?from=p1");
+    render(<ShelfEditor mode="create" />);
+    const input = await screen.findByLabelText("Pile name") as HTMLInputElement;
+    await waitFor(() => expect(input.placeholder).toBe("My original"));
+    expect(input.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+    expect(input.placeholder).not.toBe("My original");
   });
 
   it("asks to connect an unconnected service before drafting, and offers a file instead", async () => {

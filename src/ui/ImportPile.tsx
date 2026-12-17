@@ -8,6 +8,7 @@ import { FileUp } from "lucide-react";
 import { ApiError, OfflineError, post } from "@/client/api";
 import { buildRequest, buildRows, columnLabels, detectMapping, fileStem, ImportFileError, looksLikeHeader, readImportFile, requestProblem, type Mapping, type Sheet } from "@/client/import";
 import { reloadShelves } from "@/client/shelves";
+import { boundedName } from "./pileName";
 import { IMPORT_MAX_COLUMNS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_QUESTION } from "@/domain/import";
 import "./editor.css";
 import "./import.css";
@@ -27,7 +28,7 @@ function uuid(): string {
 
 type Loaded = { sheet: Sheet; fileName: string; importId: string };
 
-export function ImportPile() {
+export function ImportPile({ nameOverride }: { nameOverride?: { value: string; onChange: (value: string) => void } }) {
   const router = useRouter();
   const ids = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -36,7 +37,9 @@ export function ImportPile() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [header, setHeader] = useState(true);
   const [mapping, setMapping] = useState<Mapping>({ name: null, subtitle: null, image: null });
-  const [name, setName] = useState("");
+  const [localName, setLocalName] = useState("");
+  const name = nameOverride?.value ?? localName;
+  const setName = nameOverride?.onChange ?? setLocalName;
   const [question, setQuestion] = useState(IMPORT_QUESTION);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -53,7 +56,6 @@ export function ImportPile() {
       setLoaded({ sheet, fileName: file.name, importId: uuid() });
       setHeader(h);
       setMapping(detectMapping(sheet, h));
-      setName(fileStem(file.name).slice(0, 80));
       setQuestion(IMPORT_QUESTION);
     } catch (e) {
       setLoaded(null);
@@ -72,7 +74,8 @@ export function ImportPile() {
 
   const labels = useMemo(() => (loaded ? columnLabels(loaded.sheet, header) : []), [loaded, header]);
   const built = useMemo(() => (loaded ? buildRows(loaded.sheet, header, mapping) : null), [loaded, header, mapping]);
-  const request = useMemo(() => (loaded && built ? buildRequest({ importId: loaded.importId, name, question, rows: built.rows }) : null), [loaded, built, name, question]);
+  const suggestion = boundedName(loaded ? fileStem(loaded.fileName) : "", "Imported List");
+  const request = useMemo(() => (loaded && built ? buildRequest({ importId: loaded.importId, name: name.trim() || suggestion, question, rows: built.rows }) : null), [loaded, built, name, suggestion, question]);
   const problem = request ? requestProblem(request) : null;
 
   const create = async () => {
@@ -199,7 +202,7 @@ export function ImportPile() {
             <h2 id={`${ids}-pile`}>Pile</h2>
             <label className="field">
               <span>Name</span>
-              <input className="input" aria-label="Pile name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+              <input className="input" aria-label="Pile name" maxLength={80} placeholder={suggestion} value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="field">
               <span>Question</span>

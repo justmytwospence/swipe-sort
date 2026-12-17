@@ -15,6 +15,7 @@ import type { ShelfPayload } from "@/server/shelves";
 import { copyForUnit, type UiCopy } from "./copy";
 import { Cover } from "./Cover";
 import { ImportPile } from "./ImportPile";
+import { boundedName, suggestPileName } from "./pileName";
 import { CoverWall } from "./Library";
 import { Dialog, Menu, useMedia, useToast } from "./primitives";
 import { buildLookup, clauseLabel, Rules } from "./Rules";
@@ -103,7 +104,7 @@ function initialDraft(unit: Unit, templateId: string | null | undefined, importI
   const tpl = startingTemplate(unit, templateId);
   if (unit === "book") {
     const t = tpl!;
-    return draftFrom(t.id !== "blank" ? t.name : "", t.question ?? DEFAULT_QUESTION, clone(t.config));
+    return draftFrom("", t.question ?? DEFAULT_QUESTION, clone(t.config));
   }
   const base: ShelfConfig = tpl ? clone(tpl.config) : { rule: { kind: "group", mode: "all", children: [] }, membership: { mode: "live" }, include: [], omit: [], grouping: { series: "individual", seriesOverrides: {}, seriesChoice: {}, custom: [] }, seed: { kind: "fresh" }, topN: null };
   return draftFrom("", copy.question, { ...base, unit, ...(unit === "item" && importId ? { importId } : {}) });
@@ -380,13 +381,15 @@ export function ShelfEditor(p: { mode: Mode; shelfId?: string; templateId?: stri
   const me = useMe();
   // The type chosen here, valid while the URL is the one it was chosen on or the one it wrote.
   const [picked, setPicked] = useState<{ unit: Unit; from: string; to: string } | null>(null);
+  const [name, setName] = useState("");
+  const nameOverride = { value: name, onChange: setName };
   if (p.mode === "edit") return <DraftEditor mode="edit" shelfId={p.shelfId} />;
   const search = sp.toString();
   const from = sp.get("from");
   // `?template=` always means books; otherwise the type comes from the URL.
   const urlUnit = p.templateId ? "book" : (parseUnit(sp.get("type")) ?? parseUnit(p.type));
   const importId = sp.get("import");
-  if (from) return <DraftEditor mode="create" from={from} />;
+  if (from) return <DraftEditor mode="create" from={from} nameOverride={nameOverride} />;
   const pick = picked && (search === picked.from || search === picked.to) ? picked.unit : null;
   const unit: Unit = pick ?? urlUnit ?? defaultUnit(me);
   const choose = (u: Unit) => {
@@ -410,13 +413,13 @@ export function ShelfEditor(p: { mode: Mode; shelfId?: string; templateId?: stri
             {picker}
           </div>
         </header>
-        <div className="ed-solo">{provider ? <ConnectFirst provider={provider} unit={unit} onImport={() => choose("item")} /> : <ImportPile />}</div>
+        <div className="ed-solo">{provider ? <ConnectFirst provider={provider} unit={unit} onImport={() => choose("item")} /> : <ImportPile nameOverride={nameOverride} />}</div>
       </div>
     );
-  return <DraftEditor key={`${unit}|${importId ?? ""}`} mode="create" unit={unit} importId={unit === "item" ? importId : null} templateId={p.templateId} picker={picker} />;
+  return <DraftEditor key={`${unit}|${importId ?? ""}`} mode="create" unit={unit} importId={unit === "item" ? importId : null} templateId={p.templateId} picker={picker} nameOverride={nameOverride} />;
 }
 
-type DraftProps = { mode: Mode; shelfId?: string; templateId?: string | null; unit?: Unit; importId?: string | null; from?: string | null; picker?: ReactNode };
+type DraftProps = { mode: Mode; shelfId?: string; templateId?: string | null; unit?: Unit; importId?: string | null; from?: string | null; picker?: ReactNode; nameOverride?: { value: string; onChange: (value: string) => void } };
 
 function DraftEditor(p: DraftProps) {
   const router = useRouter();
@@ -445,6 +448,7 @@ function DraftEditor(p: DraftProps) {
   const [revision, setRevision] = useState(0);
   const [orig, setOrig] = useState<{ name: string; question: string } | null>(null);
   const [fromName, setFromName] = useState<string | null>(null);
+  const [fromBaseline, setFromBaseline] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -481,6 +485,7 @@ function DraftEditor(p: DraftProps) {
           const x = draftFrom(r.shelf.name, r.shelf.question, r.shelf.config);
           setD({ ...x, seed: { kind: "shelf", shelfId: r.shelf.id, name: r.shelf.name } });
           setFromName(r.shelf.name);
+          setFromBaseline(JSON.stringify([x.unit, x.rule, x.grouping]));
           setReady(true);
           setTimeout(() => questionRef.current?.select(), 50);
         })
@@ -643,9 +648,12 @@ function DraftEditor(p: DraftProps) {
 
   // ---- validation & save
   const ruleError = validateRule(d.rule, unit);
-  const nameError = d.name.trim() ? null : "Give the pile a name.";
+  const generated = suggestPileName(unit, d.rule, d.grouping, lookup);
+  const suggestion = fromName && fromBaseline === JSON.stringify([unit, d.rule, d.grouping]) ? boundedName(fromName, generated) : generated;
+  const resolvedName = edit ? d.name.trim() : (p.nameOverride?.value.trim() || suggestion);
+  const nameError = resolvedName ? null : "Give the pile a name.";
   const questionError = d.question.trim().length >= 3 ? null : "The question needs at least 3 characters.";
-  const body = () => ({ name: d.name.trim(), question: d.question.trim(), config: toConfig(d) });
+  const body = () => ({ name: resolvedName, question: d.question.trim(), config: toConfig(d) });
 
   const save = async (keep = false) => {
     setAttempted(true);
@@ -784,7 +792,7 @@ function DraftEditor(p: DraftProps) {
             </p>
           )}
           <Section id="ed-name" title="Name">
-            <input ref={nameRef} className="input ed-title-input" aria-label="Pile name" aria-invalid={attempted && !!nameError} maxLength={80} placeholder="Name this pile" value={d.name} onChange={(e) => set({ name: e.target.value })} />
+            <input ref={nameRef} className="input ed-title-input" aria-label="Pile name" aria-invalid={attempted && !!nameError} maxLength={80} placeholder={edit ? "Name this pile" : suggestion} value={edit ? d.name : (p.nameOverride?.value ?? "")} onChange={(e) => edit ? set({ name: e.target.value }) : p.nameOverride?.onChange(e.target.value)} />
             {attempted && nameError && <p className="ed-error">{nameError}</p>}
           </Section>
 

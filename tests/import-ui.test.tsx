@@ -348,7 +348,8 @@ describe("Import file screen", () => {
     const errors = screen.getByRole("group", { name: "Rows left out" });
     expect(within(errors).getByText("Row 4")).toBeTruthy();
     expect(within(errors).getByText("Row 5")).toBeTruthy();
-    expect((screen.getByLabelText("Pile name") as HTMLInputElement).value).toBe("Favorite games");
+    expect((screen.getByLabelText("Pile name") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Pile name") as HTMLInputElement).placeholder).toBe("Favorite games");
     expect((screen.getByLabelText("Question") as HTMLInputElement).value).toBe("Which do you prefer?");
     expect(screen.getByText(/lets those sites see your IP address/)).toBeTruthy();
     // No image is fetched before the pile exists.
@@ -402,10 +403,29 @@ describe("Import file screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
     await screen.findByText("Nope");
     fireEvent.change(screen.getByLabelText("Choose a file to import"), { target: { files: [file(["Name\nC\nD\n"], "two.csv")] } });
-    await waitFor(() => expect((screen.getByLabelText("Pile name") as HTMLInputElement).value).toBe("two"));
+    await waitFor(() => expect((screen.getByLabelText("Pile name") as HTMLInputElement).placeholder).toBe("two"));
+    expect((calls[0].body as { name: string }).name).toBe("one");
     fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
     await screen.findByText("Nope again");
     expect((calls[0].body as { importId: string }).importId).not.toBe((calls[1].body as { importId: string }).importId);
+    expect((calls[1].body as { name: string }).name).toBe("two");
+  });
+
+  it("keeps a custom name across files and restores the default when cleared", async () => {
+    replies.push(() => new Response(JSON.stringify({ error: "error", message: "Nope" }), { status: 500 }));
+    replies.push(() => new Response(JSON.stringify({ error: "error", message: "Again" }), { status: 500 }));
+    await choose("Name\nA\nB\n", "one.csv");
+    fireEvent.change(screen.getByLabelText("Pile name"), { target: { value: "  Custom  " } });
+    fireEvent.change(screen.getByLabelText("Choose a file to import"), { target: { files: [file(["Name\nC\nD\n"], "two.csv")] } });
+    await waitFor(() => expect((screen.getByLabelText("Pile name") as HTMLInputElement).placeholder).toBe("two"));
+    expect((screen.getByLabelText("Pile name") as HTMLInputElement).value).toBe("  Custom  ");
+    fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
+    await screen.findByText("Nope");
+    expect((calls[0].body as { name: string }).name).toBe("Custom");
+    fireEvent.change(screen.getByLabelText("Pile name"), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Again");
+    expect((calls[1].body as { name: string }).name).toBe("two");
   });
 
   it("blocks creation with fewer than two items and shows file errors in place", async () => {
