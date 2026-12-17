@@ -51,8 +51,6 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
   const [shareOpen, setShareOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const copy = useCopy(s);
-  // Only book piles can be published; movie, TV and imported piles stay private.
-  const canShare = copy.isBook;
   const openShare = useCallback(() => setShareOpen(true), []);
 
   const setView = useCallback((v: View) => router.replace(`/s/${id}${v === "ranking" ? "" : `?view=${v}`}`, { scroll: false }), [router, id]);
@@ -174,7 +172,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
           onPalette={() => setPaletteOpen(true)}
           onHelp={() => setHelpOpen(true)}
         />
-        <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={canShare ? openShare : undefined} />
+        <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} />
         <Help open={helpOpen} onClose={() => setHelpOpen(false)} copy={copy} />
       </>
     );
@@ -233,11 +231,9 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
           <Link className="btn quiet icon" href={`/s/${id}/edit`} aria-label="Edit pile" title="Edit pile">
             <Pencil size={17} />
           </Link>
-          {canShare && (
-            <button className="btn quiet icon" onClick={openShare} aria-label="Share" title="Share">
-              <Share2 size={17} />
-            </button>
-          )}
+          <button className="btn quiet icon" onClick={openShare} aria-label="Share" title="Share">
+            <Share2 size={17} />
+          </button>
         </div>
         <div className="split">
           <button className="btn primary" onClick={() => void continueRanking()} disabled={busy || s.active.length < 2} title="Compare (C)">
@@ -309,24 +305,23 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
       </div>
 
       <TopDialog open={topOpen} onClose={() => setTopOpen(false)} initial={est.topN} max={Math.max(1, s.active.length - 1)} onStart={(n) => (setTopOpen(false), void start({ goal: "top", topN: n, fresh: true }))} />
-      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={canShare ? openShare : undefined} />
+      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} />
       <Help open={helpOpen} onClose={() => setHelpOpen(false)} copy={copy} />
-      {canShare && (
-        <ShareDialog
-          open={shareOpen}
-          onClose={() => setShareOpen(false)}
-          shelfId={id}
-          shelfName={shelf.name}
-          question={shelf.question}
-          topN={est.topN}
-          publishing={me?.publishing ?? false}
-          current={s.payload.share}
-          onChanged={() => {
-            void s.store.reload();
-            void reloadShelves();
-          }}
-        />
-      )}
+      <ShareDialog
+        unit={copy.unit}
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        shelfId={id}
+        shelfName={shelf.name}
+        question={shelf.question}
+        topN={est.topN}
+        publishing={me?.publishing ?? false}
+        current={s.payload.share}
+        onChanged={() => {
+          void s.store.reload();
+          void reloadShelves();
+        }}
+      />
     </div>
   );
 }
@@ -469,7 +464,6 @@ function Palette(p: {
   onCompare: (k: EntityKey) => void;
   onInspect: (k: EntityKey) => void;
   onUndo: () => void;
-  /** Absent for piles that can't be shared (movies, TV and imported lists). */
   onShare?: () => void;
 }) {
   const router = useRouter();

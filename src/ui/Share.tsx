@@ -2,17 +2,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { ApiError, del, post } from "@/client/api";
-import type { PublicShelf as PublicShelfData, ShareOptions } from "@/domain/types";
+import type { AnyPublicShelf, ShareOptions, Unit } from "@/domain/types";
+import { copyForUnit } from "./copy";
 import { PublicBody } from "./PublicShelf";
 import { Dialog } from "./primitives";
 import "./share.css";
 
 type Scope = "ranking" | "top" | "tiers";
 type Omitted = { nonPublic: number; unplaced: number; excluded: number };
-type Preview = { payload: PublicShelfData; digest: string; revision: number; omitted: Omitted; enabled: boolean };
+type Preview = { payload: AnyPublicShelf; digest: string; revision: number; omitted: Omitted; enabled: boolean; previewArt?: Record<string, string> };
 type Done = { kind: "published" | "replaced" | "updated" | "stopped"; url: string | null };
 
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+
+/** What a shared non-book pile never shows, in the words of its source. */
+function noPrivate(unit: Unit): string {
+  if (unit === "item") return "Only the names and subtitles you imported are shown. Images from your file, and everything else in it, stay private.";
+  const shown = unit === "season" ? "show names, season numbers" : unit === "episode" ? "episode titles, show names, season and episode numbers" : "titles, years";
+  return `Only ${shown} and your ranking are shown, with Trakt's posters. Watch dates, play counts, ratings, your watchlist and your Trakt username stay private.`;
+}
 
 function describeOmitted(o: Omitted): string[] {
   const out: string[] = [];
@@ -35,7 +43,8 @@ function readOptions(current: unknown, shelfName: string, topN: number) {
   };
 }
 
-export function ShareDialog(p: { open: boolean; onClose: () => void; shelfId: string; shelfName: string; question: string; topN: number; publishing: boolean; current: { publishedAt: string; options: unknown } | null; onChanged: () => void }) {
+export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void; shelfId: string; shelfName: string; question: string; topN: number; publishing: boolean; current: { publishedAt: string; options: unknown } | null; onChanged: () => void }) {
+  const words = copyForUnit(p.unit);
   const init = useRef(readOptions(p.current?.options, p.shelfName, p.topN));
   const [title, setTitle] = useState(init.current.title);
   const [showQuestion, setShowQuestion] = useState(init.current.showQuestion);
@@ -57,8 +66,8 @@ export function ShareDialog(p: { open: boolean; onClose: () => void; shelfId: st
     const t = title.trim();
     if (!t || t.length > 80) return null;
     if (scope === "top" && !(Number.isInteger(n) && n >= 1 && n <= 500)) return null;
-    return { title: t, showQuestion, scope: scope === "top" ? { kind: "top", n } : { kind: scope }, includeNonPublic };
-  }, [title, showQuestion, scope, n, includeNonPublic]);
+    return { title: t, showQuestion, scope: scope === "top" ? { kind: "top", n } : { kind: scope }, includeNonPublic: words.isBook && includeNonPublic };
+  }, [title, showQuestion, scope, n, includeNonPublic, words.isBook]);
 
   const runPreview = useCallback(async (opts: ShareOptions) => {
     const id = ++seq.current;
@@ -209,14 +218,15 @@ export function ShareDialog(p: { open: boolean; onClose: () => void; shelfId: st
                   </div>
                   {scope === "top" && (
                     <label className="field share-n">
-                      <span>How many books</span>
+                      <span>How many {words.plural}</span>
                       <input className="input num" type="number" inputMode="numeric" min={1} max={500} value={Number.isFinite(n) ? n : ""} onChange={(e) => setN(e.target.valueAsNumber)} />
                     </label>
                   )}
                 </fieldset>
 
                 <Toggle checked={showQuestion} onChange={setShowQuestion} label="Show the question" hint={p.question ? `“${p.question}”` : "This pile has no question."} disabled={!p.question} />
-                <Toggle checked={includeNonPublic} onChange={setIncludeNonPublic} label="Include books that are private or followers-only on Hardcover" hint="Off by default. When off, books you haven't made public on Hardcover stay out of the page. Turn it on only if you're comfortable with them being visible to anyone with the link." />
+                {words.isBook && <Toggle checked={includeNonPublic} onChange={setIncludeNonPublic} label="Include books that are private or followers-only on Hardcover" hint="Off by default. When off, books you haven't made public on Hardcover stay out of the page. Turn it on only if you're comfortable with them being visible to anyone with the link." />}
+                {!words.isBook && <p className="muted share-fine">{noPrivate(words.unit)}</p>}
               </div>
 
               <div className="share-preview" aria-busy={loading}>
@@ -234,7 +244,7 @@ export function ShareDialog(p: { open: boolean; onClose: () => void; shelfId: st
                 </div>
                 {preview ? (
                   <div className="pub-mini" data-stale={loading || undefined}>
-                    <PublicBody shelf={preview.payload} />
+                    <PublicBody shelf={preview.payload} poster={(id) => preview.previewArt?.[id] ?? null} />
                   </div>
                 ) : (
                   <div className="share-empty">{error ? "Preview unavailable." : options() ? "Building preview…" : "Enter a title (up to 80 characters) to see a preview."}</div>
@@ -248,7 +258,7 @@ export function ShareDialog(p: { open: boolean; onClose: () => void; shelfId: st
 
             <label className="share-check">
               <input type="checkbox" checked={checked} disabled={!preview || loading} onChange={(e) => setChecked(e.target.checked)} />
-              <span>I&apos;ve checked the books that will be visible</span>
+              <span>I&apos;ve checked the {words.plural} that will be visible</span>
             </label>
 
             {confirm === "replace" && (
