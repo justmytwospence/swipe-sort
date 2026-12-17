@@ -453,16 +453,13 @@ describe("Sharing in the workspace", () => {
     await screen.findByRole("navigation", { name: "Pile views" });
   }
 
-  it("book piles keep Share; movie, TV and imported piles hide it, in the palette too", async () => {
-    await open("book");
-    expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
-    cleanup();
-    for (const unit of ["movie", "season", "item"] as const) {
+  it("every pile type offers Share, in the palette too", async () => {
+    for (const unit of ["book", "movie", "season", "item"] as const) {
       await open(unit);
-      expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       const palette = await screen.findByRole("dialog", { name: "Command palette" });
-      expect(within(palette).queryByText("Share…")).toBeNull();
+      expect(within(palette).getByText("Share…")).toBeTruthy();
       expect(within(palette).getByText("Edit pile")).toBeTruthy();
       cleanup();
     }
