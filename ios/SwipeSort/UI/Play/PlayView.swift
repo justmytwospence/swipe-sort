@@ -96,12 +96,21 @@ struct PlayView: View {
         model.dispatch(session.shelfID, action)
     }
 
+    /// No pair on screen: the next one is coming, or there is none (as the web's Play says).
     @ViewBuilder
     private func exhausted(_ view: ShelfView) -> some View {
         if view.thinking {
             ProgressView()
         } else if view.entities.count < 2 {
             ContentUnavailableView("Add at least two \(view.copy.plural) to compare.", systemImage: "square.stack")
+        } else {
+            ContentUnavailableView {
+                Label("No More Pairs This Round", systemImage: "checkmark.circle")
+            } actions: {
+                Button("See Pile") { dismiss() }
+                    .buttonStyle(.glass)
+            }
+            .transition(.opacity)
         }
     }
 
