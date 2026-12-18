@@ -56,22 +56,23 @@ struct PlayView: View {
                 RecapView(view: view, recap: recap, onAnother: { Task { await model.startRound(view.id, .continue) } }, onDone: { dismiss() })
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                VStack(spacing: 6) {
+                // Compact, so the cards get the room.
+                VStack(spacing: 4) {
                     Text(view.question)
-                        .font(.largeTitle.bold())
+                        .font(.title2.bold())
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     if !typeSize.isAccessibilitySize {
                         Text("Swipe toward your pick")
-                            .font(.subheadline)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 12)
+                .padding(.top, 6)
                 ZStack {
                     if view.round?.prompt == nil && view.round?.recap == nil {
                         exhausted(view)
