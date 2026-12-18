@@ -134,7 +134,7 @@ describe("share", () => {
     expect(await share(data)).toBe("failed");
   });
 
-  it("hands the link to the system share sheet in a native shell, and falls back if that fails", async () => {
+  it("hands the link to the system share sheet in a native shell", async () => {
     setPlatform("ios");
     const nativeShare = vi.fn(async () => undefined);
     capacitor({ Share: { share: nativeShare } });
@@ -143,10 +143,32 @@ describe("share", () => {
     expect(await share(data)).toBe("shared");
     expect(nativeShare).toHaveBeenCalledWith(data);
     expect(nav).not.toHaveBeenCalled();
-    capacitor({ Share: { share: vi.fn(async () => Promise.reject(new Error("boom"))) } });
-    nav.mockResolvedValue(undefined);
+  });
+
+  it("treats a rejected native share (the user dismissing it) as cancelled: no second share, no copy", async () => {
+    setPlatform("android");
+    const writeText = vi.fn(async () => undefined);
+    const nav = vi.fn(async () => undefined);
+    Object.assign(navigator, { share: nav, clipboard: { writeText } });
+    capacitor({ Share: { share: vi.fn(async () => Promise.reject(new Error("Share canceled"))) } });
+    expect(await share(data)).toBe("cancelled");
+    expect(nav).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("falls back to navigator.share, then the clipboard, only when the native bridge is missing", async () => {
+    setPlatform("ios");
+    const nav = vi.fn(async () => undefined);
+    Object.assign(navigator, { share: nav });
+    capacitor({});
     expect(await share(data)).toBe("shared");
     expect(nav).toHaveBeenCalledWith(data);
+    Reflect.deleteProperty(navigator, "share");
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    Reflect.deleteProperty(window, "Capacitor");
+    expect(await share(data)).toBe("copied");
+    expect(writeText).toHaveBeenCalledWith(data.url);
   });
 });
 
@@ -162,15 +184,26 @@ describe("openAuthSession", () => {
     expect(assign).toHaveBeenCalledWith("https://swipesort.net/api/auth/start");
   });
 
-  it("opens the system browser session in a native shell, and redirects if there is none", async () => {
+  it("opens the system browser session in a native shell", async () => {
     setPlatform("ios");
     const open = vi.fn(async () => undefined);
     capacitor({ AuthSession: { open } });
     await openAuthSession("https://swipesort.net/api/auth/start?native=ios");
     expect(open).toHaveBeenCalledWith({ url: "https://swipesort.net/api/auth/start?native=ios" });
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("stays on the page when the session rejects (the user backed out)", async () => {
+    setPlatform("android");
+    capacitor({ AuthSession: { open: vi.fn(async () => Promise.reject(new Error("User cancelled"))) } });
+    await openAuthSession("https://swipesort.net/api/auth/start?native=android");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("redirects in the same window only when the bridge is missing", async () => {
+    setPlatform("ios");
     capacitor({});
     await openAuthSession("https://swipesort.net/api/auth/start?native=ios");
-    expect(assign).toHaveBeenCalledOnce();
+    expect(assign).toHaveBeenCalledExactlyOnceWith("https://swipesort.net/api/auth/start?native=ios");
   });
 });
