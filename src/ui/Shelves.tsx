@@ -7,6 +7,7 @@ import { useShelves, type ShelfSummary } from "@/client/shelves";
 import { TEMPLATES } from "@/domain/templates";
 import { copyForUnit } from "./copy";
 import { EntityCover } from "./Cover";
+import { PageHeader } from "./primitives";
 import { ago } from "./Shell";
 import "./shelves.css";
 
@@ -44,23 +45,23 @@ export function Shelves() {
   return (
     <div className="page">
       <div className="page-inner shelves">
-        <header className="page-head">
-          <div>
-            <h1>Piles</h1>
-            <p className="count num">{shelves ? pileCount(shelves.length, searching ? filtered.length : null) : "\u00a0"}</p>
-          </div>
-          <div className="shelves-tools">
-            {(shelves?.length ?? 0) > 4 && (
-              <label className="search">
-                <Search size={16} />
-                <input className="input" placeholder="Find a pile" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a pile" />
-              </label>
-            )}
-            <Link className="btn primary" href="/new">
-              <Plus size={16} /> New pile
-            </Link>
-          </div>
-        </header>
+        <PageHeader
+          title="Piles"
+          count={shelves ? pileCount(shelves.length, searching ? filtered.length : null) : "\u00a0"}
+          actions={
+            <div className="shelves-tools">
+              {(shelves?.length ?? 0) > 4 && (
+                <label className="search">
+                  <Search size={16} />
+                  <input className="input" placeholder="Find a pile" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a pile" />
+                </label>
+              )}
+              <Link className="btn primary" href="/new">
+                <Plus size={16} /> New pile
+              </Link>
+            </div>
+          }
+        />
 
         {error && <p className="muted">{error}</p>}
         {!shelves && !error && <ShelvesSkeleton />}

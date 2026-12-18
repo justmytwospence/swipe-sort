@@ -83,6 +83,8 @@
   --radius: 6px;
   --gutter: clamp(24px, 3vw, 48px);
   --tabbar: 56px;
+  --grabber-w: 32px;
+  --grabber-h: 4px;
   /* Safe-area insets (notch, status bar, home indicator), read once here. The shell applies them;
      screens inside it never do. Pages outside the shell (public, landing, prose) use these tokens. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -1012,6 +1014,97 @@ input[type="radio"] {
     opacity: 0;
   }
 }
+/* The grabber: a bottom sheet's drag handle (rendered by Dialog on compact only). Its height is the
+   touch target; the bar is drawn from skin tokens. */
+.grabber {
+  position: relative;
+  display: block;
+  height: 24px;
+  margin: -12px -16px 0;
+  touch-action: none;
+  cursor: grab;
+}
+.grabber::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: var(--grabber-w);
+  height: var(--grabber-h);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--line-3);
+}
+/* Sheet detents (compact): how tall the sheet may grow. Taller content scrolls inside it. */
+@media (max-width: 599px) {
+  .dialog.sheet[data-detent="medium"] {
+    max-height: min(60dvh, calc(100dvh - 24px - var(--safe-top)));
+  }
+}
+/* Sheet as a side panel (expanded windows and wider, where the content is a detail of the page). */
+.scrim.scrim-side {
+  place-items: stretch end;
+  padding: 0;
+}
+.dialog.sheet-side {
+  width: min(440px, 100%);
+  height: 100%;
+  max-height: none;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  padding-top: calc(24px + var(--safe-top));
+  padding-bottom: calc(24px + var(--safe-bottom));
+  animation: side-in 0.16s var(--ease);
+}
+@keyframes side-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+/* Action sheet: a menu on compact touch. Rows are full width and 52px, Cancel stands apart. */
+.scrim.scrim-sheet {
+  z-index: 70;
+  place-items: end stretch;
+  padding: 0 8px calc(8px + var(--safe-bottom));
+}
+.action-sheet {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  animation: sheet-up 0.16s var(--ease);
+}
+.action-sheet .menu {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  max-height: min(60dvh, 480px);
+  padding: 4px;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.action-sheet .menu button {
+  min-height: 52px;
+  font-size: 17px;
+}
+/* Opening focuses the first row for the keyboard; a finger should not see it highlighted. */
+.action-sheet .menu button:focus:not(:focus-visible) {
+  background: none;
+}
+.action-sheet-cancel {
+  min-height: 52px;
+  border: 1px solid var(--line-3);
+  border-radius: 14px;
+  background: var(--bg-1);
+  color: var(--ink);
+  font: 600 17px var(--sans);
+  cursor: pointer;
+}
+.action-sheet-cancel:active {
+  background: var(--bg-2);
+}
 .menu {
   position: fixed;
   z-index: 70;
@@ -1093,5 +1186,53 @@ input[type="radio"] {
 @media (prefers-reduced-motion: reduce) {
   .spin {
     animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ platform skins */
+/*
+ * A skin overrides tokens and adds finish; it never moves layout. Components do not test the
+ * platform. Set before paint on <html> by the theme bootstrap (src/ui/appearance.ts); see
+ * docs/platforms.md. Web, PWA and Android take the defaults above for now.
+ */
+[data-platform="ios"] {
+  --grabber-w: 36px;
+  --grabber-h: 5px;
+}
+[data-platform="ios"] .dialog[data-sheet] {
+  border-radius: 14px 14px 0 0;
+}
+/* A large title that collapses as the page scrolls. Scroll-driven animation is an enhancement: where
+   it is missing the title simply stays large. The sticky header keeps its place in the flow. */
+[data-platform="ios"] .page-head.large-title {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg);
+}
+[data-platform="ios"] .page-head.large-title h1 {
+  font-size: 34px;
+  letter-spacing: -0.02em;
+}
+@supports (animation-timeline: scroll()) {
+  [data-platform="ios"] .page-head.large-title h1 {
+    animation: ios-title-collapse linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 72px;
+  }
+  [data-platform="ios"] .page-head.large-title .count {
+    animation: ios-count-fade linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 48px;
+  }
+}
+@keyframes ios-title-collapse {
+  to {
+    font-size: 20px;
+  }
+}
+@keyframes ios-count-fade {
+  to {
+    opacity: 0;
   }
 }

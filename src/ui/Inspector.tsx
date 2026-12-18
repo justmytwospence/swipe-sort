@@ -9,7 +9,7 @@ import { EntityCover } from "./Cover";
 import { isGroup, useCopy, type UiCopy } from "./copy";
 import { mediaIdOf, type MediaItem } from "@/domain/media";
 import { useSizeClass } from "./adaptive";
-import { Dialog, Menu } from "./primitives";
+import { Menu, Sheet } from "./primitives";
 
 export type InspectorProps = {
   snap: ShelfSnapshot;
@@ -24,15 +24,16 @@ export type InspectorProps = {
 };
 
 export function Inspector(p: InspectorProps) {
-  // The permanent column needs the large class; below it the details open in a dialog.
-  const narrow = useSizeClass() !== "large";
+  // The permanent column needs the large class. Below it the details open over the page: a bottom
+  // sheet on compact, a centred dialog on medium, a side panel from expanded.
+  const size = useSizeClass();
   const copy = useCopy(p.snap);
   const body = <InspectorBody {...p} />;
-  if (narrow)
+  if (size !== "large")
     return (
-      <Dialog open onClose={p.onClose} label={`${copy.One} details`}>
+      <Sheet open onClose={p.onClose} label={`${copy.One} details`} detent="large" placement="side">
         {body}
-      </Dialog>
+      </Sheet>
     );
   return (
     <aside className="inspector" aria-label={`${copy.One} details`}>
