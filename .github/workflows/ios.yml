@@ -1,8 +1,8 @@
-# TestFlight builds of the iOS shell (docs/platforms.md, "Native builds"): dev -> SwipeSort Staging,
-# main -> SwipeSort. Only changes to the native project, the Capacitor config or the native
-# dependencies trigger it; web changes reach the apps through Vercel with no new build.
-# Pull requests from this repository that touch those files build Staging too, so native changes
-# can be tried on a phone before they merge (forks have no secrets and are skipped).
+# The native iOS app (docs/platforms.md, "Native builds"). Pull requests build it for the simulator
+# and run the UI tests on fixtures (screenshots of every screen are kept as an artifact). Pushes to
+# dev and main build and upload to TestFlight: dev -> SwipeSort Staging, main -> SwipeSort. Only
+# changes to the native project trigger it; web changes reach the apps through Vercel with no new
+# build.
 name: iOS
 
 on:
@@ -10,10 +10,7 @@ on:
     branches: [dev, main]
     paths:
       - "ios/**"
-      - "native/**"
-      - "capacitor.config.*"
       - "package.json"
-      - "pnpm-lock.yaml"
       - "Gemfile"
       - "Gemfile.lock"
       - ".github/workflows/ios.yml"
@@ -21,55 +18,92 @@ on:
     branches: [dev]
     paths:
       - "ios/**"
-      - "native/**"
-      - "capacitor.config.*"
       - "package.json"
-      - "pnpm-lock.yaml"
       - "Gemfile"
       - "Gemfile.lock"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
-# One build per app at a time, whatever the branch: TestFlight build numbers are latest + 1, so two
-# uploads for the same app must not overlap. Runs queue rather than cancel (only the newest waits).
-concurrency:
-  group: ios-${{ github.ref == 'refs/heads/main' && 'release' || 'staging' }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
-  testflight:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  ui-tests:
+    if: github.event_name == 'pull_request'
+    name: Simulator build and UI tests
     # GitHub's Xcode 27 image (macOS 27, arm64), pinned to Xcode 27.2, the newest release on it.
-    # Capacitor 9 needs Xcode 16 or later (Swift tools 6.0, iOS 16); App Store Connect requires the
-    # iOS 27 SDK for uploads from April 2027, so macos-26 (Xcode 26.x, iOS 26 SDK) would expire.
     runs-on: xcode-27
     timeout-minutes: 45
+    concurrency:
+      group: ios-ui-tests-${{ github.head_ref }}
+      cancel-in-progress: true
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - name: Pick a simulator
+        run: |
+          # An iPhone 18 Pro when the image has one, else the newest iPhone it has.
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = [d for runtime, list in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in list if d["name"].startswith("iPhone")]
+          preferred = [d for d in devices if d["name"] == "iPhone 18 Pro"]
+          print((preferred or devices)[-1]["udid"])')
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100
+      - name: Build and run the UI tests
+        run: |
+          xcodebuild test \
+            -project ios/SwipeSort.xcodeproj -scheme SwipeSort -configuration Debug \
+            -destination "id=$SIMULATOR" \
+            -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
+            -only-testing:SwipeSortUITests/PlayGestureTests/testSwipesCommitAndShortDragsSpringBack \
+            -only-testing:SwipeSortUITests/ScreenshotTests \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Export screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          [ -d "$RUNNER_TEMP/ui-tests.xcresult" ] && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui-tests.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-tests-xcresult
+          path: ${{ runner.temp }}/ui-tests.xcresult
+          if-no-files-found: ignore
+
+  testflight:
+    if: github.event_name != 'pull_request'
+    name: TestFlight
+    # GitHub's Xcode 27 image (macOS 27, arm64), pinned to Xcode 27.2, the newest release on it.
+    # App Store Connect requires the iOS 27 SDK for uploads from April 2027.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # One build per app at a time, whatever the branch: TestFlight build numbers are latest + 1, so
+    # two uploads for the same app must not overlap. Runs queue rather than cancel.
+    concurrency:
+      group: ios-${{ github.ref == 'refs/heads/main' && 'release' || 'staging' }}
+      cancel-in-progress: false
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # Only main builds the App Store app; everything else is staging.
       IOS_CONFIGURATION: ${{ github.ref == 'refs/heads/main' && 'Release' || 'Staging' }}
-      CAP_SERVER_URL: ${{ github.ref == 'refs/heads/main' && 'https://swipesort.net' || 'https://staging.swipesort.net' }}
-      CAP_APP_ID: ${{ github.ref == 'refs/heads/main' && 'net.swipesort.app' || 'net.swipesort.app.staging' }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
           bundler-cache: true
-      # Copies the server URL, plugins and the offline page into the native project. The Swift
-      # packages are all local (node_modules), so there is no package cache to keep.
-      - run: pnpm exec cap sync ios
       - name: App Store Connect API key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
