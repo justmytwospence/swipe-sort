@@ -1,8 +1,8 @@
 "use client";
-import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import { DndContext, DragOverlay, type Announcements, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { GripVertical, Search, X } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Projection, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { directCounts } from "@/engine/insights";
@@ -10,6 +10,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy } from "./copy";
 import { haptic } from "@/client/native";
+import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
 import { Dialog, Menu, useItemMenu, type ItemMenuHandlers } from "./primitives";
 
 const ROW = 64;
@@ -65,10 +66,20 @@ export function Ranking(p: RankingProps) {
 
   // --------------------------------------------------------------- drag & drop
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: rowKeys }));
+  useEffect(() => () => setDragActive(false), []);
+  const nameOf = (k: EntityKey) => snap.entities.get(k)?.name ?? "item";
   const [dragging, setDragging] = useState<EntityKey | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
   const dragIds = (k: EntityKey) => (p.selected.includes(k) ? [...order, ...unplaced].filter((x) => p.selected.includes(x)) : [k]);
+  // A keyboard drag moves the row by whole rows, so its slot follows the row's index and the steps taken;
+  // the overlay's geometry (taller than a row, and off-centre by its own padding) would round to the wrong slot.
+  const keyboardDrag = useRef(false);
   const slotFor = (e: DragMoveEvent | DragEndEvent): number | null => {
+    const from = order.indexOf(String(e.active.id));
+    if (keyboardDrag.current && from >= 0) {
+      const to = Math.max(0, Math.min(N - 1, from + Math.round(e.delta.y / ROW)));
+      return to > from ? to + 1 : to;
+    }
     const list = listRef.current;
     const rect = e.active.rect.current.translated;
     if (!list || !rect) return null;
@@ -76,24 +87,57 @@ export function Ranking(p: RankingProps) {
     const y = rect.top + rect.height / 2 - top;
     return Math.max(0, Math.min(N, Math.round(y / ROW)));
   };
-  const onStart = (e: DragStartEvent) => {
-    haptic("impact");
-    setDragging(String(e.active.id));
-  };
-  const onMove = (e: DragMoveEvent) => setSlot(e.over ? slotFor(e) : null);
-  const onEnd = (e: DragEndEvent) => {
-    const s = e.over ? slotFor(e) : null;
-    const key = String(e.active.id);
-    setDragging(null);
-    setSlot(null);
-    if (s == null) return;
-    haptic("select");
-    const ids = dragIds(key);
-    const before = ids.filter((k) => {
+  /** The position (1-based, among the others) a drop in `slot` gives the dragged row. */
+  const positionFor = (key: EntityKey, s: number) => {
+    const before = dragIds(key).filter((k) => {
       const i = order.indexOf(k);
       return i >= 0 && i < s;
     }).length;
-    p.onPlace(ids, s - before + 1);
+    return s - before + 1;
+  };
+  const onStart = (e: DragStartEvent) => {
+    haptic("impact");
+    setDragActive(true);
+    keyboardDrag.current = typeof KeyboardEvent !== "undefined" && e.activatorEvent instanceof KeyboardEvent;
+    setDragging(String(e.active.id));
+  };
+  // The slot the last move or drop settled on, for the announcements (their events carry no geometry).
+  const lastSlot = useRef<number | null>(null);
+  const onMove = (e: DragMoveEvent) => {
+    lastSlot.current = e.over ? slotFor(e) : null;
+    setSlot(lastSlot.current);
+  };
+  const finish = () => {
+    setDragActive(false);
+    setDragging(null);
+    setSlot(null);
+  };
+  const onEnd = (e: DragEndEvent) => {
+    const s = (lastSlot.current = e.over ? slotFor(e) : null);
+    const key = String(e.active.id);
+    finish();
+    if (s == null) return;
+    haptic("select");
+    p.onPlace(dragIds(key), positionFor(key, s));
+  };
+  const where = (k: EntityKey) => (lastSlot.current == null ? undefined : `position ${positionFor(k, lastSlot.current)} of ${N}`);
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => {
+      const k = String(active.id);
+      lastSlot.current = null;
+      return `Picked up ${nameOf(k)}, at position ${order.indexOf(k) + 1} of ${N}.`;
+    },
+    onDragMove: ({ active }) => {
+      const at = where(String(active.id));
+      return at && `${nameOf(String(active.id))}: ${at}.`;
+    },
+    onDragOver: () => undefined,
+    onDragEnd: ({ active }) => {
+      const k = String(active.id);
+      const at = where(k);
+      return at ? `Dropped ${nameOf(k)} at ${at}.` : `Dropped ${nameOf(k)} outside the list. It stays at position ${order.indexOf(k) + 1} of ${N}.`;
+    },
+    onDragCancel: ({ active }) => `Cancelled. ${nameOf(String(active.id))} stays at position ${order.indexOf(String(active.id)) + 1} of ${N}.`,
   };
 
   // The row's menu: the way to move a row without dragging it. It acts on the selection when the row is part of it.
@@ -120,7 +164,7 @@ export function Ranking(p: RankingProps) {
   };
 
   return (
-    <DndContext sensors={sensors} onDragStart={onStart} onDragMove={onMove} onDragEnd={onEnd} onDragCancel={() => (setDragging(null), setSlot(null))}>
+    <DndContext sensors={sensors} accessibility={{ announcements, screenReaderInstructions: DRAG_INSTRUCTIONS }} onDragStart={onStart} onDragMove={onMove} onDragEnd={onEnd} onDragCancel={finish}>
       <div className="view-scroll" ref={scrollRef}>
         {unplaced.length > 0 && !q && (
           <section className="unranked" aria-label="Not ranked yet">
