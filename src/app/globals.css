@@ -1263,7 +1263,10 @@ input[type="radio"] {
 [data-shell="native"] .ed-back,
 [data-shell="native"] .ws-name,
 [data-shell="native"] .prose-inner > .back,
-[data-shell="native"] .prose-inner > h1 {
+[data-shell="native"] .prose-inner > h1,
+/* A pile is native (Ranking, Tiers, Compare); the app embeds only its insights, under its own view switcher. */
+[data-shell="native"] .ws-head,
+[data-shell="native"] .ws-views {
   display: none;
 }
 /* No tab bar to clear. */
