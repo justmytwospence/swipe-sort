@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The two cards of a comparison and the gesture over them. The pair follows the finger; the card
-/// it leans toward grows, lifts and shows a ring and a check, the other shrinks, dims and turns
-/// away. Up fades both toward Skip, down draws them together toward a tie. On release past the
-/// threshold the loser leaves off its edge, the winner settles in the middle and lifts away, and
-/// the next pair springs in.
+/// The two cards of a comparison and the gesture over them, as wide as the screen allows. The card
+/// the finger leans toward grows, lifts and shows a ring and a check, moving toward its edge only
+/// as far as it stays whole on screen; the other shrinks, dims and turns away. Up lifts both toward
+/// Skip, down draws them together toward a tie. On release past the threshold the loser leaves off
+/// its edge, the winner stays where it is and fades as the next pair springs in.
 struct CardPairView: View {
     var view: ShelfView
     /// Tie or Skip from the controls.
@@ -15,8 +15,8 @@ struct CardPairView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Room under each cover for two lines of title and one of author.
-    @ScaledMetric(relativeTo: .headline) private var caption: CGFloat = 64
+    /// The least room under each cover for the title and author.
+    @ScaledMetric(relativeTo: .title3) private var caption: CGFloat = 96
     @State private var current: Prompt?
     @State private var drag: CGSize = .zero
     @State private var armed: PlayOutcome?
@@ -46,7 +46,7 @@ struct CardPairView: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let layout = PairLayout(size: size, caption: min(caption, 110))
+            let layout = PairLayout(size: size, caption: min(caption, 150))
             let entities = byKey
             ZStack {
                 if let outgoing, let a = entities[outgoing.prompt.a], let b = entities[outgoing.prompt.b] {
@@ -86,19 +86,23 @@ struct CardPairView: View {
     private func pair(a: Entity, b: Entity, layout: PairLayout, interactive: Bool, outgoing: Outgoing?) -> some View {
         let translation = interactive ? drag : (outgoing?.release ?? .zero)
         let lean = PlayGesture.lean(translation, in: layout.size)
-        let follow = reduceMotion ? .zero : layout.follow(translation)
+        let follow = reduceMotion ? 0 : layout.followY(translation.height)
         return ZStack {
+            // The chosen card on top, so its lift and ring are never under the other.
             card(a, side: .a, lean: lean, layout: layout, outgoing: outgoing)
                 .offset(x: -layout.centerOffset)
+                .zIndex(lean.pickA > 0 || outgoing?.outcome == .a ? 1 : 0)
             card(b, side: .b, lean: lean, layout: layout, outgoing: outgoing)
                 .offset(x: layout.centerOffset)
+                .zIndex(lean.pickB > 0 || outgoing?.outcome == .b ? 1 : 0)
         }
-        .offset(outgoing == nil ? follow : .zero)
+        // Up and down only: sideways, the cards stay put so the chosen one never leaves the screen.
+        .offset(y: outgoing == nil ? follow : 0)
     }
 
     private func card(_ entity: Entity, side: PlayOutcome, lean: PlayGesture.Lean, layout: PairLayout, outgoing: Outgoing?) -> some View {
         let pose = outgoing.map { exitPose(side: side, layout: layout, outgoing: $0, lean: lean) } ?? livePose(side: side, lean: lean, layout: layout)
-        return PlayCard(entity: entity, width: layout.cardWidth, pose: pose, captionHeight: layout.caption)
+        return PlayCard(entity: entity, width: layout.cardWidth, height: layout.cardHeight, pose: pose)
             .scaleEffect(pose.scale)
             .rotationEffect(.degrees(pose.rotation), anchor: .bottom)
             .offset(pose.offset)
@@ -127,25 +131,29 @@ struct CardPairView: View {
         let reject = side == .a ? lean.pickB : lean.pickA
         let away: CGFloat = side == .a ? -1 : 1
         var pose = CardPose()
-        pose.scale = 1 + 0.08 * pick - 0.08 * reject - 0.05 * lean.up - 0.03 * lean.down
-        pose.rotation = reduceMotion ? 0 : Double(away * 4 * reject)
-        pose.opacity = 1 - 0.4 * lean.up
+        pose.scale = 1 + PairLayout.pickGrowth * pick - 0.1 * reject - 0.04 * lean.up - 0.03 * lean.down
+        pose.rotation = reduceMotion ? 0 : Double(away * 5 * reject)
+        pose.opacity = 1 - 0.3 * lean.up
         pose.dim = 0.45 * reject
         pose.lift = pick
         pose.ring = pick
         pose.badge = smoothstep(0.55, 1, pick)
+        guard !reduceMotion else { return pose }
+        // The chosen card leans toward its edge, never past it; the other drops back and away.
+        let toward = away * layout.room * smoothstep(0, 1, pick)
+        let dropped = away * 14 * reject
         // A tie draws the two together until their edges meet.
-        let together = (PairLayout.gap / 2 + layout.cardWidth * 0.03) * lean.down
-        pose.offset = CGSize(width: reduceMotion ? 0 : -away * together, height: reduceMotion ? 0 : -18 * lean.up)
+        let together = -away * (PairLayout.gap / 2 + layout.cardWidth * 0.03) * lean.down
+        pose.offset = CGSize(width: toward + dropped + together, height: -6 * pick + 10 * reject)
         return pose
     }
 
-    /// The pose after a commit: the loser off its edge, the winner to the middle then up and away;
-    /// a skip floats both up, a tie merges them. Reduce Motion fades in place.
+    /// The pose after a commit: the loser off its edge while the winner stays, grows a little and
+    /// fades as the next pair arrives; a skip floats both up, a tie merges them. Reduce Motion fades
+    /// in place.
     private func exitPose(side: PlayOutcome, layout: PairLayout, outgoing: Outgoing, lean: PlayGesture.Lean) -> CardPose {
         var pose = livePose(side: side, lean: lean, layout: layout)
-        let follow = layout.follow(outgoing.release)
-        if !reduceMotion { pose.offset.width += follow.width; pose.offset.height += follow.height }
+        if !reduceMotion { pose.offset.height += layout.followY(outgoing.release.height) }
         guard outgoing.stage != .released else { return pose }
         if reduceMotion {
             pose.opacity = 0
@@ -161,12 +169,10 @@ struct CardPairView: View {
                 pose.lift = 1
                 pose.dim = 0
                 pose.rotation = 0
-                // To the middle of the screen, then up.
-                pose.offset = CGSize(width: -away * layout.centerOffset, height: 0)
-                pose.scale = 1.1
+                pose.scale = 1 + PairLayout.pickGrowth
                 if outgoing.stage == .lifted {
-                    pose.offset.height = -layout.size.height * 0.18
-                    pose.scale = 1.16
+                    pose.scale = 1 + PairLayout.pickGrowth * 1.6
+                    pose.offset.height -= 10
                     pose.opacity = 0
                 }
             } else {
@@ -175,7 +181,7 @@ struct CardPairView: View {
                 pose.scale = 0.9
             }
         case .skip:
-            pose.offset.height = -layout.size.height * 0.55
+            pose.offset.height = -layout.size.height * 0.4
             pose.opacity = 0
             pose.scale = 0.9
         case .tie:
@@ -215,7 +221,7 @@ struct CardPairView: View {
     private func guides(layout: PairLayout) -> some View {
         let lean = PlayGesture.lean(drag, in: layout.size)
         let tieShown = max(lean.down, outgoing?.outcome == .tie && outgoing?.stage == .released ? 1 : 0)
-        let follow = reduceMotion ? .zero : layout.follow(drag)
+        let follow = reduceMotion ? 0 : layout.followY(drag.height)
         Label("Skip", systemImage: "arrow.up")
             .font(.headline)
             .foregroundStyle(.primary)
@@ -225,7 +231,7 @@ struct CardPairView: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .scaleEffect(0.6 + 0.4 * lean.up)
             .opacity(Double(smoothstep(0.1, 0.8, lean.up)))
-            .offset(y: follow.height - 10)
+            .offset(y: follow - 10)
             .accessibilityHidden(true)
 
         Label("Tie", systemImage: "equal")
@@ -239,7 +245,7 @@ struct CardPairView: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .scaleEffect(0.6 + 0.4 * tieShown)
         .opacity(Double(smoothstep(0.1, 0.8, tieShown)))
-        .offset(y: follow.height - 10)
+        .offset(y: follow - 10)
         .accessibilityHidden(true)
     }
 
@@ -331,33 +337,48 @@ struct CardPairView: View {
     }
 }
 
-/// Sizes for the pair from the space it has: two 2:3 covers side by side with titles beneath.
+/// Sizes for the pair from the space it has: two tall cards side by side, filling the width but for
+/// the margins and a small gap, each a 2:3 cover with its title beneath, as tall as the room allows.
+/// Shorter screens and big text shrink the covers before the titles.
 struct PairLayout {
     var size: CGSize
-    /// Room under each cover for the title and author.
-    var caption: CGFloat = 64
-    static let gap: CGFloat = 14
-    static let margin: CGFloat = 18
+    /// The least room under each cover for the title and author.
+    var caption: CGFloat = 104
+    static let gap: CGFloat = 10
+    static let margin: CGFloat = 16
+    /// How much the chosen card grows.
+    static let pickGrowth: CGFloat = 0.04
+    /// Room above and below for the chosen card's lift and growth.
+    static let breathing: CGFloat = 28
 
     var cardWidth: CGFloat {
         let byWidth = (size.width - Self.margin * 2 - Self.gap) / 2
-        let byHeight = (size.height * 0.8 - caption) / 1.5
+        let byHeight = (size.height - caption - Self.breathing) / 1.5
         return max(80, min(byWidth, byHeight))
     }
 
-    var cardHeight: CGFloat { cardWidth * 1.5 + caption }
-    var centerOffset: CGFloat { (cardWidth + Self.gap) / 2 }
-
-    /// Where the pair sits for a finger translation: 0.6× near the start, easing off toward the
-    /// edge of the room it has, so it never covers the question or the controls.
-    func follow(_ t: CGSize) -> CGSize {
-        let roomX = size.width * 0.16
-        let roomY = max(40, (size.height - cardHeight) / 2 * 0.9)
-        return CGSize(width: Self.band(t.width * PlayGesture.follow, roomX), height: Self.band(t.height * PlayGesture.follow, roomY))
+    /// The cover plus a plate for the title: at least `caption`, at most twice it, never more than
+    /// the space.
+    var cardHeight: CGFloat {
+        let cover = cardWidth * 1.5
+        let plate = max(caption, min(size.height - Self.breathing - cover, caption * 2))
+        return cover + plate
     }
 
-    private static func band(_ x: CGFloat, _ room: CGFloat) -> CGFloat {
-        room * tanh(x / room)
+    var centerOffset: CGFloat { (cardWidth + Self.gap) / 2 }
+
+    /// How far the chosen card may move toward its edge, grown, and still be whole on screen.
+    var room: CGFloat {
+        let edge = size.width / 2 - centerOffset - cardWidth / 2
+        // Less the ring, which sits 5 points outside the card, and a little air.
+        return max(0, edge - cardWidth * Self.pickGrowth / 2 - 5 - 6)
+    }
+
+    /// Where the pair sits for a finger moving up (Skip) or down (Tie): 0.6x near the start, easing
+    /// off before either card leaves its space, so they never cover the question or the controls.
+    func followY(_ dy: CGFloat) -> CGFloat {
+        let room = max(12, (size.height - cardHeight) / 2 - 4)
+        return room * tanh(dy * PlayGesture.follow / room)
     }
 }
 
@@ -375,65 +396,110 @@ struct CardPose: Equatable {
     var badge: CGFloat = 0
 }
 
-/// One card: the cover with its ring and check, the title in the serif and the author beneath.
+/// One card. In Play, a tall card: the cover full width on top, the title and author beneath on
+/// the cover's own colours, so the pair fills the screen without cropping or shrinking the art.
+/// Without a caption (the welcome screen), the cover alone. Either way the ring and check show the
+/// pick and the other card dims.
 struct PlayCard: View {
     var entity: Entity
     var width: CGFloat
+    /// The whole card's height in Play; the plate beneath the cover takes what the cover leaves.
+    var height: CGFloat?
     var pose: CardPose
     var caption = true
-    var captionHeight: CGFloat = 64
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var radius: CGFloat { caption ? 16 : 10 }
 
     var body: some View {
-        VStack(spacing: 10) {
-            CoverView(entity: entity, cornerRadius: 10)
-                .frame(width: width)
-                .overlay {
-                    Color.black.opacity(Double(pose.dim) * 0.55)
-                        .clipShape(.rect(cornerRadius: 10))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentColor, lineWidth: 3.5)
-                        .padding(-5)
-                        .opacity(Double(pose.ring))
-                }
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Color.onAccent)
-                        .frame(width: 34, height: 34)
-                        .background(Color.accentColor, in: .circle)
-                        .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2) }
-                        .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-                        .offset(x: 12, y: -12)
-                        .scaleEffect(0.5 + 0.5 * pose.badge)
-                        .opacity(Double(pose.badge))
-                }
-                .shadow(color: .black.opacity(0.16 + 0.16 * Double(pose.lift)), radius: 8 + 14 * pose.lift, y: 5 + 9 * pose.lift)
-            if caption {
-                captionView
+        content
+            .overlay {
+                Color.black.opacity(Double(pose.dim) * 0.55)
+                    .clipShape(.rect(cornerRadius: radius))
             }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius + 2)
+                    .strokeBorder(Color.accentColor, lineWidth: 3.5)
+                    .padding(-5)
+                    .opacity(Double(pose.ring))
+            }
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(Color.accentColor, in: .circle)
+                    .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2) }
+                    .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                    .offset(x: 12, y: -12)
+                    .scaleEffect(0.5 + 0.5 * pose.badge)
+                    .opacity(Double(pose.badge))
+            }
+            .shadow(color: .black.opacity(0.16 + 0.16 * Double(pose.lift)), radius: 8 + 14 * pose.lift, y: 5 + 9 * pose.lift)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if caption {
+            let plate = max(0, (height ?? width * 2.2) - width * 1.5)
+            VStack(spacing: 0) {
+                CoverView(entity: entity, cornerRadius: 0)
+                    .frame(width: width)
+                captionView
+                    .frame(width: width, height: plate)
+            }
+            .background { backdrop }
+            .clipShape(.rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+            }
+        } else {
+            CoverView(entity: entity, cornerRadius: radius)
+                .frame(width: width)
         }
     }
 
-    private var captionView: some View {
-            VStack(spacing: 3) {
-                Text(entity.name)
-                    .font(.headline)
-                    .fontDesign(.serif)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                if !entity.byline.isEmpty {
-                    Text(entity.byline)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+    /// The cover again, blurred far out and darkened, under the title.
+    @ViewBuilder
+    private var backdrop: some View {
+        let h = height ?? width * 2.2
+        ZStack {
+            Color(white: 0.16)
+            if !reduceTransparency {
+                CoverView(entity: entity, cornerRadius: 0)
+                    .frame(width: h / 1.5)
+                    .blur(radius: 36)
+                    .saturation(1.2)
+                Color.black.opacity(0.42)
             }
-            .frame(width: width + 8)
-            .frame(height: captionHeight - 10, alignment: .top)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .opacity(1 - Double(pose.dim) * 0.6)
+        }
+        .frame(width: width, height: h)
+        .clipped()
+    }
+
+    private var captionView: some View {
+        VStack(spacing: 4) {
+            Text(entity.name)
+                .font(.title3.weight(.semibold))
+                .fontDesign(.serif)
+                .multilineTextAlignment(.center)
+                .lineLimit(4)
+                .minimumScaleFactor(0.8)
+            if !entity.byline.isEmpty {
+                Text(entity.byline)
+                    .font(.subheadline)
+                    .opacity(0.78)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
