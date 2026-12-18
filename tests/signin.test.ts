@@ -2,10 +2,10 @@
 // Provider sign-in and linking from the pages. On the web they stay plain redirects; in a native shell
 // (a mocked `window.webkit.messageHandlers.swipesort` handler) the provider runs in the system browser
 // session, and the page redeems the returned code at POST /api/auth/handoff and goes where the server
-// says.
+// says, or, for the native bridge, reports how it ended without moving.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/client/api";
-import { linkProvider, onSignInClick, signIn, signInPath } from "@/client/signin";
+import { linkOutcome, linkProvider, onSignInClick, signIn, signInOutcome, signInPath } from "@/client/signin";
 
 const root = document.documentElement;
 const ORIGIN = window.location.origin;
@@ -175,3 +175,44 @@ describe("onSignInClick", () => {
   });
 });
 
+describe("for the native bridge", () => {
+  it("signs in without moving the page", async () => {
+    shell(() => ({ url: "swipesort://auth?code=c" }));
+    answer = () => json(200, { returnTo: "/" });
+    expect(await signInOutcome("trakt")).toBe("ok");
+    expect(open).toHaveBeenCalledExactlyOnceWith({ url: `${ORIGIN}/api/auth/trakt/start?native=ios` });
+    expect(sent).toEqual([{ url: "/api/auth/handoff", method: "POST", body: { code: "c" } }]);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("reports backing out, provider errors, refused codes and refused identities", async () => {
+    shell(() => Promise.reject(new Error("cancelled")));
+    expect(await signInOutcome("hardcover")).toBe("cancelled");
+    shell(() => ({ url: "swipesort://auth?error=denied" }));
+    expect(await signInOutcome("hardcover")).toBe("failed");
+    shell(() => ({ url: "swipesort://auth?code=stale" }));
+    answer = () => json(400, { error: "invalid_code", message: "That sign-in expired." });
+    expect(await signInOutcome("hardcover")).toBe("failed");
+    answer = () => json(200, { returnTo: "/?signin=disconnected&provider=trakt" });
+    expect(await signInOutcome("trakt")).toBe("failed");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("fails rather than redirecting where there is no app session", async () => {
+    expect(await signInOutcome("hardcover")).toBe("failed");
+    expect(await linkOutcome("hardcover")).toBe("failed");
+    expect(assign).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  it("links without moving the page", async () => {
+    shell(() => ({ url: "swipesort://auth?code=l" }));
+    answer = (url) => (url === "/api/account/link/trakt" ? json(200, { url: `${ORIGIN}/t` }) : json(200, { returnTo: "/account?linked=trakt" }));
+    expect(await linkOutcome("trakt")).toBe("ok");
+    answer = (url) => (url === "/api/account/link/trakt" ? json(200, { url: `${ORIGIN}/t` }) : json(200, { returnTo: "/account?link=taken&provider=trakt" }));
+    expect(await linkOutcome("trakt")).toBe("failed");
+    shell(() => ({ cancelled: true }));
+    expect(await linkOutcome("trakt")).toBe("cancelled");
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
