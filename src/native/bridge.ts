@@ -1,0 +1,485 @@
+"use client";
+// The native bridge (docs/native-bridge.md). The iOS app renders its main screens natively and keeps
+// this page open in a hidden web view on the site's origin: the app calls
+// `window.swipesortBridge.call(name, args)`, and the page answers from the same client stores the
+// website uses (pile store, offline queue, engine worker, cookies, passkeys) and pushes changes back
+// through the app's script message handler. Everything that crosses is plain JSON in the shapes the
+// contract names; this file is the only place that converts to them.
+
+import { useEffect } from "react";
+import { ApiError, get, OfflineError, patch, post } from "@/client/api";
+import { currentMe, forgetMe, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
+import { postNative } from "@/client/native";
+import { PasskeyError, runPasskey, type PasskeyPurpose } from "@/client/passkeys";
+import { forgetAccount } from "@/client/pending";
+import { freshShelves, onShelvesChange, reloadShelves, shelvesState, type ShelfSummary } from "@/client/shelves";
+import { linkOutcome, signInOutcome } from "@/client/signin";
+import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } from "@/client/store";
+import { onTraktSyncChange, runTraktSync, traktSyncState } from "@/client/trakt";
+import { Action, ROUND_LENGTH, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
+import { copyForUnit } from "@/ui/copy";
+
+export const BRIDGE_VERSION = 1;
+
+// ---------------------------------------------------------------------------------------- shapes
+
+export type WireConnection = { available: boolean; state: Connection["state"]; username: string | null; lastSyncedAt: string | null };
+export type WireMe = {
+  account: { id: string; username: string; displayName: string | null; recentAuth: boolean };
+  connections: { hardcover: WireConnection; trakt: WireConnection };
+  passkeys: { id: string; createdAt: string; lastUsedAt: string | null }[];
+};
+export type WireCover = { url: string; color: string | null; width: number | null; height: number | null } | null;
+export type WireEntity = { key: string; kind: Entity["kind"]; name: string; authors: string[]; covers: WireCover[] };
+export type WireShelfSummary = {
+  id: string;
+  unit: Unit;
+  name: string;
+  question: string;
+  lastActiveAt: string;
+  size: number;
+  placed: number;
+  unplaced: number;
+  judgments: number;
+  top: WireEntity[];
+  preview: boolean;
+  shared: boolean;
+};
+export type ShelfView = {
+  id: string;
+  name: string;
+  question: string;
+  unit: Unit;
+  copy: { singular: string; plural: string };
+  status: SaveStatus;
+  message: string | null;
+  loadError: string | null;
+  staleCount: number;
+  thinking: boolean;
+  canUndo: boolean;
+  entities: WireEntity[];
+  order: string[];
+  unplaced: string[];
+  estimates: Record<string, { rank: number; lo: number; hi: number; mean: number; sd: number; suggested: Tier | null; boundary: boolean }>;
+  tiers: Record<string, Tier>;
+  tierOrder: string[];
+  excluded: string[];
+  round: null | {
+    goal: Goal;
+    prompt: { a: string; b: string } | null;
+    count: number;
+    choices: number;
+    skips: number;
+    recap: { choices: number; skips: number; moved: number } | null;
+    quick: string[];
+    quickIndex: number;
+  };
+  roundLength: typeof ROUND_LENGTH;
+};
+export type SyncPush = { type: "sync"; provider: ProviderId; running: boolean; fetched: number | null; error: string | null };
+
+const connection = (c: Connection | undefined): WireConnection => ({
+  available: c?.available ?? false,
+  state: c?.state ?? "none",
+  username: c?.username ?? null,
+  lastSyncedAt: c?.lastSyncedAt ?? null,
+});
+
+export function toMe(me: Me): WireMe {
+  return {
+    account: { id: me.account.id, username: me.account.username, displayName: me.account.displayName ?? null, recentAuth: !!me.account.recentAuth },
+    connections: { hardcover: connection(me.connections?.hardcover), trakt: connection(me.connections?.trakt) },
+    passkeys: (me.passkeys ?? []).map((p) => ({ id: p.id, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt ?? null })),
+  };
+}
+
+const cover = (c: CoverImage | null | undefined): WireCover => (c ? { url: c.url, color: c.color ?? null, width: c.width ?? null, height: c.height ?? null } : null);
+
+export const toEntity = (e: Pick<Entity, "key" | "kind" | "name" | "authors" | "covers">): WireEntity => ({
+  key: e.key,
+  kind: e.kind,
+  name: e.name,
+  authors: [...e.authors],
+  covers: e.covers.map(cover),
+});
+
+export function toSummary(s: ShelfSummary): WireShelfSummary {
+  return {
+    id: s.id,
+    unit: s.unit,
+    name: s.name,
+    question: s.question,
+    lastActiveAt: s.lastActiveAt,
+    size: s.size,
+    placed: s.placed,
+    unplaced: s.unplaced,
+    judgments: s.judgments,
+    top: s.top.map(toEntity),
+    preview: s.preview,
+    shared: s.shared,
+  };
+}
+
+/** A pile store's snapshot as the app sees it: Maps and Sets become objects and arrays. */
+export function toView(id: string, snap: ShelfSnapshot): ShelfView {
+  const p = snap.payload;
+  const unit: Unit = p?.unit ?? "book";
+  const c = copyForUnit(unit);
+  const proj = snap.projection;
+  const r = snap.round;
+  const estimates: ShelfView["estimates"] = {};
+  for (const [key, e] of Object.entries(proj?.estimates ?? {})) estimates[key] = { rank: e.rank, lo: e.lo, hi: e.hi, mean: e.mean, sd: e.sd, suggested: e.suggested, boundary: e.boundary };
+  return {
+    id,
+    name: p?.shelf.name ?? "",
+    question: p?.shelf.question ?? "",
+    unit,
+    copy: { singular: c.singular, plural: c.plural },
+    status: snap.status,
+    message: snap.message,
+    loadError: snap.loadError,
+    staleCount: snap.staleCount,
+    thinking: snap.thinking,
+    canUndo: snap.canUndo,
+    entities: snap.active.flatMap((k) => {
+      const e = snap.entities.get(k);
+      return e ? [toEntity(e)] : [];
+    }),
+    order: [...(proj?.order ?? [])],
+    unplaced: [...(proj?.unplaced ?? [])],
+    estimates,
+    tiers: Object.fromEntries(snap.state.tiers),
+    tierOrder: [...snap.state.tierOrder],
+    excluded: [...snap.state.excluded],
+    round: r
+      ? {
+          goal: r.goal,
+          prompt: r.prompt ? { a: r.prompt.a, b: r.prompt.b } : null,
+          count: r.count,
+          choices: r.choices,
+          skips: r.skips,
+          recap: r.recap ? { choices: r.recap.choices, skips: r.recap.skips, moved: r.recap.moved } : null,
+          quick: [...r.quick],
+          quickIndex: r.quickIndex,
+        }
+      : null,
+    roundLength: ROUND_LENGTH,
+  };
+}
+
+const syncPush = (provider: ProviderId, s: { status: SyncStatus | null; running: boolean; error: string | null }): SyncPush => ({
+  type: "sync",
+  provider,
+  running: s.running,
+  fetched: s.status?.run?.fetched ?? null,
+  error: s.error,
+});
+
+// ---------------------------------------------------------------------------------------- errors
+
+/**
+ * What a failed call throws: an Error with a `code` (docs/native-bridge.md). Its `name` is the code
+ * too, so the message WebKit hands the app (`WKJavaScriptExceptionMessage`) reads `<code>: <message>`.
+ */
+export class BridgeError extends Error {
+  constructor(public code: string, message: string) {
+    super(message);
+    this.name = code;
+  }
+}
+
+function bridgeError(e: unknown): BridgeError {
+  if (e instanceof BridgeError) return e;
+  if (e instanceof ApiError) return new BridgeError(e.code, e.message);
+  if (e instanceof OfflineError) return new BridgeError("offline", "You appear to be offline.");
+  if (e instanceof PasskeyError) return new BridgeError(e.code, e.message);
+  return new BridgeError("failed", e instanceof Error ? e.message : "Something went wrong.");
+}
+
+type Args = Record<string, unknown>;
+
+function idOf(args: Args): string {
+  if (typeof args.id !== "string" || !args.id) throw new BridgeError("bad_request", "id must be a pile id.");
+  return args.id;
+}
+
+function providerOf(args: Args): ProviderId {
+  if (args.provider !== "hardcover" && args.provider !== "trakt") throw new BridgeError("bad_request", "provider must be hardcover or trakt.");
+  return args.provider;
+}
+
+// ---------------------------------------------------------------------------------------- state
+
+type BridgeState = {
+  /** Unsubscribes for the piles the app has open (it gets a `shelf` push for each change). */
+  open: Map<string, () => void>;
+  /** The app asked for the pile list: push it whenever it reloads. */
+  pushShelves: boolean;
+  /** The last of each push, so an unchanged value is not sent twice. */
+  last: Map<string, string>;
+  /** The account the open piles belong to. */
+  account: string | null;
+  teardown: (() => void)[];
+};
+
+let bridge: BridgeState | null = null;
+
+function push(message: { type: string } & Record<string, unknown>, dedupeKey?: string) {
+  if (dedupeKey && bridge) {
+    const json = JSON.stringify(message);
+    if (bridge.last.get(dedupeKey) === json) return;
+    bridge.last.set(dedupeKey, json);
+  }
+  void postNative(message);
+}
+
+function closeAll() {
+  if (!bridge) return;
+  for (const off of bridge.open.values()) off();
+  bridge.open.clear();
+}
+
+/** Resolve once the store has loaded its pile (or failed to). */
+function loaded(store: ReturnType<typeof shelfStore>): Promise<void> {
+  return new Promise((resolve) => {
+    let off: (() => void) | null = null;
+    let done = false;
+    const check = () => {
+      const s = store.snapshot();
+      if (done || (!s.payload && !s.loadError)) return;
+      done = true;
+      off?.();
+      resolve();
+    };
+    off = store.subscribe(check);
+    check();
+  });
+}
+
+/** Sign-out cleanup on this page, which stays open: the queue, the pile stores, the account. */
+async function forgetLocally() {
+  await forgetAccount();
+  resetStoreAccount();
+  closeAll();
+  forgetMe();
+}
+
+// ---------------------------------------------------------------------------------------- calls
+
+const PASSKEY_PURPOSES: PasskeyPurpose[] = ["login", "create", "add"];
+
+const calls: Record<string, (args: Args) => Promise<unknown>> = {
+  async me() {
+    const me = await loadMe(true);
+    if (me) return toMe(me);
+    // loadMe hides why it failed: tell signed out from offline.
+    try {
+      await get("/api/me");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        if (currentMe()) await forgetLocally();
+        return null;
+      }
+      const cached = currentMe();
+      if (cached) return toMe(cached);
+      throw e;
+    }
+    // It answered this time.
+    const again = await loadMe(true);
+    return again ? toMe(again) : null;
+  },
+
+  async shelves() {
+    if (bridge) bridge.pushShelves = true;
+    await freshShelves();
+    const { shelves, error } = shelvesState();
+    if (!shelves) throw new BridgeError("load_failed", error ?? "Your piles couldn't be loaded.");
+    return shelves.map(toSummary);
+  },
+
+  async openShelf(args) {
+    const id = idOf(args);
+    const store = shelfStore(id);
+    if (bridge && !bridge.open.has(id)) {
+      let seen = store.snapshot();
+      bridge.open.set(
+        id,
+        store.subscribe(() => {
+          const snap = store.snapshot();
+          if (snap === seen) return;
+          seen = snap;
+          push({ type: "shelf", id, view: toView(id, snap) });
+        }),
+      );
+    }
+    await loaded(store);
+    return toView(id, store.snapshot());
+  },
+
+  async closeShelf(args) {
+    const id = idOf(args);
+    bridge?.open.get(id)?.();
+    bridge?.open.delete(id);
+    return null;
+  },
+
+  async dispatch(args) {
+    const id = idOf(args);
+    const parsed = Action.safeParse(args.action);
+    if (!parsed.success) throw new BridgeError("bad_request", "action is not a valid action.");
+    return shelfStore(id).dispatch(parsed.data);
+  },
+
+  async startRound(args) {
+    const id = idOf(args);
+    const parsed = RoundRequest.safeParse(args.request);
+    if (!parsed.success) throw new BridgeError("bad_request", "request is not a valid round request.");
+    await shelfStore(id).startRound(parsed.data);
+    return null;
+  },
+
+  async quickSkip(args) {
+    await shelfStore(idOf(args)).quickSkip();
+    return null;
+  },
+
+  async undo(args) {
+    return shelfStore(idOf(args)).dispatch({ t: "undo" });
+  },
+
+  async reloadShelf(args) {
+    await shelfStore(idOf(args)).reload();
+    return null;
+  },
+
+  async sync(args) {
+    const provider = providerOf(args);
+    const start = args.start === true;
+    if (provider === "hardcover") void runSync(start).then(() => (syncState().status?.run?.phase === "done" ? reloadShelves() : undefined));
+    else void runTraktSync(start);
+    return null;
+  },
+
+  async signIn(args) {
+    const outcome = await signInOutcome(providerOf(args));
+    if (outcome !== "ok") return outcome;
+    return (await loadMe(true)) ? "signedIn" : "failed";
+  },
+
+  async link(args) {
+    const outcome = await linkOutcome(providerOf(args));
+    if (outcome !== "ok") return outcome;
+    await loadMe(true);
+    return "linked";
+  },
+
+  async passkey(args) {
+    const purpose = args.purpose as PasskeyPurpose;
+    if (!PASSKEY_PURPOSES.includes(purpose)) throw new BridgeError("bad_request", "purpose must be login, create or add.");
+    try {
+      await runPasskey(purpose);
+    } catch (e) {
+      return e instanceof PasskeyError ? e.code : "failed";
+    }
+    await loadMe(true);
+    return "ok";
+  },
+
+  async signOut() {
+    try {
+      await post("/api/logout");
+    } catch {
+      /* the cookie may already be gone; forget the account anyway */
+    }
+    await forgetLocally();
+    return null;
+  },
+
+  async setDisplayName(args) {
+    if (args.name !== null && typeof args.name !== "string") throw new BridgeError("bad_request", "name must be a string or null.");
+    const displayName = typeof args.name === "string" ? args.name.trim() || null : null;
+    await patch<{ displayName: string | null }>("/api/account", { displayName });
+    await loadMe(true);
+    return null;
+  },
+};
+
+export type BridgeCall = keyof typeof calls;
+
+export type SwipesortBridge = { call(name: string, args?: Args | null): Promise<unknown> };
+
+declare global {
+  interface Window {
+    swipesortBridge?: SwipesortBridge;
+  }
+}
+
+// ---------------------------------------------------------------------------------------- install
+
+/**
+ * Installs `window.swipesortBridge`, starts the pushes and tells the app it is ready. Idempotent:
+ * a second call keeps the first bridge. Returns `uninstallBridge`.
+ */
+export function installBridge(): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (bridge) return uninstallBridge;
+  const state: BridgeState = { open: new Map(), pushShelves: false, last: new Map(), account: null, teardown: [] };
+  bridge = state;
+
+  state.teardown.push(
+    onMeChange(() => {
+      const me = currentMe();
+      const id = me?.account.id ?? null;
+      // Another account (or none): the open piles belonged to the last one.
+      if (state.account && state.account !== id) closeAll();
+      state.account = id;
+      push({ type: "me", me: me ? toMe(me) : null }, "me");
+    }),
+    onShelvesChange(() => {
+      const { shelves } = shelvesState();
+      if (state.pushShelves && shelves) push({ type: "shelves", shelves: shelves.map(toSummary) }, "shelves");
+    }),
+    onSyncChange(() => push(syncPush("hardcover", syncState()), "sync:hardcover")),
+    onTraktSyncChange(() => push(syncPush("trakt", traktSyncState()), "sync:trakt")),
+  );
+  // Flush queued actions when the app comes back to the foreground.
+  const onVisible = () => {
+    if (document.visibilityState !== "visible" || !bridge) return;
+    for (const id of bridge.open.keys()) void shelfStore(id).flush();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  state.teardown.push(() => document.removeEventListener("visibilitychange", onVisible));
+
+  window.swipesortBridge = {
+    async call(name, args) {
+      const fn = Object.hasOwn(calls, name) ? calls[name] : null;
+      if (!fn) throw new BridgeError("unknown_call", `No bridge call named ${String(name)}.`);
+      try {
+        return await fn(args && typeof args === "object" ? args : {});
+      } catch (e) {
+        throw bridgeError(e);
+      }
+    },
+  };
+  void postNative({ type: "ready", version: BRIDGE_VERSION });
+  // Bind the store to the signed-in account (as the app shell's useMe does), so the offline queue
+  // replays for the right account before the app asks for anything.
+  void loadMe();
+  return uninstallBridge;
+}
+
+export function uninstallBridge() {
+  if (!bridge) return;
+  closeAll();
+  bridge.teardown.forEach((off) => off());
+  bridge = null;
+  if (typeof window !== "undefined") delete window.swipesortBridge;
+}
+
+/** The page at /native/bridge: installs the bridge and renders nothing. */
+export function NativeBridge(): null {
+  useEffect(() => {
+    installBridge();
+  }, []);
+  return null;
+}

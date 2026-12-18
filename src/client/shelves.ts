@@ -42,6 +42,21 @@ export function reloadShelves(): Promise<void> {
   return s.loading;
 }
 
+/** Reload from the server now: a load already in flight may predate a change, so wait for it and load again. */
+export async function freshShelves(): Promise<void> {
+  if (s.loading) await s.loading;
+  return reloadShelves();
+}
+
+/** The loaded pile list (null until it loads) and its error, for code outside React. */
+export const shelvesState = () => ({ shelves: s.shelves, error: s.error });
+
+/** Called whenever the pile list reloads or resets. Returns an unsubscribe. */
+export function onShelvesChange(fn: () => void): () => void {
+  s.listeners.add(fn);
+  return () => void s.listeners.delete(fn);
+}
+
 export function useShelves() {
   const shelves = useSyncExternalStore(
     (fn) => {
