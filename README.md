@@ -98,17 +98,17 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 
 ## Deploying (Vercel + Neon)
 
-Production is `https://swipesort.net` (`www` redirects to it). Staging is the protected Preview alias `swipesort-staging-spencers-projects-19cee858.vercel.app`.
+Production is `https://swipesort.net` (`www` redirects to it). Staging is `https://staging.swipesort.net` (Vercel Preview, branch `dev`): public so the staging iOS app and Apple's domain association checks can reach it, but marked `noindex` and labelled "Staging" by the wordmark. Its data, encryption key and OAuth apps are separate from production.
 
 Releases go through Git. The Vercel project is connected to the repository and deploys exactly two branches:
 
-- **`dev` → staging.** Feature branches are cut from `dev` and merged into it by pull request (squash or rebase; no merge commits). Every push to `dev` builds a Preview deployment, served at the staging address behind Vercel login.
+- **`dev` → staging.** Feature branches are cut from `dev` and merged into it by pull request (squash or rebase; no merge commits). Every push to `dev` builds a Preview deployment, served at `staging.swipesort.net`.
 - **`main` → production.** Release by fast-forwarding `main` to a `dev` commit whose CI is green: `git push origin dev:main`. `main` and `dev` never diverge.
 - **CI** (`.github/workflows/ci.yml`) runs typecheck, tests and build on every pull request and push to `main` or `dev`; both branches require it. Other branches never deploy (`vercel.json` `git.deploymentEnabled`).
 
 - **Pick the public origin once.** Passkeys are bound to the hostname of `APP_ORIGIN`, so moving to another address later strands every account whose only sign-in is a passkey. Register each provider's OAuth client against that exact origin.
 - **Keep Preview and Production fully separate:** their own Neon database, their own `TOKEN_KEY` (never reused or copied between environments or from a local install) and their own OAuth clients with their own redirect URIs. Never copy a local database, sessions, passkeys or grants into either.
-- **Staging is protected.** Preview deployments sit behind Vercel Authentication (Standard Protection). A protected Preview is for checking the build and the sign-in flows with your own accounts; it is not proof that the public can use the providers.
+- **Staging is public but separate.** Vercel's Standard Protection covers `*.vercel.app` deployment URLs; custom domains like `staging.swipesort.net` are reachable without a Vercel login. Staging has its own database, `TOKEN_KEY`, Hardcover app and redirect URIs.
 - Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
 - **Build guard.** `pnpm build` first runs `scripts/check-deployment.ts`. Locally it does nothing. On Vercel it stops the build unless `APP_ORIGIN` is a bare `https://` origin, `DATABASE_URL` is a remote Postgres URL with `sslmode=require`, `TOKEN_KEY` is 32 base64 bytes, the provider settings are well formed and no test stub flag is set. A **Production** build also needs both Hardcover and Trakt configured and `SWIPESORT_RELEASE_READY=1`.
 - **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only once the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
