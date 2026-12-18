@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
 import { TIERS } from "@/domain/types";
@@ -236,6 +236,30 @@ describe("My tiers", () => {
     expect(document.querySelector(".action-sheet")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("ignores the contextmenu event Android raises at the end of a touch long press, but not a mouse right-click after it", () => {
+    setup();
+    const tile = screen.getByRole("button", { name: "Book 4, Author 4" });
+    fireEvent.pointerDown(tile, { pointerId: 1, pointerType: "touch" });
+    const touchEvent = fireEvent.contextMenu(tile, { clientX: 40, clientY: 40 });
+    expect(touchEvent).toBe(false);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.querySelector(".action-sheet")).toBeNull();
+    fireEvent.pointerUp(tile, { pointerId: 1, pointerType: "touch" });
+    fireEvent.pointerDown(tile, { pointerId: 2, pointerType: "mouse" });
+    fireEvent.contextMenu(tile, { clientX: 40, clientY: 40 });
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("ignores contextmenu while a drag is under way", async () => {
+    setup();
+    const tile = screen.getByRole("button", { name: "Book 4, Author 4" });
+    tile.focus();
+    await act(async () => void fireEvent.keyDown(tile, { code: "Space", key: " " }));
+    fireEvent.contextMenu(tile, { clientX: 40, clientY: 40 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => void fireEvent.keyDown(tile, { code: "Escape", key: "Escape" }));
   });
 
   it("starts Quick tier from the shared toolbar", () => {

@@ -9,7 +9,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
-import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
+import { DRAG_INSTRUCTIONS, isDragActive, setDragActive } from "./dragState";
 import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
@@ -379,6 +379,7 @@ function UnplacedTray({ keys, snap, selected, dragging, onTile, menu, noun }: La
 function Tile({ entity, selected, dimmed, onClick, menu }: { entity: Entity; selected: boolean; dimmed: boolean; onClick: (shift: boolean) => void; menu: ItemMenuHandlers }) {
   const drag = useDraggable({ id: entity.key });
   const drop = useDroppable({ id: `tile:${entity.key}` });
+  const pointer = useRef("");
   return (
     <button
       ref={(n) => {
@@ -387,7 +388,15 @@ function Tile({ entity, selected, dimmed, onClick, menu }: { entity: Entity; sel
       }}
       {...drag.listeners}
       {...drag.attributes}
-      onContextMenu={menu.onContextMenu}
+      onPointerDownCapture={(e) => {
+        pointer.current = e.pointerType;
+      }}
+      onContextMenu={(e) => {
+        // Android raises contextmenu at the end of a long press: that is the start of a touch drag (or just a
+        // press), not a request for the menu, which a finger reaches through the selection bar instead.
+        if (pointer.current === "touch" || (e.nativeEvent as PointerEvent).pointerType === "touch" || isDragActive()) return e.preventDefault();
+        menu.onContextMenu(e);
+      }}
       onKeyDown={(e) => {
         menu.onKeyDown(e);
         if (!e.defaultPrevented) drag.listeners?.onKeyDown?.(e);
