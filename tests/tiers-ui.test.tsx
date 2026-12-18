@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { Tiers, type TiersProps } from "@/ui/Tiers";
-import { FakeServer, installDomPolyfills, KEYS, makeSnapshot } from "./ui-support";
+import { FakeServer, installDomPolyfills, KEYS, makeSnapshot, PHONE, resetViewport, setViewport } from "./ui-support";
 
 installDomPolyfills();
 
@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", new FakeServer().fetch);
 });
 afterEach(() => {
+  resetViewport();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -201,6 +202,40 @@ describe("My tiers", () => {
     expect(screen.getByRole("heading", { name: /No tier yet/ }).textContent).toContain("0");
     expect(screen.getByText("Everything has a tier.")).toBeTruthy();
     expect(screen.getByRole("region", { name: "No tier yet, 0 books" })).toBeTruthy();
+  });
+
+  it("moves a tile to a tier from its menu, the way to move it without dragging", () => {
+    const { props } = setup();
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Book 4, Author 4" }), { clientX: 40, clientY: 40 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to B tier" }));
+    expect(props.onTier).toHaveBeenCalledWith(["b:4"], "B");
+  });
+
+  it("opens the same menu from the keyboard, and moves the whole selection when the tile is part of it", () => {
+    const { props } = setup({ selected: ["b:1", "b:4"] });
+    const tile = screen.getByRole("button", { name: "Book 4, Author 4" });
+    tile.focus();
+    fireEvent.keyDown(tile, { key: "ContextMenu" });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to no tier" }));
+    expect(props.onTier).toHaveBeenCalledWith(["b:1", "b:4"], null);
+    expect(props.setSelected).toHaveBeenCalledWith([]);
+  });
+
+  it("offers Details in the tile menu", () => {
+    const { props } = setup();
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Book 2, Author 2" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Details" }));
+    expect(props.onInspect).toHaveBeenCalledWith("b:2");
+  });
+
+  it("the menu is an action sheet on a phone", () => {
+    setViewport(PHONE);
+    setup();
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Book 4, Author 4" }));
+    expect(document.querySelector(".action-sheet")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("starts Quick tier from the shared toolbar", () => {

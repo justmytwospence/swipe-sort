@@ -339,6 +339,8 @@
   color: var(--ink);
 }
 .row-book {
+  /* A long press opens the row's menu: no iOS callout over it. */
+  -webkit-touch-callout: none;
   display: flex;
   align-items: center;
   gap: 12px;
