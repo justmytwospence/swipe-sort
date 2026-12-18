@@ -8,7 +8,3 @@ minimumReleaseAgeExclude:
   - "papaparse@5.7.2"
   - "read-excel-file@9.3.29"
   - "@types/papaparse@5.5.3"
-# Capacitor 9.2.0 (the iOS shell), released 2026-12-11.
-  - "@capacitor/cli@9.2.0"
-  - "@capacitor/core@9.2.0"
-  - "@capacitor/ios@9.2.0"
