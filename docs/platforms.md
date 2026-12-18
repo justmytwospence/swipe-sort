@@ -108,6 +108,9 @@ The shells are deliberately thin. Each item is something a web page cannot do or
   2. The system browser completes the provider's consent. Our callback verifies state and binding, exchanges the code, identifies the account, and seals the result in `auth_handoffs` for 60 seconds instead of setting a session.
   3. The callback redirects to `swipesort://auth?code=…` (`swipesort-staging://` for staging). The app catches it, closes the sheet, and the web view calls `POST /api/auth/handoff` with the code.
   4. That request, from the web view with its own cookies, finishes the login or link with the usual session-binding checks. Codes are single use.
+     - A code is 32 random bytes, stored only as a hash, valid for 60 seconds and deleted when read, whatever the outcome. A refused code (unknown, expired, replayed) is a `400 invalid_code`; a link code redeemed from any session but the one that started the link is a `403 switched`. Provider-level outcomes (identity already taken, disconnected) come back as `200 { returnTo }` pointing at the same page and query the web flow redirects to.
+     - A link starts with `POST /api/account/link/:provider { native }`, which returns `{ url }` for `/api/auth/native/link?ticket=…`: a one-time, 60-second ticket bound to the account and session. Opening it in the system browser sets that browser's `bs_oauth` cookie and redirects to the provider.
+     - The return scheme comes from `APP_ORIGIN` (`swipesort`, or `swipesort-staging` on a `staging.` host); `NATIVE_URL_SCHEME` overrides it. Errors return to `<scheme>://auth?error=<reason>`.
 - **Haptics:** comparison choice, tier assignment, undo, round finished, drag pick-up and drop.
 - **Share:** the system share sheet.
 - **Back:** iOS edge swipe-back; Android predictive back forwarded from the shell.
