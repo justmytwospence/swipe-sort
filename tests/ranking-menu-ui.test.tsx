@@ -50,6 +50,12 @@ function ranking() {
 const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 
 describe("Ranking rows", () => {
+  it("places virtual rows with `top`, not a transform (dnd-kit measures a dragged row without its transform)", () => {
+    ranking();
+    const rows = [...document.querySelectorAll<HTMLElement>(".rank-row")];
+    expect(rows.map((r) => [r.style.top, r.style.transform])).toEqual([["0px", ""], ["64px", ""], ["128px", ""], ["192px", ""]]);
+  });
+
   it("each row's drag handle can be reached with Tab (keyboard drag needs a focusable handle)", () => {
     const { snap } = ranking();
     const handle = screen.getByRole("button", { name: `Drag ${snap.entities.get(snap.projection!.order[0])!.name}` });

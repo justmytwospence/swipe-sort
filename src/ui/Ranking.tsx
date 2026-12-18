@@ -192,7 +192,7 @@ export function Ranking(p: RankingProps) {
                   selected={p.selected.includes(k)}
                   dragDisabled={!!q}
                   dimmed={!!dragging && dragIds(dragging).includes(k)}
-                  style={{ transform: `translateY(${v.start - virt.options.scrollMargin}px)` }}
+                  style={{ top: v.start - virt.options.scrollMargin }}
                   onToggle={(shift) => toggle(k, v.index, shift)}
                   onInspect={() => p.onInspect(k)}
                   menu={itemMenu.bind(k)}
