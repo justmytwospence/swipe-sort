@@ -11,7 +11,8 @@ import { hasWatchStatus, isSpecial, mediaTitle, watchStatusesFor, type MediaItem
 import { CLASSIFICATION_LABEL, CLASSIFICATIONS, FORM_LABEL, FORMS, STATUS_LABEL, type Book, type Classification, type Form, type Provenance, type WatchStatus } from "@/domain/types";
 import { copyForUnit, WATCH_STATUS_LABEL } from "./copy";
 import { Cover } from "./Cover";
-import { Dialog, useMedia, useToast } from "./primitives";
+import { useSizeClass } from "./adaptive";
+import { Dialog, useToast } from "./primitives";
 import "./library.css";
 
 // ---------------------------------------------------------------- virtual cover wall
@@ -626,7 +627,7 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
   const { books: all, loaded, error } = useLibrary();
   const books: Book[] = all;
   const router = useRouter();
-  const phone = useMedia("(max-width: 760px)");
+  const phone = useSizeClass() === "compact";
   const gutter = useGutter(phone);
   const [q, setQ] = useState("");
   const dq = useDeferredValue(q);
@@ -962,7 +963,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
   const screen = unit !== "item";
   const sorts = screen ? MEDIA_SORTS : FILE_SORTS;
   const router = useRouter();
-  const phone = useMedia("(max-width: 760px)");
+  const phone = useSizeClass() === "compact";
   const gutter = useGutter(phone);
   const [q, setQ] = useState("");
   const dq = useDeferredValue(q);
