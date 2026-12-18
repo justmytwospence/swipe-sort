@@ -12,3 +12,8 @@ capacitor-cordova-ios-plugins
 App/App/capacitor.config.json
 App/App/config.xml
 
+# fastlane output (ios/fastlane/Fastfile)
+build
+fastlane/report.xml
+fastlane/README.md
+fastlane/test_output
