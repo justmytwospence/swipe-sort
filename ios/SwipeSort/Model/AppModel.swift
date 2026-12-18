@@ -86,8 +86,11 @@ final class AppModel {
             if openCounts[id, default: 0] > 0 || views[id] != nil { views[id] = view }
             mirror(view)
         case let .sync(provider, status):
+            let finished = syncing[provider]?.running == true && !status.running
             syncing[provider] = status
-            if !status.running { Task { await refreshShelves() } }
+            // An import that just finished can change the piles. Not every idle push: signing out
+            // pushes one too, and the list would then fail as unauthorized.
+            if finished, phase == .signedIn { Task { await refreshShelves() } }
         }
     }
 
@@ -182,6 +185,7 @@ final class AppModel {
     }
 
     func refreshShelves() async {
+        guard phase == .signedIn else { return }
         await run {
             let list = try await self.bridge.shelves()
             self.setShelves(list)
