@@ -1,7 +1,6 @@
-# Builds the iOS shell and uploads it to TestFlight. Run by .github/workflows/ios.yml after
-# `npx cap sync ios`; see docs/platforms.md ("Native builds"). Locally (with Xcode):
+# Builds the native iOS app (ios/SwipeSort.xcodeproj) and uploads it to TestFlight. Run by
+# .github/workflows/ios.yml; see docs/platforms.md ("Native builds"). Locally (with Xcode):
 #   ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_….p8 \
-#     CAP_SERVER_URL=https://staging.swipesort.net npx cap sync ios && \
 #     (cd ios && bundle exec fastlane beta configuration:Staging)
 #
 # Signing is cloud-managed: xcodebuild gets the App Store Connect API key and
@@ -16,14 +15,14 @@ require "uri"
 
 default_platform(:ios)
 
-# The GitHub Actions variable APPLE_TEAM_ID, else the team in ios/App/Config/Shared.xcconfig.
+# The GitHub Actions variable APPLE_TEAM_ID, else the team in ios/Config/Shared.xcconfig.
 TEAM_ID = ENV["APPLE_TEAM_ID"].to_s.empty? ? "H85BMD57JA" : ENV["APPLE_TEAM_ID"]
 
-# Settings from ios/App/Config/<configuration>.xcconfig (and the Shared.xcconfig it includes).
+# Settings from ios/Config/<configuration>.xcconfig (and the Shared.xcconfig it includes).
 def xcconfig(ios, configuration)
   settings = {}
   ["Shared", configuration].each do |name|
-    File.foreach(File.join(ios, "App", "Config", "#{name}.xcconfig")) do |line|
+    File.foreach(File.join(ios, "Config", "#{name}.xcconfig")) do |line|
       next unless (m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/))
       settings[m[1]] = m[2]
     end
@@ -78,14 +77,6 @@ platform :ios do
     bundle_id = settings.fetch("PRODUCT_BUNDLE_IDENTIFIER")
     host = settings.fetch("SWIPESORT_HOST")
 
-    # The synced Capacitor config must load the site this app is associated with: a staging app
-    # pointed at production (or the reverse) would break passkeys and sign-in.
-    cap = JSON.parse(File.read(File.join(ios, "App", "App", "capacitor.config.json")))
-    server = cap.dig("server", "url").to_s
-    unless URI(server).host == host && server.start_with?("https://")
-      UI.user_error!("capacitor.config.json loads #{server.inspect}, but #{configuration} is for https://#{host}. Run CAP_SERVER_URL=https://#{host} npx cap sync ios.")
-    end
-
     key_path = File.expand_path(ENV.fetch("ASC_KEY_PATH"))
     key_id = ENV.fetch("ASC_KEY_ID")
     issuer_id = ENV.fetch("ASC_ISSUER_ID")
@@ -99,8 +90,8 @@ platform :ios do
     auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
     ipa = begin
       build_app(
-        project: File.join(ios, "App", "App.xcodeproj"),
-        scheme: "App",
+        project: File.join(ios, "SwipeSort.xcodeproj"),
+        scheme: "SwipeSort",
         configuration: configuration,
         # gym passes xcargs to the export too, so the key reaches both steps once.
         xcargs: "#{auth} DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
