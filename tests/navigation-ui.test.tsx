@@ -353,6 +353,29 @@ describe("Account connections", () => {
     expect(fetch.mock.calls.some(([u]) => String(u) === "/api/logout")).toBe(false);
   });
 
+  it("in the iOS app, connecting opens the system sign-in sheet and backing out re-enables Connect", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      void input;
+      void init;
+      return json(200, { url: `${window.location.origin}/api/auth/native/link?ticket=t` });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const open = vi.fn(async () => Promise.reject(new Error("cancelled")));
+    document.documentElement.dataset.platform = "ios";
+    Object.assign(window, { Capacitor: { Plugins: { AuthSession: { open } } } });
+    try {
+      render(<Account />);
+      const connect = within(row("trakt")).getByRole("button", { name: "Connect Trakt" }) as HTMLButtonElement;
+      fireEvent.click(connect);
+      await waitFor(() => expect(open).toHaveBeenCalledWith({ url: `${window.location.origin}/api/auth/native/link?ticket=t` }));
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ native: "ios" });
+      await waitFor(() => expect(connect.disabled).toBe(false));
+    } finally {
+      delete document.documentElement.dataset.platform;
+      Reflect.deleteProperty(window, "Capacitor");
+    }
+  });
+
   it("a Trakt-only account is offered Hardcover the same way", () => {
     me = meWith({ state: "none" }, { state: "connected" });
     render(<Account />);

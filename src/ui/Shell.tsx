@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Library, LibraryBig, CircleUser, RefreshCw } from "lucide-react";
 import { reloadLibrary, useAutoSync, useMe, useSync } from "@/client/library";
+import { onSignInClick, signInPath } from "@/client/signin";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { useTraktAutoSync, useTraktSync } from "@/client/trakt";
 import { accountName } from "./accountName";
@@ -172,7 +173,7 @@ function HardcoverBanner() {
       <div className="banner" role="status">
         <span>SwipeSort lost access to your Hardcover library. Your piles are safe.</span>
         <span className="spacer" />
-        <a className="btn small brass" href="/api/auth/start">
+        <a className="btn small brass" href={signInPath("hardcover")} onClick={onSignInClick("hardcover")}>
           Reconnect Hardcover
         </a>
       </div>

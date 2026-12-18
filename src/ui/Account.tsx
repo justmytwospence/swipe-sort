@@ -4,6 +4,7 @@ import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
 import { api, ApiError, del, patch, post } from "@/client/api";
 import { loadMe, useMe, useSync, type Connection, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
+import { linkProvider, onSignInClick, signInPath } from "@/client/signin";
 import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
 import { useTraktSync } from "@/client/trakt";
@@ -56,7 +57,6 @@ const KEYS: { title: string; rows: [string[], string][] }[] = [
 ];
 
 const LABEL: Record<ProviderId, string> = { hardcover: "Hardcover", trakt: "Trakt" };
-const START: Record<ProviderId, string> = { hardcover: "/api/auth/start?return=/account", trakt: "/api/auth/trakt/start?return=/account" };
 /** What each service brings, shown as the connection row's heading. */
 const DESCRIBE: Record<ProviderId, string> = { hardcover: "Hardcover · Books", trakt: "Trakt · Movies and TV" };
 /** For whoever runs the server: what to set when a service isn't configured. */
@@ -392,7 +392,7 @@ function Reauth({ me, text, next }: { me: Me; text?: string; next?: ProviderId }
           </button>
         )}
         {providers.map((p) => (
-          <a key={p} className="btn small" href={START[p]} onClick={() => rememberNextLink(next)}>
+          <a key={p} className="btn small" href={signInPath(p, "/account")} onClick={onSignInClick(p, "/account", () => rememberNextLink(next))}>
             Sign in again with {LABEL[p]}
           </a>
         ))}
@@ -517,8 +517,8 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
     setBusy(true);
     setError(null);
     try {
-      const { url } = await post<{ url: string }>(`/api/account/link/${provider}`, {});
-      window.location.assign(url);
+      // The page moves on to the provider, or stays when the user backs out of the system sheet.
+      if ((await linkProvider(provider)) === "cancelled") setBusy(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "reauth") setReauth("connect");
       else setError(e instanceof Error ? e.message : `Couldn't connect ${label}.`);
@@ -570,7 +570,7 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
         </div>
         <div className="account-actions inline">
           {c.state === "reconnect" && c.available && (
-            <a className="btn small brass" href={START[provider]}>
+            <a className="btn small brass" href={signInPath(provider, "/account")} onClick={onSignInClick(provider, "/account")}>
               Reconnect {label}
             </a>
           )}
