@@ -10,11 +10,15 @@ export function Mark({ size = 20 }: { size?: number }) {
   );
 }
 
+/** Vercel exposes the environment at build time; Preview is staging. */
+const STAGING = process.env.NEXT_PUBLIC_VERCEL_ENV === "preview";
+
 export function Wordmark({ href = "/", className = "" }: { href?: string; className?: string }) {
   return (
     <Link href={href} className={`wordmark ${className}`} aria-label="SwipeSort home">
       <Mark />
       <span className="wordmark-text">SwipeSort</span>
+      {STAGING && <span className="wordmark-env">Staging</span>}
     </Link>
   );
 }
