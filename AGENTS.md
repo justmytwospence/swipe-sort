@@ -19,6 +19,10 @@ Rank books, movies, TV and imported lists with head-to-head comparisons. Next.js
 
 Desktop, mobile web, the PWA and the native apps share one web core. Read `docs/platforms.md` before adding breakpoints, device checks, gestures or native features: layout follows size classes, affordances follow input capability, and only `src/client/native.ts` knows the platform.
 
+## Testing on a phone
+
+When an iOS change is ready to test, put it on TestFlight; don't stop at simulator screenshots and ask first. Merging to `dev` uploads SwipeSort Staging automatically when `ios/**` changes (`.github/workflows/ios.yml`); for web-only changes the installed app picks them up from staging on next launch. Check screens in the simulator before merging, then ship the build and say which build number to install.
+
 ## Working here
 
 - Run `pnpm typecheck` and `pnpm test` before pushing.
