@@ -31,6 +31,8 @@ export type Config = {
   provider: Provider;
   traktApi: TraktEndpoints;
   secureCookies: boolean;
+  /** URL scheme the native apps register; the system browser returns to `<scheme>://auth`. */
+  nativeScheme: string;
 };
 
 /** Safe, public flags: which sign-in providers this deployment offers. */
@@ -92,6 +94,18 @@ function traktFor(env: NodeJS.ProcessEnv): TraktEndpoints {
 
 const value = (env: NodeJS.ProcessEnv, k: string) => env[k]?.trim() || "";
 
+const BROWSER_SCHEMES = new Set(["http", "https", "javascript", "data", "file", "blob", "about", "ftp"]);
+
+/** `swipesort` in production, `swipesort-staging` on staging (chosen by APP_ORIGIN); NATIVE_URL_SCHEME overrides. */
+function nativeSchemeFor(env: NodeJS.ProcessEnv, origin: string): string {
+  const override = value(env, "NATIVE_URL_SCHEME").toLowerCase();
+  if (override) {
+    if (!/^[a-z][a-z0-9+.-]{0,31}$/.test(override) || BROWSER_SCHEMES.has(override)) throw new ConfigError("NATIVE_URL_SCHEME is malformed");
+    return override;
+  }
+  return new URL(origin).hostname.startsWith("staging.") ? "swipesort-staging" : "swipesort";
+}
+
 let cached: Config | null = null;
 
 export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -115,6 +129,7 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
     provider: providerFor(env),
     traktApi: traktFor(env),
     secureCookies: origin.startsWith("https://"),
+    nativeScheme: nativeSchemeFor(env, origin),
   };
   if (env === process.env) cached = cfg;
   return cfg;

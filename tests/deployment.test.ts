@@ -32,6 +32,15 @@ describe("checkDeployment", () => {
     expect(checkDeployment(preview(providers))).toEqual([]);
   });
 
+  it("accepts well-formed native settings and flags malformed ones, naming settings only", () => {
+    const good = { APPLE_APP_IDS: "ABCDE12345.net.swipesort.app,ABCDE12345.net.swipesort.app.staging", ANDROID_ASSET_LINKS: "[]", NATIVE_URL_SCHEME: "swipesort-staging" };
+    expect(checkDeployment(preview(good))).toEqual([]);
+    expect(checkDeployment(preview({ APPLE_APP_IDS: "nope" }))).toEqual(["APPLE_APP_IDS must be comma-separated TEAMID.bundle.id values"]);
+    expect(checkDeployment(preview({ ANDROID_ASSET_LINKS: "{" }))).toEqual(["ANDROID_ASSET_LINKS must be a JSON array"]);
+    expect(checkDeployment(preview({ ANDROID_ASSET_LINKS: "{}" }))).toEqual(["ANDROID_ASSET_LINKS must be a JSON array"]);
+    expect(checkDeployment(preview({ NATIVE_URL_SCHEME: "https" }))).toEqual(["NATIVE_URL_SCHEME is malformed"]);
+  });
+
   it("rejects missing or malformed keys", () => {
     expect(checkDeployment(preview({ TOKEN_KEY: undefined }))).toContain("TOKEN_KEY is missing");
     expect(checkDeployment(preview({ TOKEN_KEY: Buffer.alloc(16).toString("base64") }))).toContain("TOKEN_KEY must be 32 random bytes, base64-encoded");

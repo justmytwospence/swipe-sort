@@ -4,6 +4,8 @@
 // approved public access. Messages name settings only, never their values.
 import { fileURLToPath } from "node:url";
 
+const APPLE_APP_ID = /^[A-Z0-9]{10}\.[A-Za-z0-9][A-Za-z0-9.-]*$/;
+const BROWSER_SCHEMES = new Set(["http", "https", "javascript", "data", "file", "blob", "about", "ftp"]);
 const TRAKT_ID = /^[A-Za-z0-9_-]{16,128}$/;
 export type Env = Record<string, string | undefined>;
 
@@ -50,6 +52,25 @@ function checkTokenKey(raw: string): string | null {
   return null;
 }
 
+function checkNative(env: Env): string[] {
+  const out: string[] = [];
+  const ids = value(env, "APPLE_APP_IDS");
+  if (ids && !ids.split(",").every((id) => APPLE_APP_ID.test(id.trim()))) out.push("APPLE_APP_IDS must be comma-separated TEAMID.bundle.id values");
+  const links = value(env, "ANDROID_ASSET_LINKS");
+  if (links) {
+    let ok = false;
+    try {
+      ok = Array.isArray(JSON.parse(links));
+    } catch {
+      /* reported below */
+    }
+    if (!ok) out.push("ANDROID_ASSET_LINKS must be a JSON array");
+  }
+  const scheme = value(env, "NATIVE_URL_SCHEME").toLowerCase();
+  if (scheme && (!/^[a-z][a-z0-9+.-]{0,31}$/.test(scheme) || BROWSER_SCHEMES.has(scheme))) out.push("NATIVE_URL_SCHEME is malformed");
+  return out;
+}
+
 export function checkDeployment(env: Env): string[] {
   if (!env.VERCEL) return [];
   const target = env.VERCEL_ENV === "production" ? "production" : "preview";
@@ -64,6 +85,7 @@ export function checkDeployment(env: Env): string[] {
   if (!!hcId !== !!hcSecret) problems.push("HARDCOVER_CLIENT_ID and HARDCOVER_CLIENT_SECRET must be set together");
   const trakt = value(env, "TRAKT_CLIENT_ID");
   if (trakt && !TRAKT_ID.test(trakt)) problems.push("TRAKT_CLIENT_ID is malformed");
+  problems.push(...checkNative(env));
   for (const flag of TEST_FLAGS) if (env[flag]) problems.push(`${flag} must not be set on Vercel`);
   if (target === "production") {
     if (!hcId) problems.push("Production needs Hardcover: set HARDCOVER_CLIENT_ID and HARDCOVER_CLIENT_SECRET");
