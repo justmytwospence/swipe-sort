@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
-// The native bridge and the platform attributes. On the web every call falls back; with the shell's
-// `window.Capacitor` the same calls reach its plugins, defensively.
+// The native services and the platform attributes. On the web every call falls back; in the app the
+// same calls become messages to its `window.webkit.messageHandlers.swipesort` handler, defensively.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { haptic, NATIVE_UA, nativeAuthPlatform, openAuthSession, platform, platformFromUserAgent, share, shellFor, statusBar } from "@/client/native";
+import { haptic, NATIVE_UA, nativeAuthPlatform, nativeScheme, openAuthSession, platform, platformFromUserAgent, postNative, share, shellFor, statusBar } from "@/client/native";
 import { themeBootstrap } from "@/ui/appearance";
 
-type Plugins = Record<string, Record<string, ReturnType<typeof vi.fn>>>;
+type Message = { type: string } & Record<string, unknown>;
 const root = document.documentElement;
 const setPlatform = (p?: string) => (p ? (root.dataset.platform = p) : delete root.dataset.platform);
-const capacitor = (plugins: Plugins) => Object.assign(window, { Capacitor: { Plugins: plugins } });
+/** The app's reply-capable message handler, answering each message with `reply`. */
+const app = (reply: (m: Message) => unknown = () => null) => {
+  const postMessage = vi.fn(async (m: Message) => reply(m));
+  Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage } } } });
+  return postMessage;
+};
 
 beforeEach(() => setPlatform());
 afterEach(() => {
-  Reflect.deleteProperty(window, "Capacitor");
+  Reflect.deleteProperty(window, "webkit");
   Reflect.deleteProperty(navigator, "share");
   Reflect.deleteProperty(navigator, "clipboard");
   setPlatform();
@@ -69,37 +74,50 @@ describe("the head bootstrap sets data-platform and data-shell before paint", ()
 });
 
 describe("haptic", () => {
-  it("does nothing on the web, even when a bridge happens to exist", () => {
-    const impact = vi.fn();
-    capacitor({ Haptics: { impact } });
+  it("does nothing on the web, even when a handler happens to exist", () => {
+    const post = app();
     haptic("impact");
-    expect(impact).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 
-  it("maps each kind onto the Haptics plugin in a native shell", async () => {
+  it("sends each kind to the app", async () => {
     setPlatform("ios");
-    const h = { impact: vi.fn(), notification: vi.fn(), selectionStart: vi.fn(), selectionChanged: vi.fn(), selectionEnd: vi.fn() };
-    capacitor({ Haptics: h });
+    const post = app();
     haptic("impact");
     haptic("success");
     haptic("warning");
     haptic("select");
-    await vi.waitFor(() => expect(h.selectionEnd).toHaveBeenCalled());
-    expect(h.impact).toHaveBeenCalledWith({ style: "MEDIUM" });
-    expect(h.notification).toHaveBeenNthCalledWith(1, { type: "SUCCESS" });
-    expect(h.notification).toHaveBeenNthCalledWith(2, { type: "WARNING" });
-    expect(h.selectionStart).toHaveBeenCalled();
-    expect(h.selectionChanged).toHaveBeenCalled();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+    expect(post.mock.calls.map(([m]) => m)).toEqual([
+      { type: "haptic", kind: "impact" },
+      { type: "haptic", kind: "success" },
+      { type: "haptic", kind: "warning" },
+      { type: "haptic", kind: "select" },
+    ]);
   });
 
-  it("never throws when the bridge, the plugin or the call is missing or fails", async () => {
+  it("never throws when the handler is missing or fails", async () => {
     setPlatform("android");
     expect(() => haptic("impact")).not.toThrow();
-    capacitor({});
+    Object.assign(window, { webkit: { messageHandlers: {} } });
     expect(() => haptic("success")).not.toThrow();
-    capacitor({ Haptics: { impact: vi.fn(() => Promise.reject(new Error("no haptics engine"))) } });
+    app(() => Promise.reject(new Error("no haptics engine")));
+    expect(() => haptic("impact")).not.toThrow();
+    Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage: () => { throw new Error("sync throw"); } } } } });
     expect(() => haptic("impact")).not.toThrow();
     await Promise.resolve();
+  });
+});
+
+describe("postNative", () => {
+  it("reports a missing handler, the reply, or a rejection", async () => {
+    expect(await postNative({ type: "haptic", kind: "select" })).toEqual({ kind: "missing" });
+    app(() => "shared");
+    expect(await postNative({ type: "share", url: "https://x" })).toEqual({ kind: "ok", reply: "shared" });
+    app(() => undefined);
+    expect(await postNative({ type: "theme", theme: "dark" })).toEqual({ kind: "ok", reply: null });
+    app(() => Promise.reject(new Error("nope")));
+    expect(await postNative({ type: "theme", theme: "dark" })).toEqual({ kind: "error" });
   });
 });
 
@@ -134,92 +152,97 @@ describe("share", () => {
     expect(await share(data)).toBe("failed");
   });
 
-  it("hands the link to the system share sheet in a native shell", async () => {
+  it("hands the link to the system share sheet in the app", async () => {
     setPlatform("ios");
-    const nativeShare = vi.fn(async () => undefined);
-    capacitor({ Share: { share: nativeShare } });
+    const post = app(() => "shared");
     const nav = vi.fn();
     Object.assign(navigator, { share: nav });
     expect(await share(data)).toBe("shared");
-    expect(nativeShare).toHaveBeenCalledWith(data);
+    expect(post).toHaveBeenCalledWith({ type: "share", ...data });
     expect(nav).not.toHaveBeenCalled();
   });
 
-  it("treats a rejected native share (the user dismissing it) as cancelled: no second share, no copy", async () => {
+  it("treats a dismissed or rejected native share as cancelled: no second share, no copy", async () => {
     setPlatform("android");
     const writeText = vi.fn(async () => undefined);
     const nav = vi.fn(async () => undefined);
     Object.assign(navigator, { share: nav, clipboard: { writeText } });
-    capacitor({ Share: { share: vi.fn(async () => Promise.reject(new Error("Share canceled"))) } });
+    app(() => "cancelled");
+    expect(await share(data)).toBe("cancelled");
+    app(() => Promise.reject(new Error("Share canceled")));
     expect(await share(data)).toBe("cancelled");
     expect(nav).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
   });
 
-  it("falls back to navigator.share, then the clipboard, only when the native bridge is missing", async () => {
+  it("falls back to navigator.share, then the clipboard, only when the app's handler is missing", async () => {
     setPlatform("ios");
     const nav = vi.fn(async () => undefined);
     Object.assign(navigator, { share: nav });
-    capacitor({});
+    Object.assign(window, { webkit: { messageHandlers: {} } });
     expect(await share(data)).toBe("shared");
     expect(nav).toHaveBeenCalledWith(data);
     Reflect.deleteProperty(navigator, "share");
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    Reflect.deleteProperty(window, "Capacitor");
+    Reflect.deleteProperty(window, "webkit");
     expect(await share(data)).toBe("copied");
     expect(writeText).toHaveBeenCalledWith(data.url);
   });
 });
 
 describe("openAuthSession", () => {
-  it("is unavailable on the web, even when a bridge happens to exist", async () => {
-    const open = vi.fn();
-    capacitor({ AuthSession: { open } });
+  it("is unavailable on the web, even when a handler happens to exist", async () => {
+    const post = app();
     expect(nativeAuthPlatform()).toBeNull();
     expect(await openAuthSession("https://swipesort.net/api/auth/start")).toEqual({ kind: "unavailable" });
-    expect(open).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 
-  it("is unavailable in a shell without the plugin", async () => {
+  it("is unavailable in an app without the handler", async () => {
     setPlatform("ios");
-    capacitor({});
     expect(nativeAuthPlatform()).toBeNull();
     expect(await openAuthSession("https://swipesort.net/api/auth/start?native=ios")).toEqual({ kind: "unavailable" });
   });
 
-  it("opens the system browser session and resolves the callback URL", async () => {
+  it("opens the system browser session with the callback scheme and resolves the callback URL", async () => {
     setPlatform("ios");
-    const open = vi.fn(async () => ({ url: "swipesort://auth?code=abc" }));
-    capacitor({ AuthSession: { open } });
+    const post = app(() => ({ url: "swipesort://auth?code=abc" }));
     expect(nativeAuthPlatform()).toBe("ios");
     expect(await openAuthSession("https://swipesort.net/api/auth/start?native=ios")).toEqual({ kind: "callback", url: "swipesort://auth?code=abc" });
-    expect(open).toHaveBeenCalledWith({ url: "https://swipesort.net/api/auth/start?native=ios" });
+    expect(post).toHaveBeenCalledWith({ type: "authSession", url: "https://swipesort.net/api/auth/start?native=ios", scheme: "swipesort" });
   });
 
-  it("is cancelled when the session rejects (the user backed out) or returns nothing", async () => {
+  it("is cancelled when the app says so, rejects, or returns nothing", async () => {
     setPlatform("android");
-    capacitor({ AuthSession: { open: vi.fn(async () => Promise.reject(new Error("User cancelled"))) } });
+    app(() => ({ cancelled: true }));
     expect(await openAuthSession("https://swipesort.net/api/auth/start?native=android")).toEqual({ kind: "cancelled" });
-    capacitor({ AuthSession: { open: vi.fn(async () => undefined) } });
+    app(() => Promise.reject(new Error("User cancelled")));
     expect(await openAuthSession("https://swipesort.net/api/auth/start?native=android")).toEqual({ kind: "cancelled" });
+    app(() => undefined);
+    expect(await openAuthSession("https://swipesort.net/api/auth/start?native=android")).toEqual({ kind: "cancelled" });
+  });
+
+  it("uses the staging scheme on a staging host, as the server does", () => {
+    vi.stubGlobal("location", { hostname: "staging.swipesort.net" });
+    expect(nativeScheme()).toBe("swipesort-staging");
+    vi.stubGlobal("location", { hostname: "swipesort.net" });
+    expect(nativeScheme()).toBe("swipesort");
   });
 });
 
 describe("statusBar", () => {
   it("does nothing on the web", () => {
-    const setStyle = vi.fn();
-    capacitor({ StatusBar: { setStyle } });
+    const post = app();
     statusBar("dark");
-    expect(setStyle).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 
-  it("asks for light text on a dark page and dark text on a light one", () => {
+  it("tells the app the page's theme", () => {
     setPlatform("ios");
-    const setStyle = vi.fn();
-    capacitor({ StatusBar: { setStyle } });
+    const post = app();
     statusBar("dark");
     statusBar("light");
-    expect(setStyle.mock.calls).toEqual([[{ style: "DARK" }], [{ style: "LIGHT" }]]);
+    expect(post.mock.calls).toEqual([[{ type: "theme", theme: "dark" }], [{ type: "theme", theme: "light" }]]);
   });
 });
