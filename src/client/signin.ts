@@ -1,6 +1,6 @@
 "use client";
 // Sign-in and linking with Hardcover or Trakt, from any page. On the web both are redirects through
-// the provider, as they always were. In a native shell the provider runs in the system browser
+// the provider, as they always were. In the native app the provider runs in the system browser
 // (docs/platforms.md, "Native layer"): the start URL gets `?native=<platform>`, the session ends on
 // `<scheme>://auth?code=…`, and this page redeems the code at POST /api/auth/handoff, which signs in
 // or links from the web view's own session.
@@ -26,28 +26,51 @@ const linkFailed = (provider: ProviderId) => (reason: string) => `/account?link=
 /** Only paths on this site, never another origin. */
 const local = (path: unknown): path is string => typeof path === "string" && path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
 
-async function finish(outcome: AuthSessionOutcome, failed: (reason: string) => string): Promise<AuthResult> {
-  if (outcome.kind !== "callback") return "cancelled";
+/** Where a redeemed session leads, and whether it signed in or linked (false: the page reports why). */
+type Redeemed = { kind: "cancelled" } | { kind: "done"; to: string; ok: boolean };
+
+/** A failure page carries its reason as `?signin=` or `?link=`; anything else is a success. */
+const succeeded = (to: string) => {
+  const q = new URL(to, "http://local").searchParams;
+  return !q.has("signin") && !q.has("link");
+};
+
+async function redeem(outcome: AuthSessionOutcome, failed: (reason: string) => string): Promise<Redeemed> {
+  if (outcome.kind !== "callback") return { kind: "cancelled" };
   let params: URLSearchParams;
   try {
     params = new URL(outcome.url).searchParams;
   } catch {
-    window.location.assign(failed("failed"));
-    return "navigating";
+    return { kind: "done", to: failed("failed"), ok: false };
   }
   const code = params.get("code");
-  if (!code) {
-    window.location.assign(failed(params.get("error") ?? "failed"));
-    return "navigating";
-  }
+  if (!code) return { kind: "done", to: failed(params.get("error") ?? "failed"), ok: false };
   try {
     const { returnTo } = await post<{ returnTo?: string }>("/api/auth/handoff", { code });
-    window.location.assign(local(returnTo) ? returnTo : "/");
+    const to = local(returnTo) ? returnTo : "/";
+    return { kind: "done", to, ok: succeeded(to) };
   } catch (e) {
     // 403 switched: a link finished in another session. Anything else (expired, replayed, offline) is a plain failure.
-    window.location.assign(failed(e instanceof ApiError && e.code === "switched" ? "switched" : "failed"));
+    return { kind: "done", to: failed(e instanceof ApiError && e.code === "switched" ? "switched" : "failed"), ok: false };
   }
+}
+
+async function finish(outcome: AuthSessionOutcome, failed: (reason: string) => string): Promise<AuthResult> {
+  const r = await redeem(outcome, failed);
+  if (r.kind === "cancelled") return "cancelled";
+  window.location.assign(r.to);
   return "navigating";
+}
+
+/** How a sign-in or link run for the native bridge ended; the page stays where it is either way. */
+export type AuthOutcome = "ok" | "cancelled" | "failed";
+
+const outcome = (r: Redeemed): AuthOutcome => (r.kind === "cancelled" ? "cancelled" : r.ok ? "ok" : "failed");
+
+function nativeStart(provider: ProviderId, native: string): string {
+  const url = new URL(signInPath(provider), window.location.origin);
+  url.searchParams.set("native", native);
+  return url.href;
 }
 
 /** Signs in (or up) with a provider. */
@@ -61,6 +84,16 @@ export async function signIn(provider: ProviderId, returnTo?: string): Promise<A
   const url = new URL(path, window.location.origin);
   url.searchParams.set("native", native);
   return finish(await openAuthSession(url.href), loginFailed(provider));
+}
+
+/**
+ * For the native bridge (`/native/bridge`): the native sign-in, reporting how it ended instead of
+ * moving the page. Without the app's auth session there is no way to sign in from here: "failed".
+ */
+export async function signInOutcome(provider: ProviderId): Promise<AuthOutcome> {
+  const native = nativeAuthPlatform();
+  if (!native) return "failed";
+  return outcome(await redeem(await openAuthSession(nativeStart(provider, native)), loginFailed(provider)));
 }
 
 /**
@@ -86,4 +119,12 @@ export async function linkProvider(provider: ProviderId): Promise<AuthResult> {
     return "navigating";
   }
   return finish(await openAuthSession(url), linkFailed(provider));
+}
+
+/** For the native bridge: the native link, reporting how it ended instead of moving the page. Throws the server's ApiError as `linkProvider` does. */
+export async function linkOutcome(provider: ProviderId): Promise<AuthOutcome> {
+  const native = nativeAuthPlatform();
+  if (!native) return "failed";
+  const { url } = await post<{ url: string }>(`/api/account/link/${provider}`, { native });
+  return outcome(await redeem(await openAuthSession(url), linkFailed(provider)));
 }
