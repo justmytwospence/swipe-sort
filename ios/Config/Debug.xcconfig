@@ -1,6 +1,7 @@
 // Running from Xcode: the staging app's identity, against the local test server
-// (`PORT=3111 pnpm test:app`, stub Hardcover and Trakt). Info.plist allows plain http to local
-// addresses only (NSAllowsLocalNetworking).
+// (`PORT=3111 pnpm test:app`, stub Hardcover and Trakt). The host is `localhost`, not 127.0.0.1:
+// the server's same-origin check compares against its APP_ORIGIN, http://localhost:3111. Info.plist
+// allows plain http to local addresses only (NSAllowsLocalNetworking covers `localhost`).
 #include "Staging.xcconfig"
 
-SWIPESORT_ORIGIN = http:/$()/127.0.0.1:3111
+SWIPESORT_ORIGIN = http:/$()/localhost:3111
