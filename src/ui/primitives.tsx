@@ -381,6 +381,8 @@ export function Menu({ trigger, items, align = "left" }: { trigger: (p: { onClic
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
+/** How long after a long press lifts a click still counts as the lift's own. */
+const SWALLOW_MS = 600;
 
 export type ItemMenuHandlers = {
   onContextMenu: (e: React.MouseEvent<HTMLElement>) => void;
@@ -402,7 +404,20 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
   const [at, setAt] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  // After a long press the finger's lift can still click the item: swallow that one click. It is
+  // forgotten at the next pointerdown, or a moment after the lift if no click came (a cancelled touch).
   const swallow = useRef(false);
+  const swallowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settle = () => {
+    if (swallowTimer.current) clearTimeout(swallowTimer.current);
+    swallowTimer.current = null;
+  };
+  const lifted = () => {
+    stop();
+    if (!swallow.current) return;
+    settle();
+    swallowTimer.current = setTimeout(() => (swallow.current = false), SWALLOW_MS);
+  };
   const buildRef = useRef(build);
   buildRef.current = build;
   const stop = () => {
@@ -426,6 +441,8 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
       }
     },
     onPointerDown: (e) => {
+      swallow.current = false;
+      settle();
       if (!opts.longPress || e.pointerType !== "touch") return;
       stop();
       const [x, y, el] = [e.clientX, e.clientY, e.currentTarget];
@@ -443,11 +460,12 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
       const p = press.current;
       if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) stop();
     },
-    onPointerUp: stop,
-    onPointerCancel: stop,
+    onPointerUp: lifted,
+    onPointerCancel: lifted,
     onClickCapture: (e) => {
       if (!swallow.current) return;
       swallow.current = false;
+      settle();
       e.preventDefault();
       e.stopPropagation();
     },
