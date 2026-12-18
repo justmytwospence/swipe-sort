@@ -239,65 +239,83 @@ private struct ReviewBar: View {
     @Binding var review: Review
     var differences: [EntityKey]
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             if let entity {
                 let mine = view.tiers[entity.key]
                 let suggestion = view.estimates[entity.key]?.suggested
-                HStack(spacing: 12) {
-                    CoverView(entity: entity, cornerRadius: 3)
-                        .frame(width: 34)
-                    VStack(alignment: .leading, spacing: 2) {
+                let large = typeSize.isAccessibilitySize
+                HStack(alignment: large ? .top : .center, spacing: 12) {
+                    CoverView(entity: entity, cornerRadius: 4)
+                        .frame(width: large ? 48 : 40)
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(entity.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.headline)
                             .fontDesign(.serif)
-                            .lineLimit(1)
-                        Text("Yours \(mine?.rawValue ?? "–") · Suggested \(suggestion?.rawValue ?? "–") · \(review.index + 1) of \(review.keys.count)")
-                            .font(.caption)
+                            .lineLimit(large ? 3 : 2)
+                        Text("Yours \(mine?.rawValue ?? "–") · Suggested \(suggestion?.rawValue ?? "–")")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(large ? 2 : 1)
                     }
                     Spacer(minLength: 0)
-                    if let suggestion {
-                        Button { decide(entity.key, suggestion) } label: {
-                            Text("Use \(suggestion.rawValue)").foregroundStyle(Color.onAccent)
-                        }
-                            .buttonStyle(.borderedProminent)
-                            .buttonBorderShape(.capsule)
-                            .disabled(mine == suggestion)
-                            .accessibilityIdentifier("use-suggestion")
+                    if let suggestion, !large {
+                        useButton(entity.key, suggestion, mine: mine)
                     }
                 }
-                HStack(spacing: 6) {
-                    Button { review.move(-1) } label: {
-                        Image(systemName: "chevron.left").frame(width: 30, height: 34)
-                    }
-                    .disabled(review.index == 0)
-                    .accessibilityLabel("Previous")
-                    Spacer(minLength: 0)
+                // At the largest sizes the button gets a row of its own.
+                if let suggestion, large {
+                    useButton(entity.key, suggestion, mine: mine)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // Six 44-point targets across the full width.
+                HStack(spacing: 0) {
                     ForEach(Tier.allCases) { tier in
                         Button { decide(entity.key, tier) } label: {
                             Text(tier.rawValue)
-                                .font(.system(.headline, design: .rounded, weight: .bold))
+                                .font(.system(.title3, design: .rounded, weight: .bold))
                                 .foregroundStyle(Color.tierInk)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
                                 .background(tier.color, in: .circle)
                                 .overlay {
-                                    Circle().strokeBorder(Color.primary, lineWidth: mine == tier ? 2 : 0)
+                                    Circle()
+                                        .strokeBorder(Color.primary, lineWidth: mine == tier ? 2.5 : 0)
+                                        .padding(-4)
                                 }
                         }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
                         .accessibilityLabel("Tier \(tier.rawValue)")
+                        .accessibilityAddTraits(mine == tier ? .isSelected : [])
                     }
-                    Spacer(minLength: 0)
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                HStack {
+                    Button { review.move(-1) } label: {
+                        Label("Previous", systemImage: "chevron.left")
+                            .frame(minHeight: 44)
+                    }
+                    .labelStyle(StepLabelStyle(iconOnly: large))
+                    .disabled(review.index == 0)
+                    .accessibilityLabel("Previous")
+                    Spacer()
+                    Text("\(review.index + 1) of \(review.keys.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
                     Button { review.move(1) } label: {
-                        Image(systemName: "chevron.right").frame(width: 30, height: 34)
+                        Label("Next", systemImage: "chevron.right")
+                            .frame(minHeight: 44)
                     }
+                    .labelStyle(StepLabelStyle(iconOnly: large, trailingIcon: true))
                     .disabled(review.index >= review.keys.count - 1)
                     .accessibilityLabel("Next")
                 }
-                .buttonStyle(.plain)
-                .font(.body.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                .padding(.bottom, -6)
             } else {
                 HStack {
                     Label(differences.isEmpty ? "Your tiers match the suggestions" : "Review complete", systemImage: "checkmark.circle.fill")
@@ -312,13 +330,51 @@ private struct ReviewBar: View {
                 }
             }
         }
-        .padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
         .sensoryFeedback(.selection, trigger: review.index)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func useButton(_ key: EntityKey, _ suggestion: Tier, mine: Tier?) -> some View {
+        Button { decide(key, suggestion) } label: {
+            Text("Use \(suggestion.rawValue)")
+                .font(.headline)
+                .foregroundStyle(Color.onAccent)
+                .frame(minHeight: 30)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .disabled(mine == suggestion)
+        .accessibilityIdentifier("use-suggestion")
     }
 
     private func decide(_ key: EntityKey, _ tier: Tier) {
         model.dispatch(view.id, .tier(keys: [key], tier: tier, before: nil))
         withAnimation(.snappy) { review.move(1, decided: true) }
+    }
+}
+
+/// Previous and Next: words and a chevron, or the chevron alone at the largest text sizes.
+private struct StepLabelStyle: LabelStyle {
+    var iconOnly = false
+    var trailingIcon = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+                .frame(minWidth: 44, minHeight: 44)
+        } else {
+            HStack(spacing: 6) {
+                if trailingIcon {
+                    configuration.title
+                    configuration.icon
+                } else {
+                    configuration.icon
+                    configuration.title
+                }
+            }
+        }
     }
 }
