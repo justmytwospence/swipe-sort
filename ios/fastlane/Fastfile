@@ -1,0 +1,130 @@
+# Builds the iOS shell and uploads it to TestFlight. Run by .github/workflows/ios.yml after
+# `npx cap sync ios`; see docs/platforms.md ("Native builds"). Locally (with Xcode):
+#   ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_….p8 \
+#     CAP_SERVER_URL=https://staging.swipesort.net npx cap sync ios && \
+#     (cd ios && bundle exec fastlane beta configuration:Staging)
+#
+# Signing is cloud-managed: xcodebuild gets the App Store Connect API key and
+# -allowProvisioningUpdates, creates or fetches what it needs, and signs the export with Apple's
+# cloud distribution certificate. No certificates or profiles live in the repository.
+require "base64"
+require "digest"
+require "json"
+require "net/http"
+require "shellwords"
+require "uri"
+
+default_platform(:ios)
+
+# The GitHub Actions variable APPLE_TEAM_ID, else the team in ios/App/Config/Shared.xcconfig.
+TEAM_ID = ENV["APPLE_TEAM_ID"].to_s.empty? ? "H85BMD57JA" : ENV["APPLE_TEAM_ID"]
+
+# Settings from ios/App/Config/<configuration>.xcconfig (and the Shared.xcconfig it includes).
+def xcconfig(ios, configuration)
+  settings = {}
+  ["Shared", configuration].each do |name|
+    File.foreach(File.join(ios, "App", "Config", "#{name}.xcconfig")) do |line|
+      next unless (m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/))
+      settings[m[1]] = m[2]
+    end
+  end
+  settings
+end
+
+# Xcode creates an Apple Development certificate on every fresh CI runner to sign the archive (the
+# export is re-signed with Apple's cloud distribution certificate). Revoke the one this runner made,
+# matched by its SHA-1 in the runner's keychain, so they don't pile up on the team. CI only: a
+# developer's own certificate is never touched.
+def revoke_runner_development_certificates
+  return unless ENV["CI"] == "true"
+  hashes = `security find-identity -v -p codesigning`.scan(/\b[0-9A-F]{40}\b/).uniq
+  return if hashes.empty?
+  Spaceship::ConnectAPI::Certificate.all(filter: { certificateType: "DEVELOPMENT" }).each do |cert|
+    next unless hashes.include?(Digest::SHA1.hexdigest(Base64.decode64(cert.certificate_content.to_s)).upcase)
+    UI.message("Revoking this runner's development certificate #{cert.serial_number}")
+    cert.delete!
+  end
+rescue StandardError => e
+  UI.important("Could not revoke this runner's development certificate: #{e.message}")
+end
+
+# The highest build number uploaded for this app, including uploads Apple is still processing,
+# which TestFlight's build list does not show for several minutes after an upload.
+def latest_upload_number(bundle_id)
+  token = Spaceship::ConnectAPI.token
+  token.refresh! if token&.expired?
+  return 0 unless token
+  get = lambda do |path|
+    res = Net::HTTP.get_response(URI("https://api.appstoreconnect.apple.com/v1/#{path}"), { "Authorization" => "Bearer #{token.text}" })
+    res.is_a?(Net::HTTPSuccess) ? JSON.parse(res.body) : {}
+  end
+  app = (get.call("apps?filter[bundleId]=#{bundle_id}")["data"] || []).find { |a| a.dig("attributes", "bundleId") == bundle_id }
+  return 0 unless app
+  (get.call("apps/#{app["id"]}/buildUploads?limit=200")["data"] || []).map { |u| u.dig("attributes", "cfBundleVersion").to_i }.max || 0
+rescue StandardError => e
+  UI.important("Could not list build uploads: #{e.message}")
+  0
+end
+
+platform :ios do
+  desc "Build Staging or Release and upload it to TestFlight (option configuration:, default Staging)"
+  lane :beta do |options|
+    configuration = options[:configuration] || ENV["IOS_CONFIGURATION"] || "Staging"
+    UI.user_error!("configuration must be Staging or Release, not #{configuration}") unless %w[Staging Release].include?(configuration)
+
+    ios = File.expand_path("..") # lanes run inside ios/fastlane
+    root = File.expand_path("..", ios)
+    settings = xcconfig(ios, configuration)
+    bundle_id = settings.fetch("PRODUCT_BUNDLE_IDENTIFIER")
+    host = settings.fetch("SWIPESORT_HOST")
+
+    # The synced Capacitor config must load the site this app is associated with: a staging app
+    # pointed at production (or the reverse) would break passkeys and sign-in.
+    cap = JSON.parse(File.read(File.join(ios, "App", "App", "capacitor.config.json")))
+    server = cap.dig("server", "url").to_s
+    unless URI(server).host == host && server.start_with?("https://")
+      UI.user_error!("capacitor.config.json loads #{server.inspect}, but #{configuration} is for https://#{host}. Run CAP_SERVER_URL=https://#{host} npx cap sync ios.")
+    end
+
+    key_path = File.expand_path(ENV.fetch("ASC_KEY_PATH"))
+    key_id = ENV.fetch("ASC_KEY_ID")
+    issuer_id = ENV.fetch("ASC_ISSUER_ID")
+    api_key = app_store_connect_api_key(key_id: key_id, issuer_id: issuer_id, key_filepath: key_path)
+
+    latest = latest_testflight_build_number(api_key: api_key, app_identifier: bundle_id, initial_build_number: 0).to_i
+    build_number = [latest, latest_upload_number(bundle_id)].max + 1
+    version = JSON.parse(File.read(File.join(root, "package.json"))).fetch("version")
+    UI.message("#{configuration}: #{bundle_id} #{version} (#{build_number}) for https://#{host}")
+
+    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
+    ipa = begin
+      build_app(
+        project: File.join(ios, "App", "App.xcodeproj"),
+        scheme: "App",
+        configuration: configuration,
+        # gym passes xcargs to the export too, so the key reaches both steps once.
+        xcargs: "#{auth} DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
+        export_method: "app-store-connect",
+        export_team_id: TEAM_ID,
+        export_options: { signingStyle: "automatic", teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
+        skip_profile_detection: true,
+        output_directory: File.join(ios, "build"),
+        output_name: "SwipeSort-#{configuration}",
+        buildlog_path: File.join(ios, "build", "logs"),
+        result_bundle: true
+      )
+    ensure
+      revoke_runner_development_certificates
+    end
+
+    # The "Internal" tester group has access to every build, so it gets this one once Apple has
+    # processed it; there is nothing to wait for here.
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: ipa,
+      app_identifier: bundle_id,
+      skip_waiting_for_build_processing: true,
+      skip_submission: true
+    )
+  end
+end
