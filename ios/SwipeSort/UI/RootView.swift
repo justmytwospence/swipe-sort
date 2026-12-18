@@ -25,6 +25,10 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: model.phase)
+        // Whoever signs in next starts on Piles, not on the Account tab the last one signed out from.
+        .onChange(of: model.phase) { _, phase in
+            if phase == .signedOut { tab = .piles }
+        }
         .environment(\.transitions, transitions)
         .fullScreenCover(item: $model.play) { session in
             PlayView(session: session)
