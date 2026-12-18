@@ -1,0 +1,302 @@
+import SwiftUI
+
+/// Play, full screen: the question, two cards to swipe between, and floating glass controls.
+/// Ten prompts make a round, then a recap. Quick tier shares the frame with one card and a tier pad.
+struct PlayView: View {
+    let session: AppModel.PlaySession
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var details: Entity?
+    @State private var started = false
+    @State private var command: PlayCommand?
+
+    private var view: ShelfView? { model.views[session.shelfID] }
+
+    var body: some View {
+        ZStack {
+            if let view, started {
+                if session.mode == .quick {
+                    QuickTierView(view: view, onDetails: { details = $0 }, onDone: { dismiss() })
+                } else {
+                    compare(view)
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.large)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { PlayBackdrop(view: view) }
+        .sheet(item: $details) { entity in
+            ItemSheet(shelfID: session.shelfID, entity: entity)
+        }
+        .task { await begin() }
+        .onDisappear { model.close(session.shelfID) }
+        .statusBarHidden(false)
+    }
+
+    // MARK: Compare
+
+    @ViewBuilder
+    private func compare(_ view: ShelfView) -> some View {
+        let round = view.round
+        VStack(spacing: 0) {
+            topBar(progress: round.map { $0.recap == nil ? min($0.count + 1, view.roundLength) : view.roundLength } ?? 0, total: view.roundLength, fraction: round.map { $0.recap == nil ? Double($0.count) / Double(view.roundLength) : 1 } ?? 0)
+            if let recap = round?.recap {
+                RecapView(view: view, recap: recap, onAnother: { Task { await model.startRound(view.id, .continue) } }, onDone: { dismiss() })
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else {
+                VStack(spacing: 6) {
+                    Text(view.question)
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    if !typeSize.isAccessibilitySize {
+                        Text("Swipe toward your pick")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                ZStack {
+                    if view.round?.prompt == nil && view.round?.recap == nil {
+                        exhausted(view)
+                    }
+                    CardPairView(view: view, command: command, onCommit: { prompt, outcome in record(prompt, outcome) }, onDetails: { details = $0 })
+                }
+                .frame(maxHeight: .infinity)
+                controls(view)
+            }
+        }
+        .animation(.smooth(duration: 0.4), value: round?.recap != nil)
+        .sensoryFeedback(.success, trigger: round?.recap != nil) { _, finished in finished }
+    }
+
+    private func record(_ prompt: Prompt, _ outcome: PlayOutcome) {
+        let action: Action = switch outcome {
+        case .a: .judge(a: prompt.a, b: prompt.b, r: .a)
+        case .b: .judge(a: prompt.a, b: prompt.b, r: .b)
+        case .tie: .judge(a: prompt.a, b: prompt.b, r: .tie)
+        case .skip: .skip(a: prompt.a, b: prompt.b)
+        }
+        model.dispatch(session.shelfID, action)
+    }
+
+    @ViewBuilder
+    private func exhausted(_ view: ShelfView) -> some View {
+        if view.thinking {
+            ProgressView()
+        } else if view.entities.count < 2 {
+            ContentUnavailableView("Add at least two \(view.copy.plural) to compare.", systemImage: "square.stack")
+        }
+    }
+
+    // MARK: Chrome
+
+    private func topBar(progress: Int, total: Int, fraction: Double) -> some View {
+        GlassEffectContainer {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("play-close")
+                Spacer()
+                VStack(spacing: 5) {
+                    Text("\(progress) of \(total)")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .contentTransition(.numericText())
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .frame(width: 64)
+                        .tint(.accentColor)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .glassEffect(.regular, in: .capsule)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(progress) of \(total)")
+                .accessibilityIdentifier("play-progress")
+                .animation(.smooth, value: progress)
+                Spacer()
+                // Balances the close button so the progress sits in the middle.
+                Color.clear.frame(width: 48, height: 48)
+            }
+            .padding(.horizontal, 16)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+
+    private func controls(_ view: ShelfView) -> some View {
+        let prompt = view.round?.prompt
+        // Spacing below the gaps between buttons, so they stay separate shapes.
+        return GlassEffectContainer(spacing: 4) {
+            // Labels when they fit, icons alone at the largest text sizes.
+            ViewThatFits(in: .horizontal) {
+                controlRow(view, labels: true)
+                controlRow(view, labels: false)
+            }
+            .controlSize(.large)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+        .disabled(prompt == nil)
+    }
+
+    private func controlRow(_ view: ShelfView, labels: Bool) -> some View {
+        let prompt = view.round?.prompt
+        let entities = Dictionary(view.entities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        return HStack(spacing: 0) {
+            Button {
+                Haptics.play("impact")
+                model.undo(view.id)
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .disabled(!view.canUndo)
+            .accessibilityLabel("Undo")
+            .accessibilityIdentifier("play-undo")
+
+            Spacer(minLength: 10)
+
+            HStack(spacing: 12) {
+                Button {
+                    command = PlayCommand(outcome: .tie)
+                } label: {
+                    controlLabel("Tie", systemImage: "equal", labels: labels)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Tie")
+                .accessibilityIdentifier("play-tie")
+
+                Button {
+                    command = PlayCommand(outcome: .skip)
+                } label: {
+                    controlLabel("Skip", systemImage: "arrow.up", labels: labels)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Skip")
+                .accessibilityIdentifier("play-skip")
+            }
+
+            Spacer(minLength: 10)
+
+            Menu {
+                if let prompt {
+                    ForEach([prompt.a, prompt.b], id: \.self) { key in
+                        if let entity = entities[key] {
+                            Section(entity.name) {
+                                Button("Skip for This Round", systemImage: "forward") {
+                                    model.dispatch(view.id, .skipSide(key: key, other: key == prompt.a ? prompt.b : prompt.a))
+                                }
+                                Button("Details", systemImage: "info.circle") { details = entity }
+                                Button("Exclude from Pile", systemImage: "eye.slash", role: .destructive) {
+                                    model.dispatch(view.id, .exclude(keys: [key]))
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("play-more")
+        }
+    }
+
+    @ViewBuilder
+    private func controlLabel(_ title: String, systemImage: String, labels: Bool) -> some View {
+        if labels {
+            Label(title, systemImage: systemImage)
+                .font(.body.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 2)
+                .frame(minHeight: 24)
+        } else {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .frame(width: 24, height: 24)
+        }
+    }
+
+    // MARK: Start
+
+    private func begin() async {
+        await model.open(session.shelfID)
+        guard let view = model.views[session.shelfID] else { return }
+        // Every cover at card size, so no pair ever appears before its art.
+        ImageLoader.prefetch(view.entities.compactMap(\.cover?.url), origin: model.bridge.origin, width: 190)
+        let round = view.round
+        switch session.mode {
+        case .quick:
+            await model.startRound(view.id, .quick)
+        case .compare:
+            // A finished, missing or quick round gets a fresh one; an unfinished one carries on.
+            if round == nil || round?.recap != nil || round?.goal == .quick || round?.prompt == nil {
+                await model.startRound(view.id, .continue)
+            }
+        }
+        started = true
+    }
+}
+
+/// Tie or Skip from the controls, handed to the card pair so it animates them like a gesture.
+struct PlayCommand: Equatable {
+    var id = UUID()
+    var outcome: PlayOutcome
+}
+
+/// The two covers, blurred far out behind everything, so the glass has colour to bend.
+struct PlayBackdrop: View {
+    var view: ShelfView?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let entities = view.map { Dictionary($0.entities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) } ?? [:]
+        let prompt = view?.round?.prompt
+        GeometryReader { proxy in
+            ZStack {
+                Color(.systemBackground)
+                if !reduceTransparency, let prompt, let a = entities[prompt.a], let b = entities[prompt.b] {
+                    HStack(spacing: 0) {
+                        CoverView(entity: a, cornerRadius: 0)
+                            .frame(width: proxy.size.width / 2)
+                        CoverView(entity: b, cornerRadius: 0)
+                            .frame(width: proxy.size.width / 2)
+                    }
+                    .scaleEffect(2.2)
+                    .blur(radius: 60)
+                    .saturation(1.3)
+                    .opacity(colorScheme == .dark ? 0.5 : 0.24)
+                    .transition(.opacity)
+                    .id(prompt)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .animation(.easeInOut(duration: 0.5), value: prompt)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}

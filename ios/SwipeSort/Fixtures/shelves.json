@@ -1,0 +1,239 @@
+[
+ {
+  "id": "fiction",
+  "unit": "book",
+  "name": "Fiction",
+  "question": "Which book did you like more?",
+  "lastActiveAt": "2027-03-14T19:42:00.000Z",
+  "size": 42,
+  "placed": 36,
+  "unplaced": 6,
+  "judgments": 214,
+  "top": [
+   {
+    "key": "b:4100",
+    "kind": "book",
+    "name": "The Remains of the Day",
+    "authors": [
+     "Kazuo Ishiguro"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9780571154913-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4101",
+    "kind": "book",
+    "name": "Piranesi",
+    "authors": [
+     "Susanna Clarke"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4102",
+    "kind": "book",
+    "name": "The Secret History",
+    "authors": [
+     "Donna Tartt"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/1400031702-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4103",
+    "kind": "book",
+    "name": "Middlemarch",
+    "authors": [
+     "George Eliot"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9780393974522-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   }
+  ],
+  "preview": false,
+  "shared": true
+ },
+ {
+  "id": "films",
+  "unit": "movie",
+  "name": "Films of the 2010s",
+  "question": "Which movie did you like more?",
+  "lastActiveAt": "2027-03-12T21:05:00.000Z",
+  "size": 18,
+  "placed": 15,
+  "unplaced": 3,
+  "judgments": 61,
+  "top": [
+   {
+    "key": "m:27200",
+    "kind": "item",
+    "name": "Parasite",
+    "authors": [
+     "Bong Joon Ho"
+    ],
+    "covers": [
+     {
+      "url": "/api/artwork/9100",
+      "color": "#1f2a44",
+      "width": 500,
+      "height": 750
+     }
+    ]
+   },
+   {
+    "key": "m:27207",
+    "kind": "item",
+    "name": "Moonlight",
+    "authors": [
+     "Barry Jenkins"
+    ],
+    "covers": [
+     {
+      "url": "/api/artwork/9101",
+      "color": "#3a2430",
+      "width": 500,
+      "height": 750
+     }
+    ]
+   },
+   {
+    "key": "m:27214",
+    "kind": "item",
+    "name": "Mad Max: Fury Road",
+    "authors": [
+     "George Miller"
+    ],
+    "covers": [
+     {
+      "url": "/api/artwork/9102",
+      "color": "#1d3b34",
+      "width": 500,
+      "height": 750
+     }
+    ]
+   },
+   {
+    "key": "m:27221",
+    "kind": "item",
+    "name": "Portrait of a Lady on Fire",
+    "authors": [
+     "Céline Sciamma"
+    ],
+    "covers": [
+     {
+      "url": "/api/artwork/9103",
+      "color": "#3b2f1d",
+      "width": 500,
+      "height": 750
+     }
+    ]
+   }
+  ],
+  "preview": false,
+  "shared": false
+ },
+ {
+  "id": "nonfiction",
+  "unit": "book",
+  "name": "Nonfiction",
+  "question": "Which book taught you more?",
+  "lastActiveAt": "2027-02-27T08:30:00.000Z",
+  "size": 12,
+  "placed": 5,
+  "unplaced": 7,
+  "judgments": 9,
+  "top": [
+   {
+    "key": "b:4142",
+    "kind": "book",
+    "name": "Say Nothing",
+    "authors": [
+     "Patrick Radden Keefe"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9780385543378-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4143",
+    "kind": "book",
+    "name": "H is for Hawk",
+    "authors": [
+     "Helen Macdonald"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9780802123411-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4144",
+    "kind": "book",
+    "name": "The Emperor of All Maladies",
+    "authors": [
+     "Siddhartha Mukherjee"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9781439107959-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   },
+   {
+    "key": "b:4145",
+    "kind": "book",
+    "name": "Braiding Sweetgrass",
+    "authors": [
+     "Robin Wall Kimmerer"
+    ],
+    "covers": [
+     {
+      "url": "https://covers.openlibrary.org/b/isbn/9781515905905-L.jpg",
+      "color": null,
+      "width": 400,
+      "height": 600
+     }
+    ]
+   }
+  ],
+  "preview": false,
+  "shared": false
+ }
+]

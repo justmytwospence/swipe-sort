@@ -1,0 +1,89 @@
+import XCTest
+
+/// Every screen on fixtures, light and dark, plus Piles and Play at the largest accessibility text
+/// size. Screenshots are attachments named `<appearance>-<nn>-<screen>`; export them with
+/// `xcrun xcresulttool export attachments --path <result bundle> --output-path <dir>`.
+final class ScreenshotTests: FixtureTestCase {
+    func testLight() {
+        captureEveryScreen("light")
+    }
+
+    func testDark() {
+        captureEveryScreen("dark")
+    }
+
+    func testLargestText() {
+        launch(largeText: true)
+        settle(3)
+        shot("ax-01-piles")
+
+        let play = launch(screen: "play", largeText: true)
+        XCTAssertTrue(play.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
+        settle(3)
+        shot("ax-02-play")
+
+        launch(screen: "pile", largeText: true)
+        settle(3)
+        shot("ax-03-ranking")
+    }
+
+    private func captureEveryScreen(_ appearance: String) {
+        launch(appearance: appearance, signedOut: true)
+        settle(2)
+        shot("\(appearance)-01-welcome")
+
+        launch(appearance: appearance)
+        settle(3)
+        shot("\(appearance)-02-piles")
+
+        launch(appearance: appearance, screen: "pile")
+        settle(3)
+        shot("\(appearance)-03-ranking")
+
+        let tiers = launch(appearance: appearance, screen: "tiers")
+        settle(3)
+        shot("\(appearance)-04-tiers")
+        let cover = tiers.descendants(matching: .any).matching(identifier: "tier-tile").firstMatch
+        if cover.waitForExistence(timeout: 2) {
+            cover.tap()
+            settle(1.5)
+            shot("\(appearance)-05-item-sheet")
+        }
+
+        launch(appearance: appearance, screen: "suggested")
+        settle(3)
+        shot("\(appearance)-06-suggested")
+
+        let play = launch(appearance: appearance, screen: "play")
+        XCTAssertTrue(play.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
+        settle(3)
+        shot("\(appearance)-07-play")
+
+        for (index, direction) in ["left", "right", "up", "down"].enumerated() {
+            launch(appearance: appearance, screen: "play", drag: direction)
+            settle(3)
+            shot("\(appearance)-\(String(format: "%02d", 8 + index))-play-drag-\(direction)")
+        }
+
+        // The fixture round is at 4 of 10: seven more choices end it.
+        let round = launch(appearance: appearance, screen: "play")
+        let card = round.descendants(matching: .any)["card-a"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        for _ in 0..<7 {
+            XCTAssertTrue(card.waitForExistence(timeout: 3))
+            card.tap()
+            settle(0.7)
+        }
+        XCTAssertTrue(round.buttons["recap-another"].waitForExistence(timeout: 5))
+        settle(2)
+        shot("\(appearance)-12-recap")
+
+        launch(appearance: appearance, screen: "quick")
+        settle(3)
+        shot("\(appearance)-13-quick-tier")
+
+        launch(appearance: appearance, screen: "account")
+        settle(2)
+        shot("\(appearance)-14-account")
+    }
+}
