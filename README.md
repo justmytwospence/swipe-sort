@@ -93,7 +93,7 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 | `pnpm test` | Vitest suite |
 | `pnpm bench` | Ranking-quality benchmark of the model and scheduler on simulated readers |
 | `pnpm db:migrate` | Apply pending SQL migrations from `db/` (uses `DATABASE_URL_UNPOOLED`, falling back to `DATABASE_URL`) |
-| `pnpm test:app` | Runs the real app against an in-memory database and stub Hardcover and Trakt servers on loopback, so you can click through it in a browser without any credentials |
+| `pnpm test:app` | Runs the real app against an in-memory database and stub Hardcover and Trakt servers on loopback, so you can click through it in a browser without any credentials. `kill -USR1 <pid>` (the pid it prints) takes the app server down and `kill -USR2` brings it back with the same database, to test going offline |
 | `pnpm tsx scripts/block-cover.ts <image-url>` | Operator tool: block a cover image on all shared pages |
 | `pnpm tsx scripts/ios-icons.ts <dir>` | Render the iOS app icons (production and staging) from the web icon into `<dir>` |
 
