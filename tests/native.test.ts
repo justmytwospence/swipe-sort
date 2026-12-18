@@ -2,7 +2,7 @@
 // The native bridge and the platform attributes. On the web every call falls back; with the shell's
 // `window.Capacitor` the same calls reach its plugins, defensively.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { haptic, NATIVE_UA, openAuthSession, platform, platformFromUserAgent, share, shellFor } from "@/client/native";
+import { haptic, NATIVE_UA, openAuthSession, platform, platformFromUserAgent, share, shellFor, statusBar } from "@/client/native";
 import { themeBootstrap } from "@/ui/appearance";
 
 type Plugins = Record<string, Record<string, ReturnType<typeof vi.fn>>>;
@@ -205,5 +205,23 @@ describe("openAuthSession", () => {
     capacitor({});
     await openAuthSession("https://swipesort.net/api/auth/start?native=ios");
     expect(assign).toHaveBeenCalledExactlyOnceWith("https://swipesort.net/api/auth/start?native=ios");
+  });
+});
+
+describe("statusBar", () => {
+  it("does nothing on the web", () => {
+    const setStyle = vi.fn();
+    capacitor({ StatusBar: { setStyle } });
+    statusBar("dark");
+    expect(setStyle).not.toHaveBeenCalled();
+  });
+
+  it("asks for light text on a dark page and dark text on a light one", () => {
+    setPlatform("ios");
+    const setStyle = vi.fn();
+    capacitor({ StatusBar: { setStyle } });
+    statusBar("dark");
+    statusBar("light");
+    expect(setStyle.mock.calls).toEqual([[{ style: "DARK" }], [{ style: "LIGHT" }]]);
   });
 });

@@ -2,8 +2,9 @@
 // The appearance preference at run time. The root element is the store: the <head> bootstrap
 // (`themeBootstrap`) marks it before first paint, and this provider reads it after hydration, follows
 // OS changes while System is chosen and choices made in other tabs, and applies the user's choice.
-import { createContext, useContext, useId, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
+import { statusBar } from "@/client/native";
 import { DARK_QUERY, parseTheme, resolveTheme, THEME_COLORS, THEME_KEY, THEMES, type ResolvedTheme, type Theme } from "./appearance";
 
 export type ThemeState = { mode: Theme; resolved: ResolvedTheme; setMode: (mode: Theme) => void };
@@ -105,6 +106,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const [mode, resolved] = snap.split("|") as [Theme, ResolvedTheme];
     return { mode, resolved, setMode };
   }, [snap]);
+  // In the native shells the status bar text follows the page's palette (the web has theme-color).
+  useEffect(() => statusBar(value.resolved), [value.resolved]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
