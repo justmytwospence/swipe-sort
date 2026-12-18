@@ -299,6 +299,49 @@ describe("useItemMenu", () => {
       vi.useRealTimers();
     }
   });
+
+  describe("the click after a long press", () => {
+    const longPress = (row: HTMLElement) => {
+      fireEvent.pointerDown(row, { pointerId: 1, pointerType: "touch", clientX: 50, clientY: 50 });
+      act(() => void vi.advanceTimersByTime(520));
+      expect(document.querySelector(".action-sheet, .menu")).not.toBeNull();
+    };
+    const setup = () => {
+      vi.useFakeTimers();
+      setViewport(PHONE);
+      const picked = vi.fn();
+      render(<List picked={picked} />);
+      return { picked, row: screen.getByTestId("row") };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it("is swallowed when it comes right after the lift", () => {
+      const { picked, row } = setup();
+      longPress(row);
+      fireEvent.pointerUp(row, { pointerId: 1, pointerType: "touch" });
+      fireEvent.click(row);
+      expect(picked).not.toHaveBeenCalledWith("click");
+    });
+
+    it("does not eat a later tap when the touch was cancelled and no click came", () => {
+      const { picked, row } = setup();
+      longPress(row);
+      fireEvent.pointerCancel(row, { pointerId: 1, pointerType: "touch" });
+      act(() => void vi.advanceTimersByTime(700));
+      fireEvent.click(row);
+      expect(picked).toHaveBeenCalledWith("click");
+    });
+
+    it("is forgotten at the next pointerdown", () => {
+      const { picked, row } = setup();
+      longPress(row);
+      fireEvent.pointerCancel(row, { pointerId: 1, pointerType: "touch" });
+      fireEvent.pointerDown(row, { pointerId: 2, pointerType: "touch", clientX: 50, clientY: 50 });
+      fireEvent.pointerUp(row, { pointerId: 2, pointerType: "touch" });
+      fireEvent.click(row);
+      expect(picked).toHaveBeenCalledWith("click");
+    });
+  });
 });
 
 describe("PageHeader", () => {
