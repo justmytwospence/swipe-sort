@@ -1,0 +1,296 @@
+{
+ "id": "nonfiction",
+ "name": "Nonfiction",
+ "question": "Which book taught you more?",
+ "unit": "book",
+ "copy": {
+  "singular": "book",
+  "plural": "books"
+ },
+ "status": "saved",
+ "message": null,
+ "loadError": null,
+ "staleCount": 0,
+ "thinking": false,
+ "canUndo": false,
+ "entities": [
+  {
+   "key": "b:4142",
+   "kind": "book",
+   "name": "Say Nothing",
+   "authors": [
+    "Patrick Radden Keefe"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780385543378-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4143",
+   "kind": "book",
+   "name": "H is for Hawk",
+   "authors": [
+    "Helen Macdonald"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780802123411-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4144",
+   "kind": "book",
+   "name": "The Emperor of All Maladies",
+   "authors": [
+    "Siddhartha Mukherjee"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781439107959-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4145",
+   "kind": "book",
+   "name": "Braiding Sweetgrass",
+   "authors": [
+    "Robin Wall Kimmerer"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781515905905-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4146",
+   "kind": "book",
+   "name": "The Warmth of Other Suns",
+   "authors": [
+    "Isabel Wilkerson"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780679444329-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4147",
+   "kind": "book",
+   "name": "Sapiens",
+   "authors": [
+    "Yuval Noah Harari"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780099590088-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4148",
+   "kind": "book",
+   "name": "Educated",
+   "authors": [
+    "Tara Westover"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780399590504-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4149",
+   "kind": "book",
+   "name": "Thinking, Fast and Slow",
+   "authors": [
+    "Daniel Kahneman"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780374533557-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4150",
+   "kind": "book",
+   "name": "The Sixth Extinction",
+   "authors": [
+    "Elizabeth Kolbert"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780805092998-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4151",
+   "kind": "book",
+   "name": "The Immortal Life of Henrietta Lacks",
+   "authors": [
+    "Rebecca Skloot"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781400052172-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4152",
+   "kind": "book",
+   "name": "Between the World and Me",
+   "authors": [
+    "Ta-Nehisi Coates"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780812993547-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4153",
+   "kind": "book",
+   "name": "The Body Keeps the Score",
+   "authors": [
+    "Bessel van der Kolk"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780143127741-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  }
+ ],
+ "order": [
+  "b:4142",
+  "b:4143",
+  "b:4144",
+  "b:4145",
+  "b:4146"
+ ],
+ "unplaced": [
+  "b:4147",
+  "b:4148",
+  "b:4149",
+  "b:4150",
+  "b:4151",
+  "b:4152",
+  "b:4153"
+ ],
+ "estimates": {
+  "b:4142": {
+   "rank": 1,
+   "lo": 1,
+   "hi": 2,
+   "mean": 2.2,
+   "sd": 0.17,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4143": {
+   "rank": 2,
+   "lo": 1,
+   "hi": 3,
+   "mean": 1.32,
+   "sd": 0.17,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4144": {
+   "rank": 3,
+   "lo": 1,
+   "hi": 5,
+   "mean": 0.44,
+   "sd": 0.22,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4145": {
+   "rank": 4,
+   "lo": 2,
+   "hi": 5,
+   "mean": -0.44,
+   "sd": 0.22,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4146": {
+   "rank": 5,
+   "lo": 3,
+   "hi": 5,
+   "mean": -1.32,
+   "sd": 0.22,
+   "suggested": "D",
+   "boundary": true
+  }
+ },
+ "tiers": {
+  "b:4142": "S",
+  "b:4143": "A"
+ },
+ "tierOrder": [
+  "b:4142",
+  "b:4143"
+ ],
+ "excluded": [],
+ "round": {
+  "goal": "continue",
+  "prompt": {
+   "a": "b:4147",
+   "b": "b:4144"
+  },
+  "count": 0,
+  "choices": 0,
+  "skips": 0,
+  "recap": null,
+  "quick": [],
+  "quickIndex": 0
+ },
+ "roundLength": 10
+}

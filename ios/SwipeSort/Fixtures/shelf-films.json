@@ -1,0 +1,500 @@
+{
+ "id": "films",
+ "name": "Films of the 2010s",
+ "question": "Which movie did you like more?",
+ "unit": "movie",
+ "copy": {
+  "singular": "movie",
+  "plural": "movies"
+ },
+ "status": "saved",
+ "message": null,
+ "loadError": null,
+ "staleCount": 0,
+ "thinking": false,
+ "canUndo": false,
+ "entities": [
+  {
+   "key": "m:27200",
+   "kind": "item",
+   "name": "Parasite",
+   "authors": [
+    "Bong Joon Ho"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9100",
+     "color": "#1f2a44",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27207",
+   "kind": "item",
+   "name": "Moonlight",
+   "authors": [
+    "Barry Jenkins"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9101",
+     "color": "#3a2430",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27214",
+   "kind": "item",
+   "name": "Mad Max: Fury Road",
+   "authors": [
+    "George Miller"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9102",
+     "color": "#1d3b34",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27221",
+   "kind": "item",
+   "name": "Portrait of a Lady on Fire",
+   "authors": [
+    "Céline Sciamma"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9103",
+     "color": "#3b2f1d",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27228",
+   "kind": "item",
+   "name": "The Social Network",
+   "authors": [
+    "David Fincher"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9104",
+     "color": "#2b2b3d",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27235",
+   "kind": "item",
+   "name": "Arrival",
+   "authors": [
+    "Denis Villeneuve"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9105",
+     "color": "#173246",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27242",
+   "kind": "item",
+   "name": "Her",
+   "authors": [
+    "Spike Jonze"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9106",
+     "color": "#40261f",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27249",
+   "kind": "item",
+   "name": "Inside Llewyn Davis",
+   "authors": [
+    "Joel and Ethan Coen"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9107",
+     "color": "#26332a",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27256",
+   "kind": "item",
+   "name": "Phantom Thread",
+   "authors": [
+    "Paul Thomas Anderson"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9108",
+     "color": "#1f2a44",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27263",
+   "kind": "item",
+   "name": "Spider-Man: Into the Spider-Verse",
+   "authors": [
+    "Bob Persichetti"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9109",
+     "color": "#3a2430",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27270",
+   "kind": "item",
+   "name": "Lady Bird",
+   "authors": [
+    "Greta Gerwig"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9110",
+     "color": "#1d3b34",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27277",
+   "kind": "item",
+   "name": "Get Out",
+   "authors": [
+    "Jordan Peele"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9111",
+     "color": "#3b2f1d",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27284",
+   "kind": "item",
+   "name": "Paddington 2",
+   "authors": [
+    "Paul King"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9112",
+     "color": "#2b2b3d",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27291",
+   "kind": "item",
+   "name": "The Grand Budapest Hotel",
+   "authors": [
+    "Wes Anderson"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9113",
+     "color": "#173246",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27298",
+   "kind": "item",
+   "name": "Whiplash",
+   "authors": [
+    "Damien Chazelle"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9114",
+     "color": "#40261f",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27305",
+   "kind": "item",
+   "name": "Burning",
+   "authors": [
+    "Lee Chang-dong"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9115",
+     "color": "#26332a",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27312",
+   "kind": "item",
+   "name": "Call Me by Your Name",
+   "authors": [
+    "Luca Guadagnino"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9116",
+     "color": "#1f2a44",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  },
+  {
+   "key": "m:27319",
+   "kind": "item",
+   "name": "Inception",
+   "authors": [
+    "Christopher Nolan"
+   ],
+   "covers": [
+    {
+     "url": "/api/artwork/9117",
+     "color": "#3a2430",
+     "width": 500,
+     "height": 750
+    }
+   ]
+  }
+ ],
+ "order": [
+  "m:27200",
+  "m:27207",
+  "m:27214",
+  "m:27221",
+  "m:27228",
+  "m:27235",
+  "m:27242",
+  "m:27249",
+  "m:27256",
+  "m:27263",
+  "m:27270",
+  "m:27277",
+  "m:27284",
+  "m:27291",
+  "m:27298"
+ ],
+ "unplaced": [
+  "m:27305",
+  "m:27312",
+  "m:27319"
+ ],
+ "estimates": {
+  "m:27200": {
+   "rank": 1,
+   "lo": 1,
+   "hi": 2,
+   "mean": 2.2,
+   "sd": 0.17,
+   "suggested": "S",
+   "boundary": true
+  },
+  "m:27207": {
+   "rank": 2,
+   "lo": 1,
+   "hi": 3,
+   "mean": 1.907,
+   "sd": 0.17,
+   "suggested": "A",
+   "boundary": true
+  },
+  "m:27214": {
+   "rank": 3,
+   "lo": 1,
+   "hi": 5,
+   "mean": 1.613,
+   "sd": 0.22,
+   "suggested": "A",
+   "boundary": true
+  },
+  "m:27221": {
+   "rank": 4,
+   "lo": 2,
+   "hi": 6,
+   "mean": 1.32,
+   "sd": 0.22,
+   "suggested": "A",
+   "boundary": true
+  },
+  "m:27228": {
+   "rank": 5,
+   "lo": 3,
+   "hi": 7,
+   "mean": 1.027,
+   "sd": 0.22,
+   "suggested": "B",
+   "boundary": true
+  },
+  "m:27235": {
+   "rank": 6,
+   "lo": 4,
+   "hi": 8,
+   "mean": 0.733,
+   "sd": 0.22,
+   "suggested": "B",
+   "boundary": true
+  },
+  "m:27242": {
+   "rank": 7,
+   "lo": 2,
+   "hi": 12,
+   "mean": 0.44,
+   "sd": 0.37,
+   "suggested": "B",
+   "boundary": true
+  },
+  "m:27249": {
+   "rank": 8,
+   "lo": 2,
+   "hi": 14,
+   "mean": 0.147,
+   "sd": 0.42,
+   "suggested": "B",
+   "boundary": true
+  },
+  "m:27256": {
+   "rank": 9,
+   "lo": 5,
+   "hi": 13,
+   "mean": -0.147,
+   "sd": 0.32,
+   "suggested": "C",
+   "boundary": true
+  },
+  "m:27263": {
+   "rank": 10,
+   "lo": 5,
+   "hi": 15,
+   "mean": -0.44,
+   "sd": 0.37,
+   "suggested": "C",
+   "boundary": true
+  },
+  "m:27270": {
+   "rank": 11,
+   "lo": 5,
+   "hi": 15,
+   "mean": -0.733,
+   "sd": 0.42,
+   "suggested": "C",
+   "boundary": true
+  },
+  "m:27277": {
+   "rank": 12,
+   "lo": 9,
+   "hi": 15,
+   "mean": -1.027,
+   "sd": 0.27,
+   "suggested": "D",
+   "boundary": true
+  },
+  "m:27284": {
+   "rank": 13,
+   "lo": 10,
+   "hi": 15,
+   "mean": -1.32,
+   "sd": 0.27,
+   "suggested": "D",
+   "boundary": true
+  },
+  "m:27291": {
+   "rank": 14,
+   "lo": 11,
+   "hi": 15,
+   "mean": -1.613,
+   "sd": 0.27,
+   "suggested": "D",
+   "boundary": true
+  },
+  "m:27298": {
+   "rank": 15,
+   "lo": 12,
+   "hi": 15,
+   "mean": -1.907,
+   "sd": 0.27,
+   "suggested": "F",
+   "boundary": true
+  }
+ },
+ "tiers": {
+  "m:27200": "S",
+  "m:27207": "S",
+  "m:27214": "A",
+  "m:27221": "A",
+  "m:27228": "A",
+  "m:27235": "B",
+  "m:27242": "B",
+  "m:27284": "B"
+ },
+ "tierOrder": [
+  "m:27200",
+  "m:27207",
+  "m:27214",
+  "m:27221",
+  "m:27228",
+  "m:27235",
+  "m:27242",
+  "m:27284"
+ ],
+ "excluded": [],
+ "round": {
+  "goal": "continue",
+  "prompt": {
+   "a": "m:27235",
+   "b": "m:27242"
+  },
+  "count": 6,
+  "choices": 5,
+  "skips": 1,
+  "recap": null,
+  "quick": [],
+  "quickIndex": 0
+ },
+ "roundLength": 10
+}

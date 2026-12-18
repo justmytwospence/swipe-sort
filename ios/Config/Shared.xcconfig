@@ -1,0 +1,17 @@
+// Settings both apps share. The per-app values (bundle id, name, URL scheme, host, icon,
+// entitlements) live in Staging.xcconfig and Release.xcconfig; docs/platforms.md has the table.
+
+DEVELOPMENT_TEAM = H85BMD57JA
+CODE_SIGN_STYLE = Automatic
+
+// iPhone only, iOS 26 and later (Liquid Glass does not exist below 26).
+TARGETED_DEVICE_FAMILY = 1
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+
+// CI sets both: the version from package.json, the build number from TestFlight's latest + 1.
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// The site whose /native/bridge page the app talks to (Info.plist SwipeSortOrigin). Debug
+// overrides it with the local test server.
+SWIPESORT_ORIGIN = https:/$()/$(SWIPESORT_HOST)

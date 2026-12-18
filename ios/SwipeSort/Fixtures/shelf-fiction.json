@@ -1,0 +1,1141 @@
+{
+ "id": "fiction",
+ "name": "Fiction",
+ "question": "Which book did you like more?",
+ "unit": "book",
+ "copy": {
+  "singular": "book",
+  "plural": "books"
+ },
+ "status": "saved",
+ "message": null,
+ "loadError": null,
+ "staleCount": 0,
+ "thinking": false,
+ "canUndo": false,
+ "entities": [
+  {
+   "key": "b:4100",
+   "kind": "book",
+   "name": "The Remains of the Day",
+   "authors": [
+    "Kazuo Ishiguro"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780571154913-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4101",
+   "kind": "book",
+   "name": "Piranesi",
+   "authors": [
+    "Susanna Clarke"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4102",
+   "kind": "book",
+   "name": "The Secret History",
+   "authors": [
+    "Donna Tartt"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/1400031702-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4103",
+   "kind": "book",
+   "name": "Middlemarch",
+   "authors": [
+    "George Eliot"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780393974522-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4104",
+   "kind": "book",
+   "name": "Never Let Me Go",
+   "authors": [
+    "Kazuo Ishiguro"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781400078776-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4105",
+   "kind": "book",
+   "name": "Gilead",
+   "authors": [
+    "Marilynne Robinson"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780312424404-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4106",
+   "kind": "book",
+   "name": "Station Eleven",
+   "authors": [
+    "Emily St. John Mandel"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780804172448-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4107",
+   "kind": "book",
+   "name": "One Hundred Years of Solitude",
+   "authors": [
+    "Gabriel García Márquez"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780060883287-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4108",
+   "kind": "book",
+   "name": "Lincoln in the Bardo",
+   "authors": [
+    "George Saunders"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780812995343-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4109",
+   "kind": "book",
+   "name": "The Left Hand of Darkness",
+   "authors": [
+    "Ursula K. Le Guin"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781101665398-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4110",
+   "kind": "book",
+   "name": "East of Eden",
+   "authors": [
+    "John Steinbeck"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780434740024-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4111",
+   "kind": "book",
+   "name": "Pachinko",
+   "authors": [
+    "Min Jin Lee"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781455563937-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4112",
+   "kind": "book",
+   "name": "Wolf Hall",
+   "authors": [
+    "Hilary Mantel"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780805080681-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4113",
+   "kind": "book",
+   "name": "Beloved",
+   "authors": [
+    "Toni Morrison"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/0394535979-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4114",
+   "kind": "book",
+   "name": "The Overstory",
+   "authors": [
+    "Richard Powers"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780393635522-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4115",
+   "kind": "book",
+   "name": "Cloud Atlas",
+   "authors": [
+    "David Mitchell"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780812994711-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4116",
+   "kind": "book",
+   "name": "Jane Eyre",
+   "authors": [
+    "Charlotte Brontë"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781843175711-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4117",
+   "kind": "book",
+   "name": "Pride and Prejudice",
+   "authors": [
+    "Jane Austen"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780141439518-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4118",
+   "kind": "book",
+   "name": "Rebecca",
+   "authors": [
+    "Daphne du Maurier"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780380730407-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4119",
+   "kind": "book",
+   "name": "Atonement",
+   "authors": [
+    "Ian McEwan"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780786239214-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4120",
+   "kind": "book",
+   "name": "The Road",
+   "authors": [
+    "Cormac McCarthy"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780330447553-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4121",
+   "kind": "book",
+   "name": "A Little Life",
+   "authors": [
+    "Hanya Yanagihara"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780385539258-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4122",
+   "kind": "book",
+   "name": "Circe",
+   "authors": [
+    "Madeline Miller"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780316556330-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4123",
+   "kind": "book",
+   "name": "The Great Gatsby",
+   "authors": [
+    "F. Scott Fitzgerald"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780743273565-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4124",
+   "kind": "book",
+   "name": "Normal People",
+   "authors": [
+    "Sally Rooney"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781984822178-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4125",
+   "kind": "book",
+   "name": "Middlesex",
+   "authors": [
+    "Jeffrey Eugenides"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/0374199698-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4126",
+   "kind": "book",
+   "name": "The Underground Railroad",
+   "authors": [
+    "Colson Whitehead"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780385542364-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4127",
+   "kind": "book",
+   "name": "Americanah",
+   "authors": [
+    "Chimamanda Ngozi Adichie"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780307271082-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4128",
+   "kind": "book",
+   "name": "Dune",
+   "authors": [
+    "Frank Herbert"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781444738209-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4129",
+   "kind": "book",
+   "name": "The Name of the Wind",
+   "authors": [
+    "Patrick Rothfuss"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780756404079-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4130",
+   "kind": "book",
+   "name": "The Goldfinch",
+   "authors": [
+    "Donna Tartt"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780349139630-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4131",
+   "kind": "book",
+   "name": "All the Light We Cannot See",
+   "authors": [
+    "Anthony Doerr"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781476746593-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4132",
+   "kind": "book",
+   "name": "The Handmaid's Tale",
+   "authors": [
+    "Margaret Atwood"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780385490818-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4133",
+   "kind": "book",
+   "name": "The Corrections",
+   "authors": [
+    "Jonathan Franzen"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780374919221-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4134",
+   "kind": "book",
+   "name": "Life of Pi",
+   "authors": [
+    "Yann Martel"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780857865533-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4135",
+   "kind": "book",
+   "name": "The Kite Runner",
+   "authors": [
+    "Khaled Hosseini"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780147542922-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4136",
+   "kind": "book",
+   "name": "Demon Copperhead",
+   "authors": [
+    "Barbara Kingsolver"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780063251991-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4137",
+   "kind": "book",
+   "name": "Hamnet",
+   "authors": [
+    "Maggie O'Farrell"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780525657606-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4138",
+   "kind": "book",
+   "name": "Tomorrow, and Tomorrow, and Tomorrow",
+   "authors": [
+    "Gabrielle Zevin"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780593607831-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4139",
+   "kind": "book",
+   "name": "Project Hail Mary",
+   "authors": [
+    "Andy Weir"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9781529100624-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4140",
+   "kind": "book",
+   "name": "Klara and the Sun",
+   "authors": [
+    "Kazuo Ishiguro"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780571364886-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  },
+  {
+   "key": "b:4141",
+   "kind": "book",
+   "name": "Lonesome Dove",
+   "authors": [
+    "Larry McMurtry"
+   ],
+   "covers": [
+    {
+     "url": "https://covers.openlibrary.org/b/isbn/9780671504205-L.jpg",
+     "color": null,
+     "width": 400,
+     "height": 600
+    }
+   ]
+  }
+ ],
+ "order": [
+  "b:4100",
+  "b:4101",
+  "b:4102",
+  "b:4103",
+  "b:4104",
+  "b:4105",
+  "b:4106",
+  "b:4107",
+  "b:4108",
+  "b:4109",
+  "b:4110",
+  "b:4111",
+  "b:4112",
+  "b:4113",
+  "b:4114",
+  "b:4115",
+  "b:4116",
+  "b:4117",
+  "b:4118",
+  "b:4119",
+  "b:4120",
+  "b:4121",
+  "b:4122",
+  "b:4123",
+  "b:4124",
+  "b:4125",
+  "b:4126",
+  "b:4127",
+  "b:4128",
+  "b:4129",
+  "b:4130",
+  "b:4131",
+  "b:4132",
+  "b:4133",
+  "b:4134",
+  "b:4135"
+ ],
+ "unplaced": [
+  "b:4136",
+  "b:4137",
+  "b:4138",
+  "b:4139",
+  "b:4140",
+  "b:4141"
+ ],
+ "estimates": {
+  "b:4100": {
+   "rank": 1,
+   "lo": 1,
+   "hi": 2,
+   "mean": 2.2,
+   "sd": 0.17,
+   "suggested": "S",
+   "boundary": false
+  },
+  "b:4101": {
+   "rank": 2,
+   "lo": 1,
+   "hi": 3,
+   "mean": 2.078,
+   "sd": 0.17,
+   "suggested": "S",
+   "boundary": false
+  },
+  "b:4102": {
+   "rank": 3,
+   "lo": 1,
+   "hi": 5,
+   "mean": 1.956,
+   "sd": 0.22,
+   "suggested": "S",
+   "boundary": true
+  },
+  "b:4103": {
+   "rank": 4,
+   "lo": 2,
+   "hi": 6,
+   "mean": 1.833,
+   "sd": 0.22,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4104": {
+   "rank": 5,
+   "lo": 3,
+   "hi": 7,
+   "mean": 1.711,
+   "sd": 0.22,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4105": {
+   "rank": 6,
+   "lo": 4,
+   "hi": 8,
+   "mean": 1.589,
+   "sd": 0.22,
+   "suggested": "A",
+   "boundary": false
+  },
+  "b:4106": {
+   "rank": 7,
+   "lo": 2,
+   "hi": 12,
+   "mean": 1.467,
+   "sd": 0.37,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4107": {
+   "rank": 8,
+   "lo": 2,
+   "hi": 14,
+   "mean": 1.344,
+   "sd": 0.42,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4108": {
+   "rank": 9,
+   "lo": 5,
+   "hi": 13,
+   "mean": 1.222,
+   "sd": 0.32,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4109": {
+   "rank": 10,
+   "lo": 5,
+   "hi": 15,
+   "mean": 1.1,
+   "sd": 0.37,
+   "suggested": "A",
+   "boundary": true
+  },
+  "b:4110": {
+   "rank": 11,
+   "lo": 5,
+   "hi": 17,
+   "mean": 0.978,
+   "sd": 0.42,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4111": {
+   "rank": 12,
+   "lo": 8,
+   "hi": 16,
+   "mean": 0.856,
+   "sd": 0.32,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4112": {
+   "rank": 13,
+   "lo": 8,
+   "hi": 18,
+   "mean": 0.733,
+   "sd": 0.37,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4113": {
+   "rank": 14,
+   "lo": 8,
+   "hi": 20,
+   "mean": 0.611,
+   "sd": 0.42,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4114": {
+   "rank": 15,
+   "lo": 11,
+   "hi": 19,
+   "mean": 0.489,
+   "sd": 0.32,
+   "suggested": "B",
+   "boundary": false
+  },
+  "b:4115": {
+   "rank": 16,
+   "lo": 11,
+   "hi": 21,
+   "mean": 0.367,
+   "sd": 0.37,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4116": {
+   "rank": 17,
+   "lo": 11,
+   "hi": 23,
+   "mean": 0.244,
+   "sd": 0.42,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4117": {
+   "rank": 18,
+   "lo": 14,
+   "hi": 22,
+   "mean": 0.122,
+   "sd": 0.32,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4118": {
+   "rank": 19,
+   "lo": 14,
+   "hi": 24,
+   "mean": 0,
+   "sd": 0.37,
+   "suggested": "B",
+   "boundary": true
+  },
+  "b:4119": {
+   "rank": 20,
+   "lo": 14,
+   "hi": 26,
+   "mean": -0.122,
+   "sd": 0.42,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4120": {
+   "rank": 21,
+   "lo": 17,
+   "hi": 25,
+   "mean": -0.244,
+   "sd": 0.32,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4121": {
+   "rank": 22,
+   "lo": 17,
+   "hi": 27,
+   "mean": -0.367,
+   "sd": 0.37,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4122": {
+   "rank": 23,
+   "lo": 17,
+   "hi": 29,
+   "mean": -0.489,
+   "sd": 0.42,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4123": {
+   "rank": 24,
+   "lo": 20,
+   "hi": 28,
+   "mean": -0.611,
+   "sd": 0.32,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4124": {
+   "rank": 25,
+   "lo": 20,
+   "hi": 30,
+   "mean": -0.733,
+   "sd": 0.37,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4125": {
+   "rank": 26,
+   "lo": 20,
+   "hi": 32,
+   "mean": -0.856,
+   "sd": 0.42,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4126": {
+   "rank": 27,
+   "lo": 23,
+   "hi": 31,
+   "mean": -0.978,
+   "sd": 0.32,
+   "suggested": "C",
+   "boundary": true
+  },
+  "b:4127": {
+   "rank": 28,
+   "lo": 23,
+   "hi": 33,
+   "mean": -1.1,
+   "sd": 0.37,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4128": {
+   "rank": 29,
+   "lo": 23,
+   "hi": 35,
+   "mean": -1.222,
+   "sd": 0.42,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4129": {
+   "rank": 30,
+   "lo": 26,
+   "hi": 34,
+   "mean": -1.344,
+   "sd": 0.32,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4130": {
+   "rank": 31,
+   "lo": 26,
+   "hi": 36,
+   "mean": -1.467,
+   "sd": 0.37,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4131": {
+   "rank": 32,
+   "lo": 26,
+   "hi": 36,
+   "mean": -1.589,
+   "sd": 0.42,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4132": {
+   "rank": 33,
+   "lo": 30,
+   "hi": 36,
+   "mean": -1.711,
+   "sd": 0.27,
+   "suggested": "D",
+   "boundary": true
+  },
+  "b:4133": {
+   "rank": 34,
+   "lo": 31,
+   "hi": 36,
+   "mean": -1.833,
+   "sd": 0.27,
+   "suggested": "F",
+   "boundary": true
+  },
+  "b:4134": {
+   "rank": 35,
+   "lo": 32,
+   "hi": 36,
+   "mean": -1.956,
+   "sd": 0.27,
+   "suggested": "F",
+   "boundary": true
+  },
+  "b:4135": {
+   "rank": 36,
+   "lo": 33,
+   "hi": 36,
+   "mean": -2.078,
+   "sd": 0.27,
+   "suggested": "F",
+   "boundary": true
+  }
+ },
+ "tiers": {
+  "b:4100": "S",
+  "b:4101": "S",
+  "b:4102": "S",
+  "b:4103": "S",
+  "b:4104": "A",
+  "b:4105": "B",
+  "b:4106": "A",
+  "b:4107": "A",
+  "b:4108": "A",
+  "b:4109": "A",
+  "b:4110": "B",
+  "b:4111": "B",
+  "b:4112": "A",
+  "b:4113": "B",
+  "b:4114": "B",
+  "b:4115": "C",
+  "b:4116": "B",
+  "b:4117": "B",
+  "b:4118": "C",
+  "b:4119": "C",
+  "b:4120": "B",
+  "b:4121": "C",
+  "b:4122": "C",
+  "b:4123": "C",
+  "b:4124": "C",
+  "b:4128": "B",
+  "b:4130": "D",
+  "b:4132": "D",
+  "b:4134": "D",
+  "b:4135": "F"
+ },
+ "tierOrder": [
+  "b:4100",
+  "b:4101",
+  "b:4102",
+  "b:4103",
+  "b:4104",
+  "b:4105",
+  "b:4106",
+  "b:4107",
+  "b:4108",
+  "b:4109",
+  "b:4110",
+  "b:4111",
+  "b:4112",
+  "b:4113",
+  "b:4114",
+  "b:4115",
+  "b:4116",
+  "b:4117",
+  "b:4118",
+  "b:4119",
+  "b:4120",
+  "b:4121",
+  "b:4122",
+  "b:4123",
+  "b:4124",
+  "b:4128",
+  "b:4130",
+  "b:4132",
+  "b:4134",
+  "b:4135"
+ ],
+ "excluded": [],
+ "round": {
+  "goal": "continue",
+  "prompt": {
+   "a": "b:4101",
+   "b": "b:4102"
+  },
+  "count": 3,
+  "choices": 3,
+  "skips": 0,
+  "recap": null,
+  "quick": [],
+  "quickIndex": 0
+ },
+ "roundLength": 10
+}
