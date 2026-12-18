@@ -29,7 +29,7 @@ Width classes follow Material 3 window size classes. They are the only layout br
 | Expanded | 840–1199 | Full rail with labels and recent piles | List-detail; analysis gets a side panel |
 | Large | ≥ 1200 | Full rail | Adds the inspector as a permanent column |
 
-Height-compact (< 480) marks a landscape phone. It keeps compact chrome (no rail) but lets Play, Tiers and charts use the width.
+Height-compact (< 480) marks a landscape phone. With a coarse pointer it keeps compact chrome (no rail); a short desktop window keeps its rail. Either way Play, Tiers and charts use the width.
 
 The app shell (rail vs tab bar, safe areas) uses viewport media queries. Everything inside a pane adapts with container queries on the pane (`ws`, `ins`, `pub`, `ed`), so the same component works in a phone screen, a side panel and a desktop pane.
 

@@ -680,8 +680,8 @@ input[type="radio"] {
 }
 
 /* Compact chrome: the tab bar, no rail. Below 600px wide, and on a phone on its side (under 480px
-   high), where the content still gets the width. */
-@media (max-width: 599px), (max-height: 479px) {
+   high with a finger), where the content still gets the width. A short desktop window keeps its rail. */
+@media (max-width: 599px), (max-height: 479px) and (pointer: coarse) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
@@ -900,7 +900,7 @@ input[type="radio"] {
   color: inherit;
   text-decoration: underline;
 }
-@media (max-width: 599px), (max-height: 479px) {
+@media (max-width: 599px), (max-height: 479px) and (pointer: coarse) {
   .shell:not(.immersive) .toast {
     bottom: calc(var(--tabbar) + 12px + var(--safe-bottom));
   }
