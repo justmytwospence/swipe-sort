@@ -113,16 +113,32 @@ export async function share(data: ShareData): Promise<ShareResult> {
 }
 
 /**
- * Opens a sign-in page. A browser leaves the page in the same window, as sign-in always has. The
- * native shells open the system browser session (ASWebAuthenticationSession, a Custom Tab), because
- * the providers reject embedded web views; the shell then returns through its URL scheme.
+ * The native platform that can sign in through the system browser (the shell's `AuthSession`
+ * plugin), or null: on the web, and in a shell without the plugin, sign-in is a plain redirect.
  */
-export async function openAuthSession(url: string): Promise<void> {
-  if (platform() !== "web") {
-    // A rejected session is the user backing out: stay on the page rather than navigating away.
-    if ((await call("AuthSession", "open", { url })) !== "missing") return;
+export function nativeAuthPlatform(): Exclude<Platform, "web"> | null {
+  const p = platform();
+  if (p === "web") return null;
+  return typeof plugin("AuthSession")?.open === "function" ? p : null;
+}
+
+/** How a system browser session ended: on the app's URL scheme, with the user backing out, or not at all (no shell). */
+export type AuthSessionOutcome = { kind: "callback"; url: string } | { kind: "cancelled" } | { kind: "unavailable" };
+
+/**
+ * Opens `url` in the system browser session (ASWebAuthenticationSession, a Custom Tab), because the
+ * providers reject embedded web views, and resolves with the `<scheme>://auth?…` URL it ended on.
+ * A rejection is the user backing out (or the sheet failing): either way, stay on the page.
+ */
+export async function openAuthSession(url: string): Promise<AuthSessionOutcome> {
+  if (!nativeAuthPlatform()) return { kind: "unavailable" };
+  const p = plugin("AuthSession")!;
+  try {
+    const out = (await (p.open as (a: { url: string }) => unknown).call(p, { url })) as { url?: unknown } | undefined;
+    return typeof out?.url === "string" ? { kind: "callback", url: out.url } : { kind: "cancelled" };
+  } catch {
+    return { kind: "cancelled" };
   }
-  window.location.assign(url);
 }
 
 /** Light or dark status bar text to match the page; native only (the web has theme-color). */

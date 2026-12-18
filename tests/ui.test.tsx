@@ -703,4 +703,22 @@ describe("Landing sample", () => {
     render(<Landing signin="bogus" />);
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("in the iOS app, Continue with Hardcover opens the system sign-in sheet instead of navigating", async () => {
+    const open = vi.fn(async () => Promise.reject(new Error("cancelled")));
+    document.documentElement.dataset.platform = "ios";
+    Object.assign(window, { Capacitor: { Plugins: { AuthSession: { open } } } });
+    try {
+      render(<Landing />);
+      fireEvent.click(screen.getByRole("button", { name: "Start ranking" }));
+      const link = screen.getByRole("link", { name: "Continue with Hardcover" });
+      expect(link.getAttribute("href")).toBe("/api/auth/start");
+      // fireEvent returns false when the default (following the link) was prevented.
+      expect(fireEvent.click(link)).toBe(false);
+      await waitFor(() => expect(open).toHaveBeenCalledWith({ url: `${window.location.origin}/api/auth/start?native=ios` }));
+    } finally {
+      delete document.documentElement.dataset.platform;
+      Reflect.deleteProperty(window, "Capacitor");
+    }
+  });
 });

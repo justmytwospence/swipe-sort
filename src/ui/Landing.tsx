@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { runPasskey, PasskeyError, type PasskeyPurpose } from "@/client/passkeys";
+import { onSignInClick, signInPath } from "@/client/signin";
 import { attachSwipe } from "./controls";
 import { Dialog, shortcutAllowed } from "./primitives";
 import { SampleArt, type SampleId } from "./SampleArt";
@@ -269,12 +270,12 @@ function StartDialog({ open, onClose, available }: { open: boolean; onClose: () 
             {busy === "create" ? "Waiting for passkey…" : "Create a passkey"}
           </button>
           {available.hardcover && (
-            <a className="btn" href="/api/auth/start" aria-disabled={!!busy || undefined}>
+            <a className="btn" href={signInPath("hardcover")} onClick={onSignInClick("hardcover")} aria-disabled={!!busy || undefined}>
               Continue with Hardcover
             </a>
           )}
           {available.trakt && (
-            <a className="btn" href="/api/auth/trakt/start" aria-disabled={!!busy || undefined}>
+            <a className="btn" href={signInPath("trakt")} onClick={onSignInClick("trakt")} aria-disabled={!!busy || undefined}>
               Continue with Trakt
             </a>
           )}

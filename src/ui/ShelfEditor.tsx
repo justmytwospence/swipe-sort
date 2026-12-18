@@ -6,6 +6,7 @@ import { ChevronLeft, Ellipsis, Eye, Plus, RefreshCw, Search, Trash2, X } from "
 import { ApiError, del, get, patch, post } from "@/client/api";
 import { useLibrary, useMe, useMediaLibrary, type Me, type ProviderId } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
+import { linkProvider } from "@/client/signin";
 import { group, mediaEntities, primarySeries } from "@/domain/entities";
 import { matchesClause, matchesMediaClause, resolve, resolveMedia, validateRule, type Membership } from "@/domain/rules";
 import { TEMPLATES, templateById, templateFor, templatesFor, type Template } from "@/domain/templates";
@@ -308,8 +309,8 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
     setBusy(true);
     setError(null);
     try {
-      const { url } = await post<{ url: string }>(`/api/account/link/${provider}`, {});
-      window.location.assign(url);
+      // The page moves on to the provider, or stays when the user backs out of the system sheet.
+      if ((await linkProvider(provider)) === "cancelled") setBusy(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "reauth") setReauth(true);
       else setError(e instanceof ApiError ? e.message : `Couldn't connect ${label}. Check your connection and try again.`);

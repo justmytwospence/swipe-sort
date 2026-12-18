@@ -2,7 +2,7 @@
 // The native bridge and the platform attributes. On the web every call falls back; with the shell's
 // `window.Capacitor` the same calls reach its plugins, defensively.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { haptic, NATIVE_UA, openAuthSession, platform, platformFromUserAgent, share, shellFor, statusBar } from "@/client/native";
+import { haptic, NATIVE_UA, nativeAuthPlatform, openAuthSession, platform, platformFromUserAgent, share, shellFor, statusBar } from "@/client/native";
 import { themeBootstrap } from "@/ui/appearance";
 
 type Plugins = Record<string, Record<string, ReturnType<typeof vi.fn>>>;
@@ -173,38 +173,36 @@ describe("share", () => {
 });
 
 describe("openAuthSession", () => {
-  const assign = vi.fn();
-  beforeEach(() => {
-    assign.mockReset();
-    vi.stubGlobal("location", { assign });
-  });
-
-  it("is a same-window redirect on the web", async () => {
-    await openAuthSession("https://swipesort.net/api/auth/start");
-    expect(assign).toHaveBeenCalledWith("https://swipesort.net/api/auth/start");
-  });
-
-  it("opens the system browser session in a native shell", async () => {
-    setPlatform("ios");
-    const open = vi.fn(async () => undefined);
+  it("is unavailable on the web, even when a bridge happens to exist", async () => {
+    const open = vi.fn();
     capacitor({ AuthSession: { open } });
-    await openAuthSession("https://swipesort.net/api/auth/start?native=ios");
-    expect(open).toHaveBeenCalledWith({ url: "https://swipesort.net/api/auth/start?native=ios" });
-    expect(assign).not.toHaveBeenCalled();
+    expect(nativeAuthPlatform()).toBeNull();
+    expect(await openAuthSession("https://swipesort.net/api/auth/start")).toEqual({ kind: "unavailable" });
+    expect(open).not.toHaveBeenCalled();
   });
 
-  it("stays on the page when the session rejects (the user backed out)", async () => {
-    setPlatform("android");
-    capacitor({ AuthSession: { open: vi.fn(async () => Promise.reject(new Error("User cancelled"))) } });
-    await openAuthSession("https://swipesort.net/api/auth/start?native=android");
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it("redirects in the same window only when the bridge is missing", async () => {
+  it("is unavailable in a shell without the plugin", async () => {
     setPlatform("ios");
     capacitor({});
-    await openAuthSession("https://swipesort.net/api/auth/start?native=ios");
-    expect(assign).toHaveBeenCalledExactlyOnceWith("https://swipesort.net/api/auth/start?native=ios");
+    expect(nativeAuthPlatform()).toBeNull();
+    expect(await openAuthSession("https://swipesort.net/api/auth/start?native=ios")).toEqual({ kind: "unavailable" });
+  });
+
+  it("opens the system browser session and resolves the callback URL", async () => {
+    setPlatform("ios");
+    const open = vi.fn(async () => ({ url: "swipesort://auth?code=abc" }));
+    capacitor({ AuthSession: { open } });
+    expect(nativeAuthPlatform()).toBe("ios");
+    expect(await openAuthSession("https://swipesort.net/api/auth/start?native=ios")).toEqual({ kind: "callback", url: "swipesort://auth?code=abc" });
+    expect(open).toHaveBeenCalledWith({ url: "https://swipesort.net/api/auth/start?native=ios" });
+  });
+
+  it("is cancelled when the session rejects (the user backed out) or returns nothing", async () => {
+    setPlatform("android");
+    capacitor({ AuthSession: { open: vi.fn(async () => Promise.reject(new Error("User cancelled"))) } });
+    expect(await openAuthSession("https://swipesort.net/api/auth/start?native=android")).toEqual({ kind: "cancelled" });
+    capacitor({ AuthSession: { open: vi.fn(async () => undefined) } });
+    expect(await openAuthSession("https://swipesort.net/api/auth/start?native=android")).toEqual({ kind: "cancelled" });
   });
 });
 
