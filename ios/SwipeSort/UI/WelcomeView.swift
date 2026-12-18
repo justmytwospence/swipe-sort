@@ -101,8 +101,9 @@ struct WelcomeView: View {
     }
 }
 
-/// Two typeset covers mid-comparison: the left one chosen, ringed and checked, the right one
-/// turning away. Classics in the web's fallback style, so nothing here needs the network.
+/// Two covers mid-comparison: the left one chosen, ringed and checked, the right one turning away.
+/// Public-domain first-edition art (The Great Gatsby, 1925; Pride and Prejudice, the 1894 Peacock
+/// edition), bundled, so nothing here needs the network.
 private struct Hero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lean: CGFloat = 0
@@ -117,11 +118,11 @@ private struct Hero: View {
                     .frame(width: width * 2.4)
                     .blur(radius: 50)
                     .offset(x: -width * 0.4)
-                PlayCard(entity: sample("Middlemarch", "George Eliot"), width: width, pose: CardPose(scale: 1, lift: lean, ring: lean, badge: lean), caption: false)
+                PlayCard(entity: sample("The Great Gatsby", "F. Scott Fitzgerald", art: "WelcomeGatsby"), width: width, pose: CardPose(scale: 1, lift: lean, ring: lean, badge: lean), caption: false)
                     .scaleEffect(1 + 0.08 * lean)
                     .offset(x: -width * 0.56 - 8 * lean)
                     .zIndex(1)
-                PlayCard(entity: sample("Moby-Dick", "Herman Melville"), width: width, pose: CardPose(dim: 0.4 * lean), caption: false)
+                PlayCard(entity: sample("Pride and Prejudice", "Jane Austen", art: "WelcomePride"), width: width, pose: CardPose(dim: 0.3 * lean), caption: false)
                     .scaleEffect(1 - 0.08 * lean)
                     .rotationEffect(.degrees(4 * lean), anchor: .bottom)
                     .offset(x: width * 0.56 - 8 * lean)
@@ -140,7 +141,7 @@ private struct Hero: View {
         }
     }
 
-    private func sample(_ title: String, _ author: String) -> Entity {
-        Entity(key: title, kind: .book, name: title, authors: [author], covers: [])
+    private func sample(_ title: String, _ author: String, art: String) -> Entity {
+        Entity(key: title, kind: .book, name: title, authors: [author], covers: [Cover(url: "asset:\(art)")])
     }
 }
