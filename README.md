@@ -95,7 +95,7 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 | `pnpm db:migrate` | Apply pending SQL migrations from `db/` (uses `DATABASE_URL_UNPOOLED`, falling back to `DATABASE_URL`) |
 | `pnpm test:app` | Runs the real app against an in-memory database and stub Hardcover and Trakt servers on loopback, so you can click through it in a browser without any credentials |
 | `pnpm tsx scripts/block-cover.ts <image-url>` | Operator tool: block a cover image on all shared pages |
-| `pnpm tsx scripts/ios-assets.ts` | Regenerate the iOS app icons and launch images from the web icon |
+| `pnpm tsx scripts/ios-icons.ts <dir>` | Render the iOS app icons (production and staging) from the web icon into `<dir>` |
 
 ## Deploying (Vercel + Neon)
 
@@ -120,7 +120,7 @@ Releases go through Git. The Vercel project is connected to the repository and d
 
 ## iOS app (TestFlight)
 
-The iOS app is a Capacitor shell (`ios/`, `capacitor.config.ts`) that loads the deployed site, so web changes reach it on next launch without a new build. There are two apps: **SwipeSort Staging** (`net.swipesort.app.staging`, loads `staging.swipesort.net`) and **SwipeSort** (`net.swipesort.app`, loads `swipesort.net`), built from one Xcode target with the `Staging` and `Release` configurations.
+The iOS app (`ios/`) is a SwiftUI app whose main screens get their data and actions from a hidden web view on `/native/bridge` (`src/native/bridge.ts`, contract in `docs/native-bridge.md`); other pages open in web views of the deployed site, so web changes reach it on next launch without a new build. There are two apps: **SwipeSort Staging** (`net.swipesort.app.staging`, loads `staging.swipesort.net`) and **SwipeSort** (`net.swipesort.app`, loads `swipesort.net`), built from one Xcode target with the `Staging` and `Release` configurations.
 
 - **Builds are automatic.** `.github/workflows/ios.yml` runs on a macOS runner when native files change (`ios/`, `native/`, `capacitor.config.ts`, `package.json`, `pnpm-lock.yaml`, `Gemfile*`): a push to `dev` uploads a Staging build to TestFlight, a release to `main` a SwipeSort build, and a pull request into `dev` from this repository uploads a Staging build to try on a phone before merging. Run it by hand from the Actions tab (`workflow_dispatch`). The build number is TestFlight's latest + 1 and the version is `package.json`'s.
 - **No Xcode or certificates needed.** Signing is cloud-managed with the App Store Connect API key (secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`; variable `APPLE_TEAM_ID`). Each app's internal TestFlight group "Internal" gets every build once Apple has processed it (usually a few minutes after the workflow ends).
