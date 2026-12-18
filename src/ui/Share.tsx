@@ -1,10 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
 import { ApiError, del, post } from "@/client/api";
+import { platform, share } from "@/client/native";
 import type { AnyPublicShelf, ShareOptions, Unit } from "@/domain/types";
 import { copyForUnit } from "./copy";
 import { PublicBody } from "./PublicShelf";
+import { useInput } from "./adaptive";
 import { Dialog } from "./primitives";
 import "./share.css";
 
@@ -58,7 +60,11 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
-  const [copied, setCopied] = useState(false);
+  // What the link step just did, for its button: the label to show for a moment.
+  const [copied, setCopied] = useState<string | null>(null);
+  // A touch screen or a native shell hands the link to the system share sheet; a desktop browser copies it.
+  const { coarse } = useInput();
+  const system = coarse || platform() !== "web";
   const [confirm, setConfirm] = useState<"replace" | "stop" | null>(null);
   const seq = useRef(0);
 
@@ -114,7 +120,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
     setError(null);
     setNotice(null);
     setConfirm(null);
-    setCopied(false);
+    setCopied(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.open]);
 
@@ -157,10 +163,20 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
   };
 
   const copy = async (url: string) => {
+    const flash = (label: string) => {
+      setCopied(label);
+      setTimeout(() => setCopied(null), 2000);
+    };
+    if (system) {
+      const r = await share({ title: title || p.shelfName, text: p.question || undefined, url });
+      if (r === "shared") flash("Shared");
+      else if (r === "copied") flash("Copied");
+      else if (r === "failed") setError("Couldn't share automatically. Select the link and copy it yourself.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      flash("Copied");
     } catch {
       setError("Couldn't copy automatically. Select the link and copy it yourself.");
     }
@@ -174,7 +190,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
     <Dialog open={p.open} onClose={p.onClose} label={`Share ${p.shelfName}`} wide>
       <div className="share">
         {done ? (
-          <Result done={done} copied={copied} onCopy={copy} onClose={p.onClose} error={error} />
+          <Result done={done} copied={copied} system={system} onCopy={copy} onClose={p.onClose} error={error} />
         ) : (
           <>
             <h2>Share pile</h2>
@@ -338,7 +354,7 @@ function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; label: st
   );
 }
 
-function Result({ done, copied, onCopy, onClose, error }: { done: Done; copied: boolean; onCopy: (url: string) => void; onClose: () => void; error: string | null }) {
+function Result({ done, copied, system, onCopy, onClose, error }: { done: Done; copied: string | null; system: boolean; onCopy: (url: string) => void; onClose: () => void; error: string | null }) {
   const headline = { published: "It's live", replaced: "New link ready", updated: "Snapshot updated", stopped: "Sharing stopped" }[done.kind];
   return (
     <>
@@ -351,7 +367,7 @@ function Result({ done, copied, onCopy, onClose, error }: { done: Done; copied: 
           <div className="share-url">
             <input className="input" readOnly value={done.url} aria-label="Public link" onFocus={(e) => e.currentTarget.select()} />
             <button className="btn brass" onClick={() => onCopy(done.url!)}>
-              {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy"}
+              {copied ? <Check size={16} /> : system ? <Share2 size={16} /> : <Copy size={16} />} {copied ?? (system ? "Share" : "Copy")}
             </button>
             <a className="btn" href={done.url} target="_blank" rel="noreferrer noopener">
               <ExternalLink size={16} /> Open
