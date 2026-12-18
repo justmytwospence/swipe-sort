@@ -1,6 +1,7 @@
 // Shared fixtures for the browser-side tests: DOM polyfills, a one-shelf payload, an in-memory fake
 // server behind `fetch`, and a hand-built ShelfSnapshot for rendering components directly.
 
+import { act } from "@testing-library/react";
 import { pairId, replay, undoTarget } from "@/domain/events";
 import { afterAction, answersPrompt, matchesPrompt, newRound, promptAllowed, undoRound } from "@/domain/round";
 import { defaultConfig, type Action, type Entity, type EntityKey, type Prompt, type Round, type StoredEvent, type Unit } from "@/domain/types";
@@ -11,18 +12,66 @@ import type { ShelfPayload } from "@/server/shelves";
 
 // ---------------------------------------------------------------- DOM polyfills
 
+/** A simulated window and pointer for `matchMedia`: a desktop (1280x800, mouse) until a test says otherwise. */
+export type Viewport = { width: number; height: number; coarse: boolean; hover: boolean };
+const DESKTOP: Viewport = { width: 1280, height: 800, coarse: false, hover: true };
+const viewport: Viewport = { ...DESKTOP };
+const watchers = new Set<{ mq: { matches: boolean; media: string }; listeners: Set<(e: { matches: boolean }) => void> }>();
+
+function evaluate(query: string): boolean {
+  return query.split(",").some((alt) =>
+    alt.split(/\s+and\s+/).every((part) => {
+      const m = /^\(\s*([a-z-]+)\s*(?::\s*([a-z]+|[0-9.]+)(?:px)?)?\s*\)$/.exec(part.trim());
+      if (!m) return false;
+      const [, feature, value] = m;
+      const n = Number(value);
+      switch (feature) {
+        case "min-width": return viewport.width >= n;
+        case "max-width": return viewport.width <= n;
+        case "min-height": return viewport.height >= n;
+        case "max-height": return viewport.height <= n;
+        case "pointer": return value === (viewport.coarse ? "coarse" : "fine");
+        case "hover": return value === (viewport.hover ? "hover" : "none");
+        default: return false;
+      }
+    }),
+  );
+}
+
+/** Changes the simulated window or pointer and tells every `matchMedia` listener that flipped. */
+export function setViewport(next: Partial<Viewport>) {
+  Object.assign(viewport, next);
+  act(() => {
+    for (const w of watchers) {
+      const matches = evaluate(w.mq.media);
+      if (matches !== w.mq.matches) {
+        w.mq.matches = matches;
+        for (const l of [...w.listeners]) l({ matches });
+      }
+    }
+  });
+}
+export const resetViewport = () => setViewport(DESKTOP);
+/** Phone portrait, a finger. */
+export const PHONE: Partial<Viewport> = { width: 390, height: 844, coarse: true, hover: false };
+
 export function installDomPolyfills() {
   if (!window.matchMedia) {
-    window.matchMedia = ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
+    window.matchMedia = ((query: string) => {
+      const listeners = new Set<(e: { matches: boolean }) => void>();
+      const mq = {
+        matches: evaluate(query),
+        media: query,
+        onchange: null,
+        addEventListener: (_: string, l: (e: { matches: boolean }) => void) => listeners.add(l),
+        removeEventListener: (_: string, l: (e: { matches: boolean }) => void) => listeners.delete(l),
+        addListener: (l: (e: { matches: boolean }) => void) => listeners.add(l),
+        removeListener: (l: (e: { matches: boolean }) => void) => listeners.delete(l),
+        dispatchEvent: () => false,
+      };
+      watchers.add({ mq, listeners });
+      return mq;
+    }) as unknown as typeof window.matchMedia;
   }
   if (!("ResizeObserver" in window)) {
     class RO {

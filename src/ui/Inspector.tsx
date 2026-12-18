@@ -8,7 +8,8 @@ import { useLibrary } from "@/client/library";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy, type UiCopy } from "./copy";
 import { mediaIdOf, type MediaItem } from "@/domain/media";
-import { Dialog, Menu, useMedia } from "./primitives";
+import { useSizeClass } from "./adaptive";
+import { Dialog, Menu } from "./primitives";
 
 export type InspectorProps = {
   snap: ShelfSnapshot;
@@ -23,7 +24,8 @@ export type InspectorProps = {
 };
 
 export function Inspector(p: InspectorProps) {
-  const narrow = useMedia("(max-width: 1199px)");
+  // The permanent column needs the large class; below it the details open in a dialog.
+  const narrow = useSizeClass() !== "large";
   const copy = useCopy(p.snap);
   const body = <InspectorBody {...p} />;
   if (narrow)

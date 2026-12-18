@@ -17,7 +17,8 @@ import { Cover } from "./Cover";
 import { ImportPile } from "./ImportPile";
 import { boundedName, suggestPileName } from "./pileName";
 import { CoverWall } from "./Library";
-import { Dialog, Menu, useMedia, useToast } from "./primitives";
+import { useSizeClass } from "./adaptive";
+import { Dialog, Menu, useToast } from "./primitives";
 import { buildLookup, clauseLabel, Rules } from "./Rules";
 import "./editor.css";
 
@@ -182,7 +183,7 @@ type PreviewProps = {
 };
 
 function Preview(p: PreviewProps) {
-  const phone = useMedia("(max-width: 760px)");
+  const phone = useSizeClass() === "compact";
   return (
     <div className={`ed-preview ${p.dialog ? "in-dialog" : ""}`}>
       <div className="ed-stats" aria-live="polite">
@@ -439,8 +440,12 @@ function DraftEditor(p: DraftProps) {
   const lists = isBook ? bookLib.lists : [];
   const loaded = isBook ? bookLib.loaded : mediaLib.loaded;
   const { shelves } = useShelves();
-  // At <=960px the side preview is hidden and "Preview books" opens it in a dialog.
-  const compact = useMedia("(max-width: 960px)");
+  // When the editor pane is too narrow for the side preview, CSS hides it (a container query on the
+  // pane in editor.css) and "Preview books" opens it in a dialog. CSS owns the threshold; this asks it.
+  const previewInDialog = () => {
+    const side = document.querySelector(".ed-side");
+    return !side || getComputedStyle(side).display === "none";
+  };
 
   const set = useCallback((patchDraft: Partial<Draft>) => setD((x) => ({ ...x, ...patchDraft })), []);
   const [ready, setReady] = useState(!edit && !from);
@@ -907,7 +912,7 @@ function DraftEditor(p: DraftProps) {
                       className="btn small"
                       onClick={() => {
                         setSelecting(true);
-                        if (compact) setPreviewOpen(true);
+                        if (previewInDialog()) setPreviewOpen(true);
                       }}
                     >
                       Select books in the preview
