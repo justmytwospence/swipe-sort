@@ -73,10 +73,15 @@ struct CoverView: View {
         ImageLoader.resolve(cover?.url, origin: model.bridge.origin)
     }
 
-    /// Art that ships in the app: `asset:<name>` (the welcome screen's covers).
+    /// Art that ships in the app: `asset:<name>` (the welcome screen's covers) and, on fixtures,
+    /// which have no site, the site's `/api/artwork/<id>` as the bundled `poster-<id>`.
     private var bundled: UIImage? {
-        guard let raw = cover?.url, raw.hasPrefix("asset:") else { return nil }
-        return UIImage(named: String(raw.dropFirst("asset:".count)))
+        guard let raw = cover?.url else { return nil }
+        if raw.hasPrefix("asset:") { return UIImage(named: String(raw.dropFirst("asset:".count))) }
+        if model.bridge.origin == nil, raw.hasPrefix("/api/artwork/") {
+            return UIImage(named: "poster-\(raw.dropFirst("/api/artwork/".count))")
+        }
+        return nil
     }
 
     private func load(width: CGFloat) async {

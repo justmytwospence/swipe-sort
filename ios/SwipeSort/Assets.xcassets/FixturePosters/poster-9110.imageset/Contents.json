@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "poster-9110.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
