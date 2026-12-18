@@ -40,16 +40,19 @@ function plugin(name: string): Plugin | null {
   return cap?.Plugins?.[name] ?? null;
 }
 
-/** Calls `Capacitor.Plugins[name][method](arg)`. True when the call was made; errors are swallowed. */
-async function call(name: string, method: string, arg?: unknown): Promise<boolean> {
+/** How a plugin call ended: there is no such plugin, it ran, or it rejected (an error, or the user backing out). */
+type Outcome = "missing" | "ok" | "error";
+
+/** Calls `Capacitor.Plugins[name][method](arg)`. Errors are swallowed but reported, so callers can tell them from a missing bridge. */
+async function call(name: string, method: string, arg?: unknown): Promise<Outcome> {
   const p = plugin(name);
   const fn = p?.[method] as ((a?: unknown) => unknown) | undefined;
-  if (!p || typeof fn !== "function") return false;
+  if (!p || typeof fn !== "function") return "missing";
   try {
     await fn.call(p, arg);
-    return true;
+    return "ok";
   } catch {
-    return false;
+    return "error";
   }
 }
 
@@ -59,7 +62,7 @@ export function haptic(kind: HapticKind): void {
   switch (kind) {
     case "select":
       void (async () => {
-        if (await call("Haptics", "selectionStart")) {
+        if ((await call("Haptics", "selectionStart")) === "ok") {
           await call("Haptics", "selectionChanged");
           await call("Haptics", "selectionEnd");
         }
@@ -91,7 +94,12 @@ async function copyLink(url: string): Promise<boolean> {
  * it (phones, the PWA), otherwise the link goes on the clipboard.
  */
 export async function share(data: ShareData): Promise<ShareResult> {
-  if (platform() !== "web" && (await call("Share", "share", data))) return "shared";
+  if (platform() !== "web") {
+    const out = await call("Share", "share", data);
+    if (out === "ok") return "shared";
+    // The sheet rejects when the user dismisses it (and on real faults): either way, do not share twice.
+    if (out === "error") return "cancelled";
+  }
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
       await navigator.share(data);
@@ -110,6 +118,9 @@ export async function share(data: ShareData): Promise<ShareResult> {
  * the providers reject embedded web views; the shell then returns through its URL scheme.
  */
 export async function openAuthSession(url: string): Promise<void> {
-  if (platform() !== "web" && (await call("AuthSession", "open", { url }))) return;
+  if (platform() !== "web") {
+    // A rejected session is the user backing out: stay on the page rather than navigating away.
+    if ((await call("AuthSession", "open", { url })) !== "missing") return;
+  }
   window.location.assign(url);
 }
