@@ -275,9 +275,43 @@ async function main() {
   };
   console.log(`[test:app] database 127.0.0.1:${pgPort} · stub Hardcover ${stubUrl} · stub Trakt ${traktUrl}`);
   console.log(`[test:app] open http://localhost:${APP_PORT}`);
-  const child = spawn("pnpm", ["exec", "next", "dev", "-p", String(APP_PORT), "-H", "localhost"], { env, stdio: "inherit" });
+  console.log(`[test:app] kill -USR1 ${process.pid} takes the app server down (the database and stubs stay up), kill -USR2 brings it back`);
+  // The app server alone can go down and come back, so a client can be taken offline and reconnect
+  // to the same database, accounts and sessions.
+  let paused = false;
+  const serve = () => {
+    const child = spawn("pnpm", ["exec", "next", "dev", "-p", String(APP_PORT), "-H", "localhost"], { env, stdio: "inherit", detached: true });
+    child.on("exit", (code) => {
+      if (paused) return console.log("[test:app] app server down");
+      stub.close();
+      trakt.close();
+      void pgServer.stop().then(() => process.exit(code ?? 0));
+    });
+    return child;
+  };
+  // Next runs in its own process group, so the whole tree (pnpm, next, its workers) stops together.
+  const kill = (signal: NodeJS.Signals) => {
+    try {
+      if (child.pid) process.kill(-child.pid, signal);
+    } catch {
+      /* already gone */
+    }
+  };
+  let child = serve();
+  process.on("SIGUSR1", () => {
+    if (paused) return;
+    paused = true;
+    kill("SIGTERM");
+  });
+  process.on("SIGUSR2", () => {
+    if (!paused) return;
+    paused = false;
+    console.log("[test:app] app server back up");
+    child = serve();
+  });
   const stop = async () => {
-    child.kill("SIGTERM");
+    paused = true;
+    kill("SIGTERM");
     stub.close();
     trakt.close();
     await pgServer.stop();
@@ -286,11 +320,6 @@ async function main() {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  child.on("exit", (code) => {
-    stub.close();
-    trakt.close();
-    void pgServer.stop().then(() => process.exit(code ?? 0));
-  });
 }
 
 void main();
