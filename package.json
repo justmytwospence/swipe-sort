@@ -39,6 +39,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@capacitor/app": "9.0.2",
+    "@capacitor/cli": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/keyboard": "9.0.0",
+    "@capacitor/share": "9.0.2",
+    "@capacitor/splash-screen": "9.0.2",
+    "@capacitor/status-bar": "9.0.2",
     "@electric-sql/pglite": "^0.6.3",
     "@electric-sql/pglite-socket": "^0.3.3",
     "@testing-library/dom": "^10.4.2",
@@ -52,6 +61,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.1",
+    "sharp": "0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
