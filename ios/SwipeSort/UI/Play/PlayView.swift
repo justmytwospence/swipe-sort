@@ -306,7 +306,8 @@ struct PlayBackdrop: View {
                     .scaleEffect(2.2)
                     .blur(radius: 60)
                     .saturation(1.3)
-                    .opacity(colorScheme == .dark ? 0.5 : 0.24)
+                    // A faint tint in light mode, deeper colour in dark.
+                    .opacity(colorScheme == .dark ? 0.5 : 0.12)
                     .transition(.opacity)
                     .id(prompt)
                 }
