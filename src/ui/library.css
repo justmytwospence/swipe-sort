@@ -217,7 +217,6 @@
   border: 0;
   background: none;
   cursor: pointer;
-  opacity: 0;
   transition: opacity 0.14s;
 }
 .lb-check::before {
@@ -240,14 +239,15 @@
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.lb-cell:hover .lb-check,
-.lb-check:focus-visible,
-.lb-check[aria-pressed="true"],
-.lb-page:has(.lb-selbar) .lb-check {
-  opacity: 1;
-}
-@media (hover: none) {
+/* The select circle shows always, and only appears on hover where a pointer can hover. */
+@media (hover: hover) {
   .lb-check {
+    opacity: 0;
+  }
+  .lb-cell:hover .lb-check,
+  .lb-check:focus-visible,
+  .lb-check[aria-pressed="true"],
+  .lb-page:has(.lb-selbar) .lb-check {
     opacity: 1;
   }
 }

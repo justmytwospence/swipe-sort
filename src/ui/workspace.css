@@ -317,13 +317,18 @@
   color: var(--ink-3);
   cursor: grab;
   touch-action: none;
-  opacity: 0;
   transition: opacity 0.14s;
 }
-.rank-row:hover .row-handle,
-.rank-row.sel .row-handle,
-.row-handle:focus-visible {
-  opacity: 1;
+/* The grip shows always, and only appears on hover where a pointer can hover (or on a selected row). */
+@media (hover: hover) {
+  .row-handle {
+    opacity: 0;
+  }
+  .rank-row:hover .row-handle,
+  .rank-row.sel .row-handle,
+  .row-handle:focus-visible {
+    opacity: 1;
+  }
 }
 .row-handle:disabled {
   visibility: hidden;
