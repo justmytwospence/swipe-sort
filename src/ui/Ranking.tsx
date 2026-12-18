@@ -9,6 +9,7 @@ import { directCounts } from "@/engine/insights";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy } from "./copy";
+import { haptic } from "@/client/native";
 import { Dialog, Menu, useItemMenu, type ItemMenuHandlers } from "./primitives";
 
 const ROW = 64;
@@ -76,6 +77,7 @@ export function Ranking(p: RankingProps) {
     return Math.max(0, Math.min(N, Math.round(y / ROW)));
   };
   const onStart = (e: DragStartEvent) => {
+    haptic("impact");
     setDragging(String(e.active.id));
   };
   const onMove = (e: DragMoveEvent) => setSlot(e.over ? slotFor(e) : null);
@@ -85,6 +87,7 @@ export function Ranking(p: RankingProps) {
     setDragging(null);
     setSlot(null);
     if (s == null) return;
+    haptic("select");
     const ids = dragIds(key);
     const before = ids.filter((k) => {
       const i = order.indexOf(k);
