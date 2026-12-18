@@ -6,11 +6,13 @@ import { db, type Queryable } from "./db";
 import { availability, getConfig, redirectUri, SCOPES, type Config } from "./config";
 import { randomToken, seal, sha256, unseal } from "./crypto";
 import { graphql, ME_QUERY, parseMe, ProviderError } from "./hardcover";
-import { body, clientIp, cookieName, cookies, HttpError, json, notFound, rateLimit, setCookie, unauthorized } from "./http";
+import { assertSameOrigin, body, clientIp, cookieName, cookies, HttpError, json, notFound, rateLimit, setCookie, unauthorized } from "./http";
 import { traktProvider } from "./trakt-auth";
 
 const SESSION_DAYS = 30;
 const ATTEMPT_MINUTES = 10;
+/** A native sign-in code or link ticket is redeemable for this long, once. */
+const HANDOFF_SECONDS = 60;
 /** Changing sign-in methods or linking a provider needs a session issued this recently. */
 export const RECENT_AUTH_MINUTES = 10;
 
@@ -243,21 +245,87 @@ type Attempt = {
   return_to: string;
   link_account_id: string | null;
   link_session_hash: string | null;
+  native: Native | null;
   expired: boolean;
 };
 
-async function createAttempt(cfg: Config, p: OAuthProvider, a: { intent: "login" | "link"; returnTo: string; accountId?: string; sessionHash?: string }) {
+async function createAttempt(cfg: Config, p: OAuthProvider, a: { intent: "login" | "link"; returnTo: string; accountId?: string; sessionHash?: string; native?: Native | null }) {
   const state = oauth.generateRandomState();
   const verifier = oauth.generateRandomCodeVerifier();
   const binding = randomToken();
   const challenge = await oauth.calculatePKCECodeChallenge(verifier);
   await db().query("DELETE FROM oauth_attempts WHERE expires_at < now()");
   await db().query(
-    `INSERT INTO oauth_attempts(state_hash, binding_hash, verifier, return_to, expires_at, provider, intent, link_account_id, link_session_hash)
-     VALUES ($1, $2, $3, $4, now() + ($5 || ' minutes')::interval, $6, $7, $8, $9)`,
-    [sha256(state), sha256(binding), verifier, a.returnTo, String(ATTEMPT_MINUTES), p.id, a.intent, a.accountId ?? null, a.sessionHash ?? null],
+    `INSERT INTO oauth_attempts(state_hash, binding_hash, verifier, return_to, expires_at, provider, intent, link_account_id, link_session_hash, native)
+     VALUES ($1, $2, $3, $4, now() + ($5 || ' minutes')::interval, $6, $7, $8, $9, $10)`,
+    [sha256(state), sha256(binding), verifier, a.returnTo, String(ATTEMPT_MINUTES), p.id, a.intent, a.accountId ?? null, a.sessionHash ?? null, a.native ?? null],
   );
-  return { url: p.authorizeUrl(cfg, { state, challenge }), cookie: setCookie(cookieName("bs_oauth"), binding, ATTEMPT_MINUTES * 60) };
+  return { url: p.authorizeUrl(cfg, { state, challenge }), binding, cookie: setCookie(cookieName("bs_oauth"), binding, ATTEMPT_MINUTES * 60) };
+}
+
+// ---------------------------------------------------------------------------
+// Native sign-in bridge: the system browser finishes the provider's consent, the app's web view redeems
+// ---------------------------------------------------------------------------
+
+const NativeSchema = z.enum(["ios", "android"]);
+type Native = z.infer<typeof NativeSchema>;
+
+/** `?native=ios|android` on a start URL; anything else is refused rather than silently treated as web. */
+function nativeParam(url: URL): Native | null {
+  const v = url.searchParams.get("native");
+  if (v === null) return null;
+  const parsed = NativeSchema.safeParse(v);
+  if (!parsed.success) throw new HttpError(422, "invalid", "Unknown native platform");
+  return parsed.data;
+}
+
+/** Where the system browser returns to the app: `<scheme>://auth?code=…` or `?error=…`. */
+const nativeUrl = (cfg: Config, params: Record<string, string>) => `${cfg.nativeScheme}://auth?${new URLSearchParams(params)}`;
+
+type HandoffIntent = "login" | "link" | "ticket";
+/** Sign-in codes and link tickets share a table; each is redeemable only by its own endpoint. */
+const HANDOFF_KINDS = { code: "intent IN ('login', 'link')", ticket: "intent = 'ticket'" } as const;
+/** A finished native sign-in: the provider identity and grant, sealed in the handoff row. */
+type HandoffPayload = ProviderIdentity & OAuthTokens;
+type TicketPayload = { binding: string; url: string };
+
+const handoffAad = (intent: HandoffIntent, hash: string) => `handoff:${intent}:${hash}`;
+
+/** Store a sealed, single-use payload under the hash of a fresh random code; returns the code. */
+async function putHandoff(
+  cfg: Config,
+  a: { intent: HandoffIntent; provider: ProviderId; payload: HandoffPayload | TicketPayload; returnTo: string; accountId?: string | null; sessionHash?: string | null },
+): Promise<string> {
+  const code = randomToken(32);
+  const hash = sha256(code);
+  await db().query("DELETE FROM auth_handoffs WHERE expires_at < now()");
+  await db().query(
+    `INSERT INTO auth_handoffs(code_hash, provider, intent, sealed, link_account_id, link_session_hash, return_to, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, now() + ($8 || ' seconds')::interval)`,
+    [hash, a.provider, a.intent, Buffer.from(seal(cfg.tokenKey, JSON.stringify(a.payload), handoffAad(a.intent, hash)), "utf8"), a.accountId ?? null, a.sessionHash ?? null, a.returnTo, String(HANDOFF_SECONDS)],
+  );
+  return code;
+}
+
+type HandoffRow = { provider: string; intent: HandoffIntent; sealed: Uint8Array; link_account_id: string | null; link_session_hash: string | null; return_to: string; expired: boolean };
+
+/** Single use: the row is deleted as it is read, whatever happens next. */
+async function takeHandoff(code: unknown, kind: keyof typeof HANDOFF_KINDS): Promise<HandoffRow | null> {
+  if (typeof code !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(code)) return null;
+  const { rows } = await db().query<HandoffRow>(
+    `DELETE FROM auth_handoffs WHERE code_hash = $1 AND ${HANDOFF_KINDS[kind]}
+     RETURNING provider, intent, sealed, link_account_id, link_session_hash, return_to, expires_at <= now() AS expired`,
+    [sha256(code)],
+  );
+  return rows[0] ?? null;
+}
+
+function openHandoff<T>(cfg: Config, code: string, row: HandoffRow): T | null {
+  try {
+    return JSON.parse(unseal(cfg.tokenKey, Buffer.from(row.sealed).toString("utf8"), handoffAad(row.intent, sha256(code)))) as T;
+  } catch {
+    return null;
+  }
 }
 
 const signinPath = (p: OAuthProvider, reason: string) => `/?signin=${reason}${p.id === "hardcover" ? "" : `&provider=${p.id}`}`;
@@ -267,25 +335,71 @@ export async function beginLogin(req: Request, providerId: ProviderId = "hardcov
   const cfg = getConfig();
   const p = PROVIDERS[providerId];
   await rateLimit("login", clientIp(req));
-  if (!p.configured(cfg)) return redirect(signinPath(p, "unavailable"));
+  const native = nativeParam(new URL(req.url));
+  if (!p.configured(cfg)) return redirect(native ? nativeUrl(cfg, { error: "unavailable" }) : signinPath(p, "unavailable"));
   const requested = new URL(req.url).searchParams.get("return") ?? "/";
-  const { url, cookie } = await createAttempt(cfg, p, { intent: "login", returnTo: RETURN_PATHS.has(requested) ? requested : "/" });
+  const { url, cookie } = await createAttempt(cfg, p, { intent: "login", returnTo: RETURN_PATHS.has(requested) ? requested : "/", native });
   return redirect(url, [cookie]);
 }
 
 /** POST /api/account/link/:provider: start linking a provider to the signed-in account. */
 export async function beginLink(req: Request, account: Account, providerId: string): Promise<Response> {
   const p = providerOf(providerId);
-  await body(req, z.object({}).strict());
+  const { native } = await body(req, z.object({ native: NativeSchema.optional() }).strict());
   const cfg = getConfig();
   if (!p.configured(cfg)) throw new HttpError(409, "unavailable", `${p.label} isn't available on this server`);
   await rateLimit("login", `link:${account.id}`);
   requireRecentAuth(account);
-  const { url, cookie } = await createAttempt(cfg, p, { intent: "link", returnTo: "/account", accountId: account.id, sessionHash: account.session_hash });
-  return json({ url }, 200, { "Set-Cookie": cookie });
+  const attempt = await createAttempt(cfg, p, { intent: "link", returnTo: "/account", accountId: account.id, sessionHash: account.session_hash, native });
+  if (!native) return json({ url: attempt.url }, 200, { "Set-Cookie": attempt.cookie });
+  // The system browser has no cookies of ours: a one-time ticket, bound to this account and session,
+  // carries it the binding and the provider URL, so the binding cookie is set in that browser.
+  const ticket = await putHandoff(cfg, { intent: "ticket", provider: p.id, payload: { binding: attempt.binding, url: attempt.url }, returnTo: "/account", accountId: account.id, sessionHash: account.session_hash });
+  return json({ url: `${cfg.origin}/api/auth/native/link?ticket=${ticket}` });
 }
 
 class SubjectRace extends Error {}
+
+/** Link an identity to the owner's account. Shared by the web callback and the native handoff. */
+async function linkIdentity(cfg: Config, p: OAuthProvider, owner: string, identity: ProviderIdentity, tokens: OAuthTokens): Promise<"ok" | "taken" | "different"> {
+  try {
+    return await db().transaction(async (tx) => {
+      await lockMethods(tx, owner);
+      const holder = await p.owner(tx, identity.subject);
+      if (holder && holder.accountId !== owner) return "taken";
+      const current = await p.linked(tx, owner);
+      if (current && current.subject !== identity.subject) return "different";
+      await p.connect(tx, cfg, owner, identity, tokens);
+      return "ok";
+    });
+  } catch (e) {
+    // A concurrent link of the same identity elsewhere hits the unique subject constraint.
+    if ((e as { code?: string })?.code !== "23505") throw e;
+    return "taken";
+  }
+}
+
+/** Login resolves strictly by the provider's stable subject; never by username, never the current session. */
+async function loginIdentity(cfg: Config, p: OAuthProvider, identity: ProviderIdentity, tokens: OAuthTokens): Promise<string | "disconnected" | null> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await db().transaction(async (tx): Promise<string | "disconnected"> => {
+        const holder = await p.owner(tx, identity.subject);
+        if (holder) {
+          if (holder.disconnected) return "disconnected";
+          await p.connect(tx, cfg, holder.accountId, identity, tokens);
+          return holder.accountId;
+        }
+        const id = randomUUID();
+        if (!(await p.createAccount(tx, cfg, id, identity, tokens))) throw new SubjectRace();
+        return id;
+      });
+    } catch (e) {
+      if (!(e instanceof SubjectRace)) throw e;
+    }
+  }
+  return null;
+}
 
 /** GET /api/auth/callback and /api/auth/trakt/callback. */
 export async function completeLogin(req: Request, providerId: ProviderId = "hardcover"): Promise<Response> {
@@ -294,8 +408,11 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
   const url = new URL(req.url);
   const clearBinding = setCookie(cookieName("bs_oauth"), "", 0);
   let intent: "login" | "link" = "login";
+  let native: Native | null = null;
   const fail = (reason: string) =>
-    redirect(intent === "link" ? `/account?link=${reason}&provider=${p.id}` : signinPath(p, reason), [clearBinding]);
+    native
+      ? redirect(nativeUrl(cfg, { error: reason }), [clearBinding])
+      : redirect(intent === "link" ? `/account?link=${reason}&provider=${p.id}` : signinPath(p, reason), [clearBinding]);
 
   const state = url.searchParams.get("state");
   // The state is single-use: consume it before anything else, even on a provider error.
@@ -303,12 +420,13 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
     ? (
         await db().query<Attempt>(
           `DELETE FROM oauth_attempts WHERE state_hash = $1
-           RETURNING provider, intent, binding_hash, verifier, return_to, link_account_id, link_session_hash, expires_at < now() AS expired`,
+           RETURNING provider, intent, binding_hash, verifier, return_to, link_account_id, link_session_hash, native, expires_at < now() AS expired`,
           [sha256(state)],
         )
       ).rows[0]
     : undefined;
   if (attempt?.intent === "link") intent = "link";
+  native = attempt?.native ?? null;
   if (url.searchParams.get("error")) return fail(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
   if (!state) return fail("failed");
   const binding = cookies(req).get(cookieName("bs_oauth"));
@@ -317,11 +435,16 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
   if (attempt.provider !== p.id) return fail("failed");
   if (!p.configured(cfg)) return fail("unavailable");
 
-  // Linking must complete in the same signed-in session that asked for it.
+  // Linking must complete in the same signed-in session that asked for it. A native link finishes in the
+  // system browser, which has no session: the handoff checks the session when the web view redeems it.
   let linkSession: Account | null = null;
   if (intent === "link") {
-    linkSession = await currentAccount(req);
-    if (!linkSession || !attempt.link_account_id || linkSession.id !== attempt.link_account_id || linkSession.session_hash !== attempt.link_session_hash) return fail("switched");
+    if (native) {
+      if (!attempt.link_account_id || !attempt.link_session_hash) return fail("failed");
+    } else {
+      linkSession = await currentAccount(req);
+      if (!linkSession || !attempt.link_account_id || linkSession.id !== attempt.link_account_id || linkSession.session_hash !== attempt.link_session_hash) return fail("switched");
+    }
   }
 
   let tokens: OAuthTokens;
@@ -333,24 +456,27 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
     return fail("failed");
   }
 
+  if (native) {
+    // No session here: seal the identity and grant for the app's web view to redeem.
+    let code: string;
+    try {
+      code = await putHandoff(cfg, {
+        intent,
+        provider: p.id,
+        payload: { ...identity, ...tokens },
+        returnTo: attempt.return_to || "/",
+        accountId: attempt.link_account_id,
+        sessionHash: attempt.link_session_hash,
+      });
+    } catch {
+      return fail("failed");
+    }
+    return redirect(nativeUrl(cfg, { code }), [clearBinding]);
+  }
+
   if (intent === "link") {
     const owner = linkSession!.id;
-    let outcome: "ok" | "taken" | "different";
-    try {
-      outcome = await db().transaction(async (tx) => {
-        await lockMethods(tx, owner);
-        const holder = await p.owner(tx, identity.subject);
-        if (holder && holder.accountId !== owner) return "taken";
-        const current = await p.linked(tx, owner);
-        if (current && current.subject !== identity.subject) return "different";
-        await p.connect(tx, cfg, owner, identity, tokens);
-        return "ok";
-      });
-    } catch (e) {
-      // A concurrent link of the same identity elsewhere hits the unique subject constraint.
-      if ((e as { code?: string })?.code !== "23505") throw e;
-      outcome = "taken";
-    }
+    const outcome = await linkIdentity(cfg, p, owner, identity, tokens);
     if (outcome !== "ok") return fail(outcome);
     // Fresh proof of sign-in: replace the session that started the link.
     await db().query("DELETE FROM sessions WHERE token_hash = $1", [linkSession!.session_hash]);
@@ -358,30 +484,54 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
     return redirect(`/account?linked=${p.id}`, [clearBinding, session]);
   }
 
-  // Login resolves strictly by the provider's stable subject; never by username, never the current session.
-  let accountId: string | null = null;
-  for (let i = 0; i < 3 && !accountId; i++) {
-    try {
-      const r = await db().transaction(async (tx): Promise<string | "disconnected"> => {
-        const holder = await p.owner(tx, identity.subject);
-        if (holder) {
-          if (holder.disconnected) return "disconnected";
-          await p.connect(tx, cfg, holder.accountId, identity, tokens);
-          return holder.accountId;
-        }
-        const id = randomUUID();
-        if (!(await p.createAccount(tx, cfg, id, identity, tokens))) throw new SubjectRace();
-        return id;
-      });
-      if (r === "disconnected") return fail("disconnected");
-      accountId = r;
-    } catch (e) {
-      if (!(e instanceof SubjectRace)) throw e;
-    }
-  }
+  const accountId = await loginIdentity(cfg, p, identity, tokens);
+  if (accountId === "disconnected") return fail("disconnected");
   if (!accountId) return fail("failed");
   const session = await issueSession(accountId);
   return redirect(attempt.return_to || "/", [clearBinding, session]);
+}
+
+/** GET /api/auth/native/link?ticket=…: the system browser opens a link ticket, gets its binding cookie and goes to the provider. */
+export async function openLinkTicket(req: Request): Promise<Response> {
+  const cfg = getConfig();
+  await rateLimit("login", clientIp(req));
+  const ticket = new URL(req.url).searchParams.get("ticket");
+  const row = await takeHandoff(ticket, "ticket");
+  const payload = row && !row.expired ? openHandoff<TicketPayload>(cfg, ticket!, row) : null;
+  if (!payload) return redirect(nativeUrl(cfg, { error: "expired" }));
+  return redirect(payload.url, [setCookie(cookieName("bs_oauth"), payload.binding, ATTEMPT_MINUTES * 60)]);
+}
+
+/** POST /api/auth/handoff: the app's web view redeems a native sign-in code and finishes the login or link. */
+export async function redeemHandoff(req: Request): Promise<Response> {
+  assertSameOrigin(req);
+  await rateLimit("login", `handoff:${clientIp(req)}`);
+  const { code } = await body(req, z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict());
+  const cfg = getConfig();
+  const invalid = () => new HttpError(400, "invalid_code", "That sign-in has expired. Start again.");
+  const row = await takeHandoff(code, "code");
+  if (!row || row.expired) throw invalid();
+  const p = (PROVIDER_IDS as string[]).includes(row.provider) ? PROVIDERS[row.provider as ProviderId] : null;
+  const grant = openHandoff<HandoffPayload>(cfg, code, row);
+  if (!p || !grant) throw invalid();
+  if (!p.configured(cfg)) throw new HttpError(409, "unavailable", `${p.label} isn't available on this server`);
+  const identity: ProviderIdentity = { subject: grant.subject, username: grant.username };
+  const tokens: OAuthTokens = { access: grant.access, refresh: grant.refresh, expiresIn: grant.expiresIn };
+
+  if (row.intent === "link") {
+    // Linking finishes in the signed-in session that asked for it, and only there.
+    const session = await currentAccount(req);
+    if (!session || !row.link_account_id || session.id !== row.link_account_id || session.session_hash !== row.link_session_hash) throw new HttpError(403, "switched", "Sign in to the account you were linking from, then try again.");
+    const outcome = await linkIdentity(cfg, p, session.id, identity, tokens);
+    if (outcome !== "ok") return json({ returnTo: `/account?link=${outcome}&provider=${p.id}` });
+    await db().query("DELETE FROM sessions WHERE token_hash = $1", [session.session_hash]);
+    return json({ returnTo: `/account?linked=${p.id}` }, 200, { "Set-Cookie": await issueSession(session.id) });
+  }
+
+  const accountId = await loginIdentity(cfg, p, identity, tokens);
+  if (accountId === "disconnected") return json({ returnTo: signinPath(p, "disconnected") });
+  if (!accountId) return json({ returnTo: signinPath(p, "failed") });
+  return json({ returnTo: row.return_to || "/" }, 200, { "Set-Cookie": await issueSession(accountId) });
 }
 
 /** DELETE /api/account/link/:provider: stop syncing and drop the grant; keep the identity reservation and data. */

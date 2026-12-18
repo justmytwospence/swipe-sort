@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, logout, requireAccount, setDisplayName, unlinkProvider, type Account } from "./auth";
+import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, logout, openLinkTicket, redeemHandoff, requireAccount, setDisplayName, unlinkProvider, type Account } from "./auth";
 import { finishPasskey, PasskeyResponse, passkeyOptions, removePasskey } from "./passkeys";
 import { append, startRound } from "./actions";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
@@ -37,6 +37,8 @@ add("GET", "auth/start", ({ req }) => beginLogin(req, "hardcover"), false);
 add("GET", "auth/callback", ({ req }) => completeLogin(req, "hardcover"), false);
 add("GET", "auth/trakt/start", ({ req }) => beginLogin(req, "trakt"), false);
 add("GET", "auth/trakt/callback", ({ req }) => completeLogin(req, "trakt"), false);
+add("GET", "auth/native/link", ({ req }) => openLinkTicket(req), false);
+add("POST", "auth/handoff", ({ req }) => redeemHandoff(req), false);
 add("POST", "account/link/:provider", ({ req, account, params }) => beginLink(req, account, params[0]));
 add("DELETE", "account/link/:provider", ({ req, account, params }) => unlinkProvider(req, account, params[0]));
 add("POST", "passkeys/:purpose/options", ({ req, params }) => passkeyOptions(req, params[0]), false);
