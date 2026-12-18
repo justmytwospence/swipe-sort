@@ -21,6 +21,7 @@ struct WebScreen: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.isInspectable = true
+        webView.accessibilityIdentifier = "web-screen"
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         context.coordinator.origin = model.bridge.origin
