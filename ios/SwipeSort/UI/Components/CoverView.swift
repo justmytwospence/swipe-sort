@@ -37,7 +37,7 @@ struct CoverView: View {
             .overlay {
                 GeometryReader { proxy in
                     ZStack {
-                        if let shown = image ?? ImageLoader.anyCached(resolvedURL) {
+                        if let shown = image ?? bundled ?? ImageLoader.anyCached(resolvedURL) {
                             Image(uiImage: shown)
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
@@ -71,6 +71,12 @@ struct CoverView: View {
     /// The art's absolute URL: site-relative artwork resolves against the bridge's origin.
     private var resolvedURL: URL? {
         ImageLoader.resolve(cover?.url, origin: model.bridge.origin)
+    }
+
+    /// Art that ships in the app: `asset:<name>` (the welcome screen's covers).
+    private var bundled: UIImage? {
+        guard let raw = cover?.url, raw.hasPrefix("asset:") else { return nil }
+        return UIImage(named: String(raw.dropFirst("asset:".count)))
     }
 
     private func load(width: CGFloat) async {
