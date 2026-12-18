@@ -139,6 +139,9 @@ actor ImageLoader {
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
         config.requestCachePolicy = .returnCacheDataElseLoad
+        // Only the web views' session cookie, passed explicitly, never cookies of its own.
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
         config.httpMaximumConnectionsPerHost = 6
         return URLSession(configuration: config)
     }()
@@ -223,16 +226,34 @@ actor ImageLoader {
     }
 }
 
-/// The site's session cookie, read from the web views' store, for artwork that needs it.
+/// The site's session cookie, read from the web views' store, for artwork that needs it. Kept
+/// until the store changes: signing in or out and linking a service all replace the session, and
+/// a stale cookie is a 401 for every poster.
 enum SessionCookies {
-    private static var cached: (header: [String: String], at: Date)?
+    private static var cached: [String: String]?
+    private static let observer = Observer()
 
     static func header(for url: URL) async -> [String: String] {
-        if let cached, Date.now.timeIntervalSince(cached.at) < 60 { return cached.header }
+        observer.start()
+        if let cached { return cached }
         let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
         let matching = cookies.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false }
         let header = HTTPCookie.requestHeaderFields(with: matching)
-        cached = (header, .now)
+        cached = header
         return header
+    }
+
+    private final class Observer: NSObject, WKHTTPCookieStoreObserver {
+        private var started = false
+
+        func start() {
+            guard !started else { return }
+            started = true
+            WKWebsiteDataStore.default().httpCookieStore.add(self)
+        }
+
+        func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+            SessionCookies.cached = nil
+        }
     }
 }
