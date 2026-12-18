@@ -29,7 +29,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     /* non-JSON error page */
   }
   if (!res.ok) {
-    if (res.status === 401 && data.error === "unauthorized" && typeof window !== "undefined" && !path.startsWith("/api/me")) {
+    // The native bridge page (/native/bridge) never moves: it reports the 401 to the app instead.
+    if (res.status === 401 && data.error === "unauthorized" && typeof window !== "undefined" && !path.startsWith("/api/me") && !window.location.pathname.startsWith("/native/")) {
       window.location.assign("/");
     }
     throw new ApiError(res.status, String(data.error ?? "error"), String(data.message ?? `Request failed (${res.status})`), data);

@@ -91,6 +91,15 @@ export async function runTraktSync(start: boolean): Promise<void> {
   }
 }
 
+/** The Trakt sync's state, for code outside React. */
+export const traktSyncState = () => ({ status: store.status, running: store.running, error: store.error });
+
+/** Called whenever the Trakt sync's state changes. Returns an unsubscribe. */
+export function onTraktSyncChange(fn: () => void): () => void {
+  store.listeners.add(fn);
+  return () => void store.listeners.delete(fn);
+}
+
 export function useTraktSync() {
   const [, force] = useState(0);
   useEffect(() => {

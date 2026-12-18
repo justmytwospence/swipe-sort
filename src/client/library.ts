@@ -244,6 +244,31 @@ export function loadMe(force = false): Promise<Me | null> {
 // A pile opened before the account is known waits for it instead of queueing anonymously.
 setIdentityLoader(() => loadMe());
 
+/** The loaded account, if any. */
+export const currentMe = (): Me | null => meStore.me;
+
+/** Called whenever the account loads or is forgotten. Returns an unsubscribe. */
+export function onMeChange(fn: () => void): () => void {
+  meStore.listeners.add(fn);
+  return () => void meStore.listeners.delete(fn);
+}
+
+/**
+ * Forget the signed-in account in a page that stays open after signing out (the native bridge): the
+ * account, its library, its pile list and its sync state. Pages on the web leave for `/` instead.
+ */
+export function forgetMe(): void {
+  meStore.me = null;
+  meStore.boundId = null;
+  meStore.loading = null;
+  resetLibrary();
+  resetShelves();
+  syncStore.status = null;
+  syncStore.error = null;
+  syncStore.emit();
+  meStore.listeners.forEach((l) => l());
+}
+
 export function useMe(): Me | null {
   const me = useSyncExternalStore(
     (fn) => {
@@ -301,6 +326,15 @@ export async function runSync(start: boolean): Promise<void> {
     syncStore.running = false;
     syncStore.emit();
   }
+}
+
+/** The Hardcover sync's state, for code outside React. */
+export const syncState = () => ({ status: syncStore.status, running: syncStore.running, error: syncStore.error });
+
+/** Called whenever the Hardcover sync's state changes. Returns an unsubscribe. */
+export function onSyncChange(fn: () => void): () => void {
+  syncStore.listeners.add(fn);
+  return () => void syncStore.listeners.delete(fn);
 }
 
 export function useSync() {
