@@ -9,7 +9,7 @@ SwipeSort is one web app. Desktop browsers, phone browsers, the installed PWA, t
 | Desktop web | Browser | `swipesort.net` | Live |
 | Mobile web | Browser | `swipesort.net` | Live |
 | PWA | Installed from the browser (home screen) | `swipesort.net` | Live (#13) |
-| iOS app | Capacitor shell (WKWebView) loading the live site | `swipesort.net` / `staging.swipesort.net` | Planned (TestFlight) |
+| iOS app | Capacitor shell (WKWebView) loading the live site | `swipesort.net` / `staging.swipesort.net` | TestFlight (#22, #23) |
 | Android app | Capacitor shell (Android WebView) loading the live site | same | Designed for, not built |
 
 The native shells load the deployed site (`server.url`), not a bundled copy. The app is server-rendered with cookie sessions, so bundling it would mean a second, client-only app. Loading the site keeps the origin, cookies, same-origin checks and passkey domain identical to the browser, and means web changes reach the apps with no new native build. The shells add only what a web page cannot do (see "Native layer").
@@ -138,7 +138,7 @@ The shells are deliberately thin. Each item is something a web page cannot do or
 
 - **Passkeys:** work in the web view once the app is associated with the domain (`webcredentials:` entitlement plus `/.well-known/apple-app-site-association`; Android uses `/.well-known/assetlinks.json` and the WebView WebAuthn flag). The relying party stays the site's hostname, so passkeys made on the web work in the app and vice versa.
 - **Sign in with Hardcover or Trakt:** providers reject embedded web views, so the app opens the system browser session. The server cannot hand a cookie back across that boundary, so:
-  1. The web view calls `GET /api/auth/start?native=ios` (or the link route). For linking, the server first returns a one-time ticket URL so the system browser gets its own binding cookie.
+  1. The web view opens `GET /api/auth/start?native=ios` (or the link route) in the system browser session. For linking, the server first returns a one-time ticket URL so the system browser gets its own binding cookie.
   2. The system browser completes the provider's consent. Our callback verifies state and binding, exchanges the code, identifies the account, and seals the result in `auth_handoffs` for 60 seconds instead of setting a session.
   3. The callback redirects to `swipesort://auth?code=…` (`swipesort-staging://` for staging). The app catches it, closes the sheet, and the web view calls `POST /api/auth/handoff` with the code.
   4. That request, from the web view with its own cookies, finishes the login or link with the usual session-binding checks. Codes are single use.
@@ -147,11 +147,17 @@ The shells are deliberately thin. Each item is something a web page cannot do or
      - The return scheme comes from `APP_ORIGIN` (`swipesort`, or `swipesort-staging` on a `staging.` host); `NATIVE_URL_SCHEME` overrides it. Errors return to `<scheme>://auth?error=<reason>`.
 - **Haptics:** comparison choice, tier assignment, undo, round finished, drag pick-up and drop.
 - **Share:** the system share sheet.
-- **Back:** iOS edge swipe-back; Android predictive back forwarded from the shell.
-- **Offline:** the native shells show a bundled offline page (Capacitor `errorPath`); the PWA uses `public/sw.js`. Neither caches signed-in pages or API responses.
+- **Back:** iOS edge swipe-back (`allowsBackForwardNavigationGestures`); Android predictive back forwarded from the shell.
+- **Status bar:** follows the page's resolved theme (`statusBar(theme)` from the theme provider); the web uses `theme-color`.
+- **Universal links:** an `https://<host>/…` link for the app's own host opens that page in the shell.
+- **Offline:** the native shells show a bundled offline page (`native/www/offline.html`, Capacitor `errorPath`) when the site cannot be reached, and go back to the site from it on "Try again" or when the connection returns; the PWA uses `public/sw.js`. Neither caches signed-in pages or API responses.
 - **Not native:** navigation chrome, lists, dialogs and every screen stay web-rendered and skinned. Native tab bars over a web view split the UI in two.
 
-`src/client/native.ts` is the only bridge: `platform()`, `haptic(kind)`, `share(data)`, `openAuthSession(url)`. On the web each falls back (`navigator.share` or the clipboard, no-op haptics, normal redirect). In a shell it calls `window.Capacitor.Plugins` defensively (no Capacitor dependency in the web bundle; a missing plugin or a thrown error falls back, never breaks the page): `Haptics` (`impact`, `notification`, `selectionStart/Changed/End`), `Share` (`share`) and `AuthSession` (`open({ url })`, the system browser session; the shell implements it). The Share dialog hands its link to `share` on a touch screen or in a shell and copies it on a desktop.
+`src/client/native.ts` is the only bridge: `platform()`, `haptic(kind)`, `share(data)`, `statusBar(theme)`, `nativeAuthPlatform()` and `openAuthSession(url)`. On the web each falls back (`navigator.share` or the clipboard, no-op haptics and status bar, no auth session). In a shell it calls `window.Capacitor.Plugins` defensively (no Capacitor dependency in the web bundle; a missing plugin or a thrown error falls back, never breaks the page): `Haptics` (`impact`, `notification`, `selectionStart/Changed/End`), `Share` (`share`), `StatusBar` (`setStyle`) and `AuthSession` (`open({ url })` resolves `{ url }` of the `<scheme>://auth?…` callback and rejects when the user backs out; `ios/App/App/AuthSessionPlugin.swift` wraps `ASWebAuthenticationSession`). The Share dialog hands its link to `share` on a touch screen or in a shell and copies it on a desktop.
+
+Every Hardcover and Trakt sign-in and link goes through `src/client/signin.ts`: `signIn(provider, returnTo)`, `onSignInClick(…)` for sign-in links and `linkProvider(provider)`. On the web, and in a shell without `AuthSession`, they are the same redirects as always (sign-in links keep their `href`). Natively they add `native=<platform>` (to the start URL, or the link POST), open the session, redeem the returned code at `POST /api/auth/handoff` and go to its `returnTo`; a provider error or a refused code lands where the web flow would (`/?signin=<reason>`, `/account?link=<reason>`), and backing out leaves the page as it was.
+
+**Hardening, before Android:** bind each native code to a secret the app holds, PKCE-style: the app sends `challenge=SHA-256(verifier)` on the start URL, the server stores it on the attempt and the handoff row, and `POST /api/auth/handoff` requires the verifier. iOS does not need it, because `ASWebAuthenticationSession` delivers the callback only to the app that opened the session; Android Custom Tabs route a custom-scheme callback through the OS, where another app could register the same scheme.
 
 Haptics fire at a Play choice (`select`), tier assignment (`select`), undo (`impact`), round finished (`success`) and drag pick-up (`impact`) and drop (`select`).
 
@@ -168,6 +174,15 @@ Haptics fire at a Play choice (`select`), tier assignment (`select`), undo (`imp
 
 Native builds are automated: `.github/workflows/ios.yml` builds and uploads to TestFlight on pushes to `dev` (staging app) and `main` (production app), only when the native project, Capacitor config or native dependencies change. Web changes ship through Vercel alone and appear in the apps on next launch.
 
+## Native builds (iOS)
+
+- **Capacitor** (`capacitor.config.ts`): `server.url` is the site (`CAP_SERVER_URL`, staging by default), `webDir` is `native/www` (only the offline page), `ios.appendUserAgent` adds ` SwipeSortApp/<package.json version> (ios)`, `ios.contentInset: never` (the web pads for safe areas), the keyboard resizes the web view (`native`) so bottom inputs stay visible, and the splash hides as soon as the web view is up. `cap sync ios` writes it into the native project, so sync with the right `CAP_SERVER_URL` before building; the fastlane lane refuses a mismatch.
+- **Project** (`ios/App`, committed; Swift Package Manager, no CocoaPods): one `App` target and three configurations from `ios/App/Config/*.xcconfig`. `Staging` and `Release` carry the bundle id, display name, URL scheme, associated domains (`App/Staging.entitlements`, `App/Release.entitlements`: `webcredentials:` and `applinks:` for the host), and icon (`AppIconStaging` has an orange "STAGING" band). `Debug` is the staging identity for running from Xcode. iOS 16 and later, iPhone and iPad, `ITSAppUsesNonExemptEncryption` false.
+- **Shell code** (`ios/App/App`): `SwipeSortViewController` registers `AuthSessionPlugin`, enables swipe-back, paints the theme background (`LaunchBackground`, light and dark) before the page, opens universal links, and only shows the offline page for real network failures. Plugins: `@capacitor/app`, `haptics`, `share`, `status-bar`, `keyboard`, `splash-screen`.
+- **Icons and launch screen:** generated from the web icon by `pnpm tsx scripts/ios-assets.ts`; rerun it after changing `src/app/icon.svg` or the theme colours.
+- **CI** (`.github/workflows/ios.yml`, `Gemfile`, `ios/fastlane/Fastfile`): on GitHub's `xcode-27` image with Xcode 27.2 (App Store uploads need the iOS 27 SDK from April 2027), `pnpm install`, `cap sync ios`, then `bundle exec fastlane beta configuration:<Staging|Release>` (`main` is Release, every other ref Staging). The lane sets the version from `package.json` and the build number to one more than the highest build in TestFlight or still processing, archives and exports with cloud-managed signing (`-allowProvisioningUpdates` and the App Store Connect API key: no certificates or profiles in the repo, no 2FA), revokes the Apple Development certificate Xcode created on the runner for the archive, and uploads to TestFlight without waiting for processing. Each app's "Internal" group has access to every build. Pull requests into `dev` from this repository that touch native files run the Staging lane too, so a native change can be tested on a phone before it merges. Secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (base64 of the `.p8`; the key needs the Admin role for cloud signing); variable `APPLE_TEAM_ID`.
+- **Locally** (needs Xcode): `pnpm install`, `CAP_SERVER_URL=https://staging.swipesort.net pnpm exec cap sync ios`, then open `ios/App/App.xcodeproj` and run the `App` scheme (Debug, staging identity).
+
 ## Adding Android
 
 Designed to be additive:
@@ -175,7 +190,7 @@ Designed to be additive:
 1. `npx cap add android`; two product flavors with the package ids above.
 2. Serve `/.well-known/assetlinks.json` (already a route; set `ANDROID_ASSET_LINKS`).
 3. Enable WebView WebAuthn (`androidx.webkit` `WEB_AUTHENTICATION_SUPPORT_FOR_APP`) in the shell.
-4. Implement `openAuthSession` with a Custom Tab and the same handoff.
+4. Implement the `AuthSession` plugin with a Custom Tab and the same handoff, and add the PKCE-style binding above.
 5. Forward predictive back to the web view's history.
 6. Add the Material skin tokens under `[data-platform="android"]`.
 7. A Gradle job in CI uploading to Play internal testing.

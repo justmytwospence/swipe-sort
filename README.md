@@ -95,6 +95,7 @@ Deleting `~/Library/Application Support/Bookswipe` deletes your local piles and 
 | `pnpm db:migrate` | Apply pending SQL migrations from `db/` (uses `DATABASE_URL_UNPOOLED`, falling back to `DATABASE_URL`) |
 | `pnpm test:app` | Runs the real app against an in-memory database and stub Hardcover and Trakt servers on loopback, so you can click through it in a browser without any credentials |
 | `pnpm tsx scripts/block-cover.ts <image-url>` | Operator tool: block a cover image on all shared pages |
+| `pnpm tsx scripts/ios-assets.ts` | Regenerate the iOS app icons and launch images from the web icon |
 
 ## Deploying (Vercel + Neon)
 
@@ -116,6 +117,16 @@ Releases go through Git. The Vercel project is connected to the repository and d
 - **Smoke check** after each deployment: `/`, `/privacy`, `/copyright` and `/methodology` return 200, and signed-out `/api/me` returns 401 with `Cache-Control: private, no-store`.
 - Trakt launches in two stages. Trakt only lets an app in Development be used by its owner and up to 16 invited users, and its production request needs a public HTTPS site, a privacy policy link and the "uses Trakt but is not endorsed or certified by Trakt" notice (on `/privacy`). So Production first ships with the Development client ID; once Trakt grants a Production app, add the production redirect URI to it, replace Production `TRAKT_CLIENT_ID` and redeploy.
 - **Rollback:** `vercel rollback` to the previous Production deployment for an immediate fix, then revert the change on `dev` and release again so `main` matches what's live. Migrations are additive, so the previous build keeps working against the newer schema.
+
+## iOS app (TestFlight)
+
+The iOS app is a Capacitor shell (`ios/`, `capacitor.config.ts`) that loads the deployed site, so web changes reach it on next launch without a new build. There are two apps: **SwipeSort Staging** (`net.swipesort.app.staging`, loads `staging.swipesort.net`) and **SwipeSort** (`net.swipesort.app`, loads `swipesort.net`), built from one Xcode target with the `Staging` and `Release` configurations.
+
+- **Builds are automatic.** `.github/workflows/ios.yml` runs on a macOS runner when native files change (`ios/`, `native/`, `capacitor.config.ts`, `package.json`, `pnpm-lock.yaml`, `Gemfile*`): a push to `dev` uploads a Staging build to TestFlight, a release to `main` a SwipeSort build, and a pull request into `dev` from this repository uploads a Staging build to try on a phone before merging. Run it by hand from the Actions tab (`workflow_dispatch`). The build number is TestFlight's latest + 1 and the version is `package.json`'s.
+- **No Xcode or certificates needed.** Signing is cloud-managed with the App Store Connect API key (secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`; variable `APPLE_TEAM_ID`). Each app's internal TestFlight group "Internal" gets every build once Apple has processed it (usually a few minutes after the workflow ends).
+- **Locally** (with Xcode): `CAP_SERVER_URL=https://staging.swipesort.net pnpm exec cap sync ios`, open `ios/App/App.xcodeproj` and run the `App` scheme.
+
+How the shell, sign-in handoff and build configurations fit together: `docs/platforms.md` ("Native layer", "Native builds").
 
 ## Manual acceptance checklist (real account)
 
