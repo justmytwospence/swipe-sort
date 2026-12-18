@@ -29,6 +29,15 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | `signOut` | `{}` | `null` |
 | `setDisplayName` | `{name: string \| null}` | `null` |
 
+Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `WKJavaScriptExceptionMessage` reads `<code>: <message>`) is one of `unknown_call`, `bad_request` (args that do not match this table), `offline`, `load_failed` (`shelves` could not load), the server's error code for a refused request (`unauthorized`, `reauth` from `link` when `recentAuth` is false, `not_found`, …), or `failed`. Details per call:
+
+- `me` reloads the account. Signed out (a 401) is `null`, and if an account was loaded the page forgets it and pushes `me: null`. Offline it answers with the last loaded account, or throws `offline` when there is none.
+- `openShelf` resolves once the pile has loaded or failed to: a missing pile is a `ShelfView` with `status:"error"`, a `loadError`, `round:null` and no entities.
+- `sync` starts the run and returns at once; progress comes as `sync` pushes. The page also imports on its own, as the website's shell does: Hardcover or Trakt on first sign-in or link, when the last sync is over a day old, and to resume an interrupted run (each tried once per account and last-sync time). A Hardcover import that finishes reloads the pile list (the first one makes "All read"), so the app calls `sync` only for an explicit Sync.
+- `signIn` resolves `"signedIn"` only once the new account has loaded (and been pushed); a provider-side refusal (identity taken, disconnected) is `"failed"`. Outside the app (no message handler) both `signIn` and `link` are `"failed"`: the page never redirects.
+- When the account changes (another sign-in, sign-out), open piles stop pushing; open them again.
+- The page never navigates: a 401 from any call is reported as `unauthorized` instead of the website's move to `/`.
+
 `action` is the web `Action` union: `{t:"judge",a,b,r:"a"|"b"|"tie"}`, `{t:"skip",a,b}`, `{t:"skipSide",key,other}`, `{t:"exclude",keys}`, `{t:"restore",keys}`, `{t:"tier",keys,tier:"S"|"A"|"B"|"C"|"D"|"F"|null,before:key|null}`, `{t:"place",keys,position}` (1-based).
 
 ## Pushes (page → native)
@@ -37,7 +46,7 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 - `{type:"shelves", shelves: ShelfSummary[]}` whenever the list reloads.
 - `{type:"shelf", id, view: ShelfView}` whenever an open pile's snapshot changes (every local action, ack, recompute).
 - `{type:"sync", provider, running:boolean, fetched:number|null, error:string|null}`.
-- Native services, which expect a reply: `{type:"haptic", kind:"select"|"success"|"warning"|"impact"}` → `null`; `{type:"share", title?, text?, url}` → `"shared"|"cancelled"`; `{type:"authSession", url, scheme}` → `{url}` or `{cancelled:true}`; `{type:"theme", theme:"light"|"dark"}` → `null`.
+- Native services, which expect a reply: `{type:"haptic", kind:"select"|"success"|"warning"|"impact"}` → `null`; `{type:"share", title?, text?, url}` → `"shared"|"cancelled"`; `{type:"authSession", url, scheme}` → `{url}` or `{cancelled:true}` (`scheme` is `swipesort-staging` on a `staging.` host, else `swipesort`, the server's default; a server with `NATIVE_URL_SCHEME` set needs the app to use its own scheme); `{type:"theme", theme:"light"|"dark"}` → `null`.
 
 ## Shapes
 
