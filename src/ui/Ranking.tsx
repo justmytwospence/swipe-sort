@@ -1,5 +1,5 @@
 "use client";
-import { DndContext, DragOverlay, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { GripVertical, Search, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -9,9 +9,16 @@ import { directCounts } from "@/engine/insights";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy } from "./copy";
-import { Dialog, Menu } from "./primitives";
+import { Dialog, Menu, useItemMenu, type ItemMenuHandlers } from "./primitives";
 
 const ROW = 64;
+
+/** Arrow keys move a picked-up row one row at a time (the default is 25px, a third of a row). */
+const rowKeys: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
+  if (event.code !== "ArrowDown" && event.code !== "ArrowUp") return undefined;
+  event.preventDefault();
+  return { x: currentCoordinates.x, y: currentCoordinates.y + (event.code === "ArrowDown" ? ROW : -ROW) };
+};
 
 export type RankingProps = {
   snap: ShelfSnapshot;
@@ -29,7 +36,8 @@ export function Ranking(p: RankingProps) {
   const copy = useCopy(snap);
   const projection = snap.projection as Projection;
   const [query, setQuery] = useState("");
-  const [moveOpen, setMoveOpen] = useState(false);
+  // The keys the "Move to…" dialog is for: the selection from its bar, or one row from its menu.
+  const [moveKeys, setMoveKeys] = useState<EntityKey[] | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const lastClicked = useRef<number | null>(null);
@@ -55,7 +63,7 @@ export function Ranking(p: RankingProps) {
   });
 
   // --------------------------------------------------------------- drag & drop
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }));
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: rowKeys }));
   const [dragging, setDragging] = useState<EntityKey | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
   const dragIds = (k: EntityKey) => (p.selected.includes(k) ? [...order, ...unplaced].filter((x) => p.selected.includes(x)) : [k]);
@@ -67,7 +75,9 @@ export function Ranking(p: RankingProps) {
     const y = rect.top + rect.height / 2 - top;
     return Math.max(0, Math.min(N, Math.round(y / ROW)));
   };
-  const onStart = (e: DragStartEvent) => setDragging(String(e.active.id));
+  const onStart = (e: DragStartEvent) => {
+    setDragging(String(e.active.id));
+  };
   const onMove = (e: DragMoveEvent) => setSlot(e.over ? slotFor(e) : null);
   const onEnd = (e: DragEndEvent) => {
     const s = e.over ? slotFor(e) : null;
@@ -82,6 +92,20 @@ export function Ranking(p: RankingProps) {
     }).length;
     p.onPlace(ids, s - before + 1);
   };
+
+  // The row's menu: the way to move a row without dragging it. It acts on the selection when the row is part of it.
+  const itemMenu = useItemMenu<EntityKey>((k) => {
+    const ids = p.selected.includes(k) ? p.selected : [k];
+    return [
+      { label: "Details", onSelect: () => p.onInspect(k) },
+      "sep",
+      { label: "Move to…", onSelect: () => setMoveKeys(ids) },
+      { label: "Move to top", onSelect: () => p.onPlace(ids, 1) },
+      { label: "Move to bottom", onSelect: () => p.onPlace(ids, N + 1) },
+      "sep",
+      { label: "Exclude from pile", danger: true, onSelect: () => p.onExclude(ids) },
+    ];
+  }, { longPress: true });
 
   const toggle = (k: EntityKey, index: number, shift: boolean) => {
     if (shift && lastClicked.current != null) {
@@ -168,6 +192,7 @@ export function Ranking(p: RankingProps) {
                   style={{ transform: `translateY(${v.start - virt.options.scrollMargin}px)` }}
                   onToggle={(shift) => toggle(k, v.index, shift)}
                   onInspect={() => p.onInspect(k)}
+                  menu={itemMenu.bind(k)}
                 />
               );
             })}
@@ -175,6 +200,7 @@ export function Ranking(p: RankingProps) {
         )}
       </div>
 
+      {itemMenu.element}
       <DragOverlay dropAnimation={null}>
         {dragging && snap.entities.get(dragging) ? (
           <div className="drag-ghost">
@@ -194,7 +220,7 @@ export function Ranking(p: RankingProps) {
           <button className="btn small" onClick={() => p.onPlace(p.selected, N + 1)}>
             Bottom
           </button>
-          <button className="btn small" onClick={() => setMoveOpen(true)}>
+          <button className="btn small" onClick={() => setMoveKeys(p.selected)}>
             Move to…
           </button>
           <Menu
@@ -213,7 +239,7 @@ export function Ranking(p: RankingProps) {
           </button>
         </div>
       )}
-      <MoveDialog open={moveOpen} onClose={() => setMoveOpen(false)} max={N + 1} count={p.selected.length} noun={copy.noun} onMove={(pos) => (p.onPlace(p.selected, pos), setMoveOpen(false))} />
+      <MoveDialog key={moveKeys?.join("|") ?? ""} open={moveKeys != null} onClose={() => setMoveKeys(null)} max={N + 1} count={moveKeys?.length ?? 0} noun={copy.noun} onMove={(pos) => (p.onPlace(moveKeys ?? [], pos), setMoveKeys(null))} />
     </DndContext>
   );
 }
@@ -255,6 +281,7 @@ type RowProps = {
   style: CSSProperties;
   onToggle: (shift: boolean) => void;
   onInspect: () => void;
+  menu: ItemMenuHandlers;
 };
 
 function Row(r: RowProps) {
@@ -265,11 +292,11 @@ function Row(r: RowProps) {
       <label className="row-check">
         <input type="checkbox" checked={r.selected} onChange={() => undefined} onClick={(e) => r.onToggle(e.shiftKey)} aria-label={`Select ${r.entity.name}`} />
       </label>
-      <button ref={setActivatorNodeRef} className="row-handle" {...listeners} {...attributes} aria-label={`Drag ${r.entity.name}`} disabled={r.dragDisabled} tabIndex={-1}>
+      <button ref={setActivatorNodeRef} className="row-handle" {...listeners} {...attributes} aria-label={`Drag ${r.entity.name}`} disabled={r.dragDisabled}>
         <GripVertical size={16} />
       </button>
       <span className="row-rank num">{r.rank}</span>
-      <button className="row-book" onClick={(e) => (e.shiftKey ? r.onToggle(true) : r.onInspect())}>
+      <button className="row-book" onClick={(e) => (e.shiftKey ? r.onToggle(true) : r.onInspect())} {...r.menu}>
         <EntityCover entity={r.entity} width={36} />
         <span className="row-text">
           <b>{r.entity.name}</b>

@@ -1,5 +1,5 @@
 "use client";
-import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
@@ -8,7 +8,7 @@ import { TIER_THRESHOLDS } from "@/engine/model";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
-import { Menu, shortcutAllowed } from "./primitives";
+import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
 import "./tiers.css";
@@ -24,6 +24,33 @@ export type TiersProps = {
   onInspect: (k: EntityKey) => void;
   onQuick: () => void;
   reviewPaused?: boolean;
+};
+
+/**
+ * Keyboard drag on the board. Space picks a tile up; Left and Right step along a tier by one tile,
+ * Up and Down jump to the neighbouring tier (the "No tier yet" tray is the last stop); Space or Enter
+ * drops it and Escape cancels. Enter is left alone until a drag starts, so it still opens a tile.
+ */
+const tierKeys: KeyboardCoordinateGetter = (event, { context: { collisionRect, droppableRects, droppableContainers }, currentCoordinates }) => {
+  if (!collisionRect) return undefined;
+  const { code } = event;
+  if (code === "ArrowLeft" || code === "ArrowRight") {
+    event.preventDefault();
+    return { x: currentCoordinates.x + (collisionRect.width + 6) * (code === "ArrowLeft" ? -1 : 1), y: currentCoordinates.y };
+  }
+  if (code !== "ArrowUp" && code !== "ArrowDown") return undefined;
+  event.preventDefault();
+  const mid = collisionRect.top + collisionRect.height / 2;
+  const rows = droppableContainers
+    .getEnabled()
+    .filter((c) => String(c.id).startsWith("row:"))
+    .flatMap((c) => {
+      const r = droppableRects.get(c.id);
+      return r ? [r.top + r.height / 2] : [];
+    })
+    .sort((a, b) => a - b);
+  const next = code === "ArrowDown" ? rows.find((y) => y > mid + 4) : rows.reverse().find((y) => y < mid - 4);
+  return next == null ? undefined : { x: currentCoordinates.x, y: currentCoordinates.y + (next - mid) };
 };
 
 const vtName = (k: EntityKey) => `bk-${k.replace(/[^a-z0-9]/gi, "-")}`;
@@ -124,7 +151,11 @@ function Board(p: TiersProps) {
   }, [snap.projection, snap.state.tiers, active]);
   const total = TIERS.reduce((n, t) => n + rows[t].length, 0) + untiered.length;
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: tierKeys, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
+  );
   const [dragging, setDragging] = useState<EntityKey | null>(null);
   const idsFor = (k: EntityKey) => (p.selected.includes(k) ? [...snap.state.tierOrder, ...untiered].filter((x) => p.selected.includes(x)) : [k]);
   const onStart = (e: DragStartEvent) => {
@@ -147,6 +178,21 @@ function Board(p: TiersProps) {
       p.onTier(ids, t, null);
     }
   };
+  // A tile's menu (right-click, or the context-menu key on a focused tile): the way to move it without
+  // dragging. It acts on the selection when the tile is part of it.
+  const itemMenu = useItemMenu<EntityKey>((k) => {
+    const ids = p.selected.includes(k) ? p.selected : [k];
+    const move = (t: Tier | null) => () => {
+      p.onTier(ids, t);
+      if (ids === p.selected) p.setSelected([]);
+    };
+    return [
+      { label: "Details", onSelect: () => p.onInspect(k) },
+      "sep",
+      ...TIERS.map((t) => ({ label: `Move to ${t} tier`, onSelect: move(t) })),
+      { label: "Move to no tier", onSelect: move(null) },
+    ];
+  });
   const tileClick = (k: EntityKey, shift: boolean) => {
     if (shift || p.selected.length) p.setSelected(p.selected.includes(k) ? p.selected.filter((x) => x !== k) : [...p.selected, k]);
     else p.onInspect(k);
@@ -188,11 +234,12 @@ function Board(p: TiersProps) {
         </p>
         <div className="board" role="list" aria-label="My tiers" aria-describedby={hint}>
           {TIERS.map((t) => (
-            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} />
+            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} menu={itemMenu.bind} />
           ))}
         </div>
-        <UnplacedTray keys={untiered} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} onTile={tileClick} />
+        <UnplacedTray keys={untiered} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} onTile={tileClick} menu={itemMenu.bind} />
       </div>
+      {itemMenu.element}
       <DragOverlay dropAnimation={null}>
         {dragging && snap.entities.get(dragging) ? (
           <div style={{ width: ghostW }} className="tile-ghost">
@@ -205,9 +252,9 @@ function Board(p: TiersProps) {
   );
 }
 
-type LaneProps = { snap: ShelfSnapshot; selected: EntityKey[]; dragging: EntityKey | null; onTile: (k: EntityKey, shift: boolean) => void; /** "books", "movies"… */ noun: string };
+type LaneProps = { snap: ShelfSnapshot; selected: EntityKey[]; dragging: EntityKey | null; onTile: (k: EntityKey, shift: boolean) => void; menu: (k: EntityKey) => ItemMenuHandlers; /** "books", "movies"… */ noun: string };
 
-function TierRow({ tier, keys, snap, selected, dragging, large, onTile, noun }: LaneProps & { tier: Tier; keys: EntityKey[]; large: boolean }) {
+function TierRow({ tier, keys, snap, selected, dragging, large, onTile, menu, noun }: LaneProps & { tier: Tier; keys: EntityKey[]; large: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `row:${tier}` });
   const [tiles, over] = useOverflow<HTMLDivElement>(`${keys.length}:${large}`);
   const scroll = over ? ({ role: "region", tabIndex: 0, "aria-label": `${tier} tier covers, scrollable` } as const) : {};
@@ -219,14 +266,14 @@ function TierRow({ tier, keys, snap, selected, dragging, large, onTile, noun }: 
       </div>
       <div className="tier-tiles" ref={tiles} {...scroll}>
         {keys.map((k) => (
-          <Tile key={k} entity={snap.entities.get(k)!} selected={selected.includes(k)} dimmed={dragging === k} onClick={(s) => onTile(k, s)} />
+          <Tile key={k} entity={snap.entities.get(k)!} selected={selected.includes(k)} dimmed={dragging === k} onClick={(s) => onTile(k, s)} menu={menu(k)} />
         ))}
       </div>
     </div>
   );
 }
 
-function UnplacedTray({ keys, snap, selected, dragging, onTile, noun }: LaneProps & { keys: EntityKey[] }) {
+function UnplacedTray({ keys, snap, selected, dragging, onTile, menu, noun }: LaneProps & { keys: EntityKey[] }) {
   const { setNodeRef, isOver } = useDroppable({ id: "row:none" });
   const [tiles, over] = useOverflow<HTMLDivElement>(String(keys.length));
   const scroll = over ? ({ role: "region", tabIndex: 0, "aria-label": `${noun.charAt(0).toUpperCase()}${noun.slice(1)} with no tier, scrollable` } as const) : {};
@@ -237,7 +284,7 @@ function UnplacedTray({ keys, snap, selected, dragging, onTile, noun }: LaneProp
       </h2>
       <div className="tray-tiles" ref={tiles} {...scroll}>
         {keys.map((k) => (
-          <Tile key={k} entity={snap.entities.get(k)!} selected={selected.includes(k)} dimmed={dragging === k} onClick={(s) => onTile(k, s)} />
+          <Tile key={k} entity={snap.entities.get(k)!} selected={selected.includes(k)} dimmed={dragging === k} onClick={(s) => onTile(k, s)} menu={menu(k)} />
         ))}
         {!keys.length && <span className="tier-empty">Everything has a tier.</span>}
       </div>
@@ -245,7 +292,7 @@ function UnplacedTray({ keys, snap, selected, dragging, onTile, noun }: LaneProp
   );
 }
 
-function Tile({ entity, selected, dimmed, onClick }: { entity: Entity; selected: boolean; dimmed: boolean; onClick: (shift: boolean) => void }) {
+function Tile({ entity, selected, dimmed, onClick, menu }: { entity: Entity; selected: boolean; dimmed: boolean; onClick: (shift: boolean) => void; menu: ItemMenuHandlers }) {
   const drag = useDraggable({ id: entity.key });
   const drop = useDroppable({ id: `tile:${entity.key}` });
   return (
@@ -256,6 +303,11 @@ function Tile({ entity, selected, dimmed, onClick }: { entity: Entity; selected:
       }}
       {...drag.listeners}
       {...drag.attributes}
+      onContextMenu={menu.onContextMenu}
+      onKeyDown={(e) => {
+        menu.onKeyDown(e);
+        if (!e.defaultPrevented) drag.listeners?.onKeyDown?.(e);
+      }}
       className={`tile ${selected ? "sel" : ""} ${dimmed ? "dim" : ""} ${drop.isOver ? "before" : ""}`}
       style={{ viewTransitionName: vtName(entity.key) } as CSSProperties}
       onClick={(e) => onClick(e.shiftKey)}
