@@ -144,7 +144,7 @@
   min-height: 44px;
   padding: 0 24px;
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .im-map {
     grid-template-columns: minmax(0, 1fr);
   }

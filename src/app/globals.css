@@ -83,6 +83,12 @@
   --radius: 6px;
   --gutter: clamp(24px, 3vw, 48px);
   --tabbar: 56px;
+  /* Safe-area insets (notch, status bar, home indicator), read once here. The shell applies them;
+     screens inside it never do. Pages outside the shell (public, landing, prose) use these tokens. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
@@ -285,7 +291,7 @@ kbd {
   color: var(--ink-3);
   background: var(--bg-1);
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .act kbd,
   .btn kbd {
     display: none;
@@ -440,7 +446,8 @@ input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--accent);
 }
-@media (max-width: 760px) {
+/* 16px keeps iOS from zooming the page when a field takes focus. */
+@media (pointer: coarse), (max-width: 599px) {
   .input,
   .select,
   textarea.input {
@@ -449,25 +456,32 @@ input[type="radio"] {
 }
 
 /* ------------------------------------------------------------------ shell */
+/*
+ * The shell owns every safe-area inset: screens inside it (Play included) never add their own.
+ * Top, left and right always; the bottom too unless the tab bar sits there, which pads itself so its
+ * background reaches the screen edge. In a standalone PWA or the native app the top inset is the
+ * status bar, so it is the same padding there.
+ *
+ * Size classes (docs/platforms.md): the rail is hidden and the tab bar shown below 600px wide and in
+ * a landscape phone (under 480px high); an icon rail from 600 to 839; the full rail from 840.
+ */
 .shell {
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   min-height: 0;
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 .shell.immersive {
   grid-template-columns: minmax(0, 1fr);
-  padding: 0;
 }
 .rail {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  padding: calc(16px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 16px 12px 12px;
   border-right: 1px solid var(--line-2);
   background: var(--bg);
   /* A short window scrolls the rail rather than clipping the account link. */
@@ -580,10 +594,6 @@ input[type="radio"] {
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  padding-top: env(safe-area-inset-top);
-}
-.shell.immersive .main {
-  padding-top: 0;
 }
 .page {
   flex: 1;
@@ -614,7 +624,8 @@ input[type="radio"] {
   display: none;
 }
 
-@media (min-width: 761px) and (max-width: 999px) {
+/* Medium (600-839): the icon rail. Short windows take the compact chrome below instead. */
+@media (min-width: 600px) and (max-width: 839px) and (min-height: 480px) {
   :root {
     --rail: 84px;
   }
@@ -657,13 +668,24 @@ input[type="radio"] {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   :root {
     --gutter: 16px;
   }
+  .page-inner {
+    padding: 20px var(--gutter) 40px;
+  }
+}
+
+/* Compact chrome: the tab bar, no rail. Below 600px wide, and on a phone on its side (under 480px
+   high), where the content still gets the width. */
+@media (max-width: 599px), (max-height: 479px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .shell:not(.immersive) {
+    padding-bottom: 0;
   }
   .rail {
     display: none;
@@ -673,7 +695,7 @@ input[type="radio"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     border-top: 1px solid var(--line-2);
     background: var(--bg-1);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
   .tabbar a {
     display: grid;
@@ -693,14 +715,23 @@ input[type="radio"] {
   .tabbar a[aria-current="page"] {
     color: var(--accent);
   }
-  .page-inner {
-    padding: 20px var(--gutter) 40px;
-  }
   .shell.immersive {
     grid-template-rows: minmax(0, 1fr);
   }
   .shell.immersive .tabbar {
     display: none;
+  }
+}
+/* On its side the bar spends less of the height: icon beside label. */
+@media (max-height: 479px) {
+  :root {
+    --tabbar: 44px;
+  }
+  .tabbar a {
+    grid-auto-flow: column;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
   }
 }
 
@@ -842,7 +873,7 @@ input[type="radio"] {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom));
+  bottom: calc(24px + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 60;
   max-width: calc(100vw - 32px);
@@ -867,15 +898,15 @@ input[type="radio"] {
   color: inherit;
   text-decoration: underline;
 }
-@media (max-width: 760px) {
+@media (max-width: 599px), (max-height: 479px) {
   .shell:not(.immersive) .toast {
-    bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabbar) + 12px + var(--safe-bottom));
   }
 }
 /* Immersive comparison screens keep their controls at the bottom: show toasts up top. */
 .shell.immersive .toast {
   bottom: auto;
-  top: calc(64px + env(safe-area-inset-top));
+  top: calc(64px + var(--safe-top));
 }
 @keyframes toast-in {
   from {
@@ -956,7 +987,8 @@ input[type="radio"] {
   gap: 8px;
   margin-top: 20px;
 }
-@media (max-width: 760px) {
+/* Compact: dialogs are bottom sheets (Dialog adds a grabber and drag-to-dismiss). */
+@media (max-width: 599px) {
   .scrim {
     place-items: end stretch;
     padding: 0;
@@ -964,10 +996,10 @@ input[type="radio"] {
   .dialog,
   .dialog.wide {
     width: 100%;
-    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+    max-height: calc(100dvh - 24px - var(--safe-top));
     border-radius: 12px 12px 0 0;
     border-bottom: 0;
-    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    padding: 20px 16px calc(20px + var(--safe-bottom));
     animation: sheet-up 0.16s var(--ease);
   }
   .dialog-actions .btn {

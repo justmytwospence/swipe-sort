@@ -314,7 +314,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 12px var(--gutter) 12px;
   border-top: 1px solid var(--line-2);
   background: var(--bg-1);
 }
@@ -477,7 +477,8 @@
 }
 
 /* ---------------------------------------------------------------- phone */
-@media (max-width: 760px) {
+/* Compact: one column, tighter padding. Touch targets are in the coarse-pointer block after it. */
+@media (max-width: 599px) {
   .lb-head {
     padding: 16px 16px 8px;
     gap: 10px;
@@ -496,20 +497,9 @@
   }
   .lb-tools .search .input {
     width: 100%;
-    min-height: 44px;
-  }
-  .lb-tools .select,
-  .lb-tools .btn.icon {
-    min-height: 44px;
-  }
-  .lb-tools .btn.icon {
-    width: 44px;
   }
   .lb-tools .select {
     width: 128px;
-  }
-  .lb-chip {
-    min-height: 44px;
   }
   .lb-cap b {
     font-size: 14px;
@@ -520,10 +510,6 @@
   .lb-selactions {
     flex: 1 1 100%;
     justify-content: flex-start;
-  }
-  .lb-selactions .btn,
-  .lb-selcount .btn {
-    min-height: 44px;
   }
   .lb-detail {
     grid-template-columns: 1fr;
@@ -539,9 +525,20 @@
   .lb-corrections {
     grid-template-columns: 1fr;
   }
+}
+@media (pointer: coarse) {
+  .lb-tools .search .input,
+  .lb-tools .select,
+  .lb-tools .btn.icon,
+  .lb-chip,
+  .lb-selactions .btn,
+  .lb-selcount .btn,
   .lb-detail .select,
   .lb-detail .btn {
     min-height: 44px;
+  }
+  .lb-tools .btn.icon {
+    width: 44px;
   }
   .lb-tag button {
     width: 32px;
@@ -622,13 +619,13 @@
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-@media (max-width: 760px) {
-  .lb-seg button {
-    min-height: 44px;
-  }
+@media (max-width: 599px) {
   .lb-connect {
     margin-left: 0;
   }
+}
+@media (pointer: coarse) {
+  .lb-seg button,
   .lb-connect a {
     min-height: 44px;
   }

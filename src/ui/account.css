@@ -242,11 +242,13 @@
   font-size: 13px;
   color: var(--ink-2);
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .account-sec {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
+}
+@media (pointer: coarse) {
   .account-row .btn,
   .account-actions .btn,
   .account-setup summary,

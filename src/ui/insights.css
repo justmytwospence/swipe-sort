@@ -1136,7 +1136,7 @@
 .rh-table tr.on th {
   background: var(--accent-soft);
 }
-@media (max-width: 480px) {
+@media (max-width: 599px) {
   .rh-list li {
     grid-template-columns: 12px minmax(0, 1fr) auto 56px;
     gap: 8px;

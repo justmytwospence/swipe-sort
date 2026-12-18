@@ -215,7 +215,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .pile-card-actions .btn {
     flex: 1;
   }

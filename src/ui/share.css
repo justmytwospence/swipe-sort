@@ -222,11 +222,7 @@
   margin: 0;
   font-size: 13px;
 }
-@media (max-width: 760px) {
-  .share-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
+@media (pointer: coarse) {
   .share-toggle,
   .share-check {
     min-height: 44px;
@@ -235,6 +231,15 @@
     width: 44px;
     height: 44px;
   }
+}
+/* The dialog is at most 880px wide: two columns only from expanded. */
+@media (max-width: 839px) {
+  .share-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+@media (max-width: 599px) {
   .share-left {
     margin-right: 0;
   }
