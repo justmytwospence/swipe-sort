@@ -31,6 +31,8 @@ final class AppModel {
     private(set) var shelvesLoaded = false
     private(set) var views: [String: ShelfView] = [:]
     private(set) var syncing: [Provider: SyncStatus] = [:]
+    /// The page is up but could not reach the site to say who is signed in (`me` threw `offline`).
+    private(set) var accountOffline = false
     var play: PlaySession?
     /// The Piles tab's navigation path (pile ids), so links and launch options can open a pile.
     var pilesPath: [String] = []
@@ -53,6 +55,15 @@ final class AppModel {
 
     func start() {
         bridge.start()
+    }
+
+    /// "Try Again" at launch: reload the page if it is down, else ask who is signed in again.
+    func retry() {
+        if connection == .ready {
+            Task { await connected() }
+        } else {
+            bridge.start()
+        }
     }
 
     /// The most recently active pile with something to compare, for "Continue".
@@ -83,15 +94,20 @@ final class AppModel {
     private func apply(me: Me?) {
         // From the welcome screen; at launch `connected()` loads the piles itself.
         let signedIn = me != nil && phase == .signedOut
+        // Another account than the one on screen: its piles are not this one's, and the page has
+        // stopped pushing the piles it had open (docs/native-bridge.md).
+        let switched = me != nil && self.me != nil && me?.account.id != self.me?.account.id
         self.me = me
+        accountOffline = false
         phase = me == nil ? .signedOut : .signedIn
-        if me == nil {
-            shelves = []
+        if me == nil || switched {
+            shelves = me == nil ? [] : shelves
             views = [:]
             play = nil
             pilesPath = []
-        } else if signedIn {
-            // Just signed in (passkey or provider): load the piles.
+        }
+        if signedIn || switched {
+            // Just signed in (passkey or provider), or as someone else: load their piles.
             Task { await refreshShelves() }
         }
         persist()
@@ -123,9 +139,31 @@ final class AppModel {
     /// The page is up (at launch, or again after a reload): who is signed in, the pile list, and
     /// the piles screens have open, whose pushes the new page has not started.
     private func connected() async {
-        await refreshAccount()
+        do {
+            apply(me: try await bridge.me())
+        } catch let error as BridgeError where error.code == "offline" {
+            // Offline with no account loaded: launch says so and offers Try Again. With the cached
+            // account on screen, carry on read-only.
+            accountOffline = me == nil
+            if me == nil {
+                // Keep trying, as the launch screen promises.
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    if self.accountOffline, self.connection == .ready { await self.connected() }
+                }
+                return
+            }
+        } catch {
+            notice = error.localizedDescription
+            return
+        }
         guard phase == .signedIn else { return }
-        await refreshShelves()
+        // Quietly: a cold start offline still shows the cached piles.
+        do {
+            setShelves(try await bridge.shelves())
+        } catch {
+            if shelves.isEmpty { await run { throw error } }
+        }
         for (id, count) in openCounts where count > 0 {
             await run {
                 let view = try await self.bridge.openShelf(id)
@@ -150,11 +188,12 @@ final class AppModel {
         }
     }
 
+    /// `signedIn` arrives after the page has loaded the account and pushed it (`me`), which moves
+    /// the app on; a cancelled sheet stays on the welcome screen.
     func signIn(_ provider: Provider) async {
         await run {
             let outcome = try await self.bridge.signIn(provider)
             if outcome == .failed { self.notice = "Couldn't sign in with \(provider.title). Try again." }
-            if outcome == .signedIn { await self.refreshAccount() }
         }
     }
 
@@ -170,11 +209,16 @@ final class AppModel {
     }
 
     func link(_ provider: Provider) async {
-        await run {
-            let outcome = try await self.bridge.link(provider)
-            if outcome == .failed { self.notice = "Couldn't connect \(provider.title)." }
-            await self.refreshAccount()
+        do {
+            let outcome = try await bridge.link(provider)
+            if outcome == .failed { notice = "Couldn't connect \(provider.title)." }
+        } catch let error as BridgeError where error.code == "reauth" {
+            // The server wants a fresh sign-in first (`recentAuth` false); the web page has the flow.
+            notice = "To connect \(provider.title), sign in again first in Sign-In Methods and Data. This proves it's still you."
+        } catch {
+            await run { throw error }
         }
+        await refreshAccount()
     }
 
     func sync(_ provider: Provider) async {
@@ -246,8 +290,12 @@ final class AppModel {
     private func run(_ work: () async throws -> Void) async {
         do {
             try await work()
-        } catch let error as BridgeError where error.code == BridgeError.notReady.code {
-            notice = connection == .offline ? "You're offline. Changes will sync when you're back." : error.message
+        } catch let error as BridgeError where error.code == BridgeError.notReady.code || error.code == "offline" {
+            notice = connection == .offline || error.code == "offline" ? "You're offline. Changes will sync when you're back." : error.message
+        } catch let error as BridgeError where error.code == "unauthorized" {
+            // Signed out elsewhere or expired: the page reports it instead of navigating. `me` is
+            // null then, which takes the app back to the welcome screen.
+            do { apply(me: try await bridge.me()) } catch {}
         } catch {
             notice = error.localizedDescription
         }

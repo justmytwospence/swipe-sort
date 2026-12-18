@@ -47,22 +47,13 @@ final class WebBridge: NSObject, Bridge {
 
     func call(_ name: String, _ args: JSON) async throws -> JSON {
         try await waitUntilReady()
-        // The page throws `{code, message}`; catch it in the page so the code survives the trip.
-        let script = """
-        try { return { ok: await window.swipesortBridge.call(name, args) } }
-        catch (e) { return { error: { code: String((e && e.code) || "error"), message: String((e && e.message) || e) } } }
-        """
         let raw: Any?
         do {
-            raw = try await webView.callAsyncJavaScript(script, arguments: ["name": name, "args": args.foundation], in: nil, contentWorld: .page)
+            raw = try await webView.callAsyncJavaScript("return await window.swipesortBridge.call(name, args)", arguments: ["name": name, "args": args.foundation], in: nil, contentWorld: .page)
         } catch {
-            throw BridgeError(code: "bridge", message: error.localizedDescription)
+            throw BridgeError(javaScript: error)
         }
-        let result = JSON(foundation: raw)
-        if let error = result["error"], case .object = error {
-            throw BridgeError(code: error["code"]?.string ?? "error", message: error["message"]?.string ?? "Something went wrong.")
-        }
-        return result["ok"] ?? .null
+        return JSON(foundation: raw)
     }
 
     private func waitUntilReady() async throws {
