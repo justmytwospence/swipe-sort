@@ -8,14 +8,14 @@
 
 import { useEffect } from "react";
 import { ApiError, get, OfflineError, patch, post } from "@/client/api";
-import { currentMe, forgetMe, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
+import { autoSync, currentMe, forgetMe, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
 import { postNative } from "@/client/native";
 import { PasskeyError, runPasskey, type PasskeyPurpose } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
 import { freshShelves, onShelvesChange, reloadShelves, shelvesState, type ShelfSummary } from "@/client/shelves";
 import { linkOutcome, signInOutcome } from "@/client/signin";
 import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } from "@/client/store";
-import { onTraktSyncChange, runTraktSync, traktSyncState } from "@/client/trakt";
+import { onTraktSyncChange, runTraktSync, traktAutoSync, traktSyncState } from "@/client/trakt";
 import { Action, ROUND_LENGTH, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
 import { copyForUnit } from "@/ui/copy";
 
@@ -219,6 +219,8 @@ type BridgeState = {
   last: Map<string, string>;
   /** The account the open piles belong to. */
   account: string | null;
+  /** The Hardcover import was running at its last change. */
+  syncing: boolean;
   teardown: (() => void)[];
 };
 
@@ -355,7 +357,7 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
   async sync(args) {
     const provider = providerOf(args);
     const start = args.start === true;
-    if (provider === "hardcover") void runSync(start).then(() => (syncState().status?.run?.phase === "done" ? reloadShelves() : undefined));
+    if (provider === "hardcover") void runSync(start);
     else void runTraktSync(start);
     return null;
   },
@@ -423,7 +425,7 @@ declare global {
 export function installBridge(): () => void {
   if (typeof window === "undefined") return () => {};
   if (bridge) return uninstallBridge;
-  const state: BridgeState = { open: new Map(), pushShelves: false, last: new Map(), account: null, teardown: [] };
+  const state: BridgeState = { open: new Map(), pushShelves: false, last: new Map(), account: null, syncing: false, teardown: [] };
   bridge = state;
 
   state.teardown.push(
@@ -434,12 +436,21 @@ export function installBridge(): () => void {
       if (state.account && state.account !== id) closeAll();
       state.account = id;
       push({ type: "me", me: me ? toMe(me) : null }, "me");
+      // Import as the website's shell does: on first sign-in or link, when a day old, or to resume.
+      autoSync(me);
+      traktAutoSync(me);
     }),
     onShelvesChange(() => {
       const { shelves } = shelvesState();
       if (state.pushShelves && shelves) push({ type: "shelves", shelves: shelves.map(toSummary) }, "shelves");
     }),
-    onSyncChange(() => push(syncPush("hardcover", syncState()), "sync:hardcover")),
+    onSyncChange(() => {
+      const sync = syncState();
+      // A finished import can bring new piles (the first one makes "All read").
+      if (state.syncing && !sync.running && sync.status?.run?.phase === "done") void reloadShelves();
+      state.syncing = sync.running;
+      push(syncPush("hardcover", sync), "sync:hardcover");
+    }),
     onTraktSyncChange(() => push(syncPush("trakt", traktSyncState()), "sync:trakt")),
   );
   // Flush queued actions when the app comes back to the foreground.

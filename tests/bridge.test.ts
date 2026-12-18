@@ -37,8 +37,11 @@ const newId = () => `pile-${++n}`;
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+/** An hour ago: recent enough that the page does not start an import of its own. */
+const SYNCED = new Date(Date.now() - 3600_000).toISOString();
+
 function makeMe(over: Partial<Me["account"]> = {}): Me {
-  const conn = (state: "connected" | "none", username: string | null) => ({ available: true, state, connected: state === "connected", username, lastSyncedAt: state === "connected" ? "2026-01-02T03:04:05.000Z" : null });
+  const conn = (state: "connected" | "none", username: string | null) => ({ available: true, state, connected: state === "connected", username, lastSyncedAt: state === "connected" ? SYNCED : null });
   return {
     account: { id: ACCOUNT, username: "reader", displayName: null, grantLost: false, lastSyncedAt: null, libraryRevision: 1, recentAuth: true, ...over },
     connections: { hardcover: conn("connected", "reader"), trakt: conn("none", null) },
@@ -151,7 +154,7 @@ describe("the page", () => {
       me: {
         account: { id: ACCOUNT, username: "reader", displayName: null, recentAuth: true },
         connections: {
-          hardcover: { available: true, state: "connected", username: "reader", lastSyncedAt: "2026-01-02T03:04:05.000Z" },
+          hardcover: { available: true, state: "connected", username: "reader", lastSyncedAt: SYNCED },
           trakt: { available: true, state: "none", username: null, lastSyncedAt: null },
         },
         passkeys: [{ id: "pk1", createdAt: "2026-01-01T00:00:00.000Z", lastUsedAt: null }],
@@ -461,7 +464,7 @@ describe("sync", () => {
     expect(await call("sync", { provider: "hardcover", start: true })).toBeNull();
     await vi.waitFor(() => expect(pushes("sync").at(-1)).toEqual({ type: "sync", provider: "hardcover", running: false, fetched: 12, error: null }));
     expect(pushes("sync")[0]).toEqual({ type: "sync", provider: "hardcover", running: true, fetched: null, error: null });
-    expect(sent.find((s) => s.url === "/api/sync")?.body).toEqual({ action: "start" });
+    expect(sent.find((s) => s.url === "/api/sync" && s.method === "POST")?.body).toEqual({ action: "start" });
   });
 
   it("trakt: resumes and reports an error", async () => {
@@ -470,6 +473,47 @@ describe("sync", () => {
     expect(await call("sync", { provider: "trakt", start: false })).toBeNull();
     await vi.waitFor(() => expect(pushes("sync").at(-1)).toEqual({ type: "sync", provider: "trakt", running: false, fetched: 3, error: "reconnect" }));
     expect(sent.find((s) => s.url === "/api/sync/trakt")?.body).toEqual({ action: "continue" });
+  });
+});
+
+describe("importing on its own, as the website's shell does", () => {
+  const never = (provider: "hardcover" | "trakt") => ({ ...me.connections[provider], state: "connected" as const, connected: true, lastSyncedAt: null });
+
+  it("a first sign-in with Hardcover imports, then reloads the piles (the first import makes All read)", async () => {
+    me = makeMe();
+    me.connections.hardcover = never("hardcover");
+    route = (path) => (path === "/api/sync" ? json(200, done(30)) : null);
+    await start();
+    await vi.waitFor(() => expect(pushes("sync").at(-1)).toEqual({ type: "sync", provider: "hardcover", running: false, fetched: 30, error: null }));
+    const posted = sent.findIndex((s) => s.url === "/api/sync" && s.method === "POST");
+    expect(sent[posted].body).toEqual({ action: "start" });
+    await vi.waitFor(() => expect(sent.findLastIndex((s) => s.url === "/api/shelves")).toBeGreaterThan(posted));
+  });
+
+  it("a failing import is tried once, not again on every account reload", async () => {
+    me = makeMe();
+    me.connections.hardcover = never("hardcover");
+    route = (path) => (path === "/api/sync" ? json(500, { error: "failed", message: "Hardcover is down" }) : null);
+    await start();
+    await vi.waitFor(() => expect(pushes("sync").at(-1)).toMatchObject({ running: false, error: "Hardcover is down" }));
+    await call("me");
+    await call("me");
+    expect(sent.filter((s) => s.url === "/api/sync" && s.method === "POST")).toHaveLength(1);
+  });
+
+  it("a newly linked Trakt imports", async () => {
+    me = makeMe();
+    me.connections.trakt = never("trakt");
+    route = (path) => (path === "/api/sync/trakt" ? json(200, done(8)) : null);
+    await start();
+    await vi.waitFor(() => expect(pushes("sync").filter((m) => m.provider === "trakt").at(-1)).toEqual({ type: "sync", provider: "trakt", running: false, fetched: 8, error: null }));
+    expect(sent.find((s) => s.url === "/api/sync/trakt")?.body).toEqual({ action: "start" });
+  });
+
+  it("a recent import is only checked, and resumed if it was interrupted", async () => {
+    await start();
+    await vi.waitFor(() => expect(sent.some((s) => s.url === "/api/sync" && s.method === "GET")).toBe(true));
+    expect(sent.some((s) => s.url === "/api/sync" && s.method === "POST")).toBe(false);
   });
 });
 
