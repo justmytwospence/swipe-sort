@@ -291,7 +291,7 @@ const syncStore = {
   status: null as SyncStatus | null,
   running: false,
   error: null as string | null,
-  /** The account and last-sync time auto-sync last tried (see `useAutoSync`). */
+  /** The account and last-sync time auto-sync last tried (see `autoSync`). */
   autoKey: null as string | null,
   listeners: new Set<() => void>(),
   emit() {
@@ -353,23 +353,26 @@ export function useSync() {
 }
 
 /** Kick off a Hardcover sync on first sign-in, when stale (24h), or resume an interrupted one; only when linked and healthy. */
+export function autoSync(me: Me | null): void {
+  if (!me || me.connections?.hardcover?.state !== "connected" || syncStore.running) return;
+  const lastSynced = me.connections.hardcover.lastSyncedAt;
+  // Once per account and last-sync time: a failed run reloads the account, which must not start it again.
+  const key = `${me.account.id}:${lastSynced ?? ""}`;
+  if (syncStore.autoKey === key) return;
+  syncStore.autoKey = key;
+  const last = lastSynced ? Date.parse(lastSynced) : 0;
+  if (!last || Date.now() - last > 24 * 3600 * 1000) void runSync(true);
+  else
+    void get<SyncStatus>("/api/sync")
+      .then((s) => {
+        syncStore.status = s;
+        syncStore.emit();
+        if (!s.done) void runSync(false);
+      })
+      .catch(() => undefined);
+}
+
+/** `autoSync` whenever the account changes, for the app shell. */
 export function useAutoSync(me: Me | null) {
-  useEffect(() => {
-    if (!me || me.connections?.hardcover?.state !== "connected" || syncStore.running) return;
-    const lastSynced = me.connections.hardcover.lastSyncedAt;
-    // Once per account and last-sync time: a failed run reloads the account, which must not start it again.
-    const key = `${me.account.id}:${lastSynced ?? ""}`;
-    if (syncStore.autoKey === key) return;
-    syncStore.autoKey = key;
-    const last = lastSynced ? Date.parse(lastSynced) : 0;
-    if (!last || Date.now() - last > 24 * 3600 * 1000) void runSync(true);
-    else
-      void get<SyncStatus>("/api/sync")
-        .then((s) => {
-          syncStore.status = s;
-          syncStore.emit();
-          if (!s.done) void runSync(false);
-        })
-        .catch(() => undefined);
-  }, [me]);
+  useEffect(() => autoSync(me), [me]);
 }

@@ -113,24 +113,27 @@ export function useTraktSync() {
 }
 
 /** Sync Trakt on first connect, when stale (24h), or resume an interrupted run; only when linked and healthy. */
+export function traktAutoSync(me: Me | null): void {
+  if (!me) return;
+  bindTo(me.account.id);
+  const trakt = me.connections?.trakt;
+  if (trakt?.state !== "connected" || store.running) return;
+  const last = trakt.lastSyncedAt ? Date.parse(trakt.lastSyncedAt) : 0;
+  const key = `${me.account.id}:${trakt.lastSyncedAt ?? ""}`;
+  if (store.autoKey === key) return;
+  store.autoKey = key;
+  if (!last || Date.now() - last > 24 * 3600 * 1000) void runTraktSync(true);
+  else
+    void get<TraktSyncResponse>("/api/sync/trakt")
+      .then((s) => {
+        store.status = s;
+        store.emit();
+        if (!s.done && s.connected !== false) void runTraktSync(false);
+      })
+      .catch(() => undefined);
+}
+
+/** `traktAutoSync` whenever the account changes, for the app shell. */
 export function useTraktAutoSync(me: Me | null) {
-  useEffect(() => {
-    if (!me) return;
-    bindTo(me.account.id);
-    const trakt = me.connections?.trakt;
-    if (trakt?.state !== "connected" || store.running) return;
-    const last = trakt.lastSyncedAt ? Date.parse(trakt.lastSyncedAt) : 0;
-    const key = `${me.account.id}:${trakt.lastSyncedAt ?? ""}`;
-    if (store.autoKey === key) return;
-    store.autoKey = key;
-    if (!last || Date.now() - last > 24 * 3600 * 1000) void runTraktSync(true);
-    else
-      void get<TraktSyncResponse>("/api/sync/trakt")
-        .then((s) => {
-          store.status = s;
-          store.emit();
-          if (!s.done && s.connected !== false) void runTraktSync(false);
-        })
-        .catch(() => undefined);
-  }, [me]);
+  useEffect(() => traktAutoSync(me), [me]);
 }
