@@ -1,0 +1,2 @@
+// Running from Xcode: the staging app's identity, against staging.swipesort.net.
+#include "Staging.xcconfig"

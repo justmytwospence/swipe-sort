@@ -1,0 +1,14 @@
+// Settings both apps share (the iOS 16 deployment target stays in project.pbxproj, where
+// `cap sync` reads it). The per-app values (bundle id, name, URL scheme, host, icon,
+// entitlements) live in Staging.xcconfig and Release.xcconfig; docs/platforms.md has the table.
+
+DEVELOPMENT_TEAM = H85BMD57JA
+CODE_SIGN_STYLE = Automatic
+TARGETED_DEVICE_FAMILY = 1,2
+
+// CI sets both: the version from package.json, the build number from TestFlight's latest + 1.
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// The site this app must load. The fastlane lane checks capacitor.config.json against it.
+SWIPESORT_SERVER_URL = https:/$()/$(SWIPESORT_HOST)
