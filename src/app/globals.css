@@ -1236,3 +1236,37 @@ input[type="radio"] {
     opacity: 0;
   }
 }
+
+/* ------------------------------------------------------------------ embedded in the native app */
+/*
+ * The native app pushes these pages (a pile's insights, the editor, new pile, library, account,
+ * methodology, privacy) inside its own navigation bar, which shows the title and the way back and
+ * owns the top and side insets. The page drops its own navigation (rail, tab bar, wordmark, back
+ * links) and its top-level title, and keeps only the bottom inset for the home indicator.
+ */
+[data-shell="native"] {
+  --safe-top: 0px;
+  --safe-right: 0px;
+  --safe-left: 0px;
+}
+[data-shell="native"] .shell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0 0 var(--safe-bottom);
+}
+[data-shell="native"] .rail,
+[data-shell="native"] .tabbar,
+[data-shell="native"] .wordmark,
+[data-shell="native"] .page-head h1,
+[data-shell="native"] .account-head h1,
+[data-shell="native"] .ed-head h1,
+[data-shell="native"] .ed-back,
+[data-shell="native"] .ws-name,
+[data-shell="native"] .prose-inner > .back,
+[data-shell="native"] .prose-inner > h1 {
+  display: none;
+}
+/* No tab bar to clear. */
+[data-shell="native"] .shell:not(.immersive) .toast {
+  bottom: calc(24px + var(--safe-bottom));
+}
