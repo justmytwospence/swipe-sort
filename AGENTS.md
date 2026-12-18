@@ -15,6 +15,10 @@ Rank books, movies, TV and imported lists with head-to-head comparisons. Next.js
 - Migrations are additive `db/NNN_*.sql` files, applied in order. They run in the Vercel build (`pnpm vercel-build`) against that environment's database before `next build`, so a merge to `dev` migrates staging and a release migrates production.
 - Never edit an applied migration; add a new one. Old builds must keep working against the newer schema (that is what makes rollback safe).
 
+## Platforms
+
+Desktop, mobile web, the PWA and the native apps share one web core. Read `docs/platforms.md` before adding breakpoints, device checks, gestures or native features: layout follows size classes, affordances follow input capability, and only `src/client/native.ts` knows the platform.
+
 ## Working here
 
 - Run `pnpm typecheck` and `pnpm test` before pushing.
