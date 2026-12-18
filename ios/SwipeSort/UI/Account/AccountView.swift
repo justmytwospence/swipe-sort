@@ -163,16 +163,19 @@ private struct ConnectionRow: View {
                 Button("Sync") { Task { await model.sync(provider) } }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
+                    .accessibilityLabel("Sync \(provider.title)")
             }
         case .reconnect, .disconnected:
             Button("Reconnect") { Task { await model.link(provider) } }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
+                .accessibilityLabel("Reconnect \(provider.title)")
         case .none:
             Button("Connect") { Task { await model.link(provider) } }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .disabled(!connection.available)
+                .accessibilityLabel("Connect \(provider.title)")
         }
     }
 
