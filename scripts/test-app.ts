@@ -98,8 +98,37 @@ const LIST_BOOKS = [
 // Trakt fixtures: movies and TV with history over several pages, ratings, all four watchlists,
 // specials, a ratings-only movie and watchlist-only titles.
 
-/** A 1x1 lossless WebP: every stub poster. */
-const WEBP = Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64");
+/**
+ * A 2:3 lossless WebP in one colour, so stub posters look like posters (clients treat a 1x1 image as
+ * missing art). Every prefix code has a single symbol, so the pixels take no bits at all.
+ */
+function posterWebp(seed: number, width = 200, height = 300): Buffer {
+  const hue = (seed * 47) % 360;
+  const f = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (0.36 - 0.24 * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  const [r, g, b] = [f(0), f(8), f(4)];
+  const bits: number[] = [];
+  const put = (value: number, n: number) => {
+    for (let i = 0; i < n; i++) bits.push((value >> i) & 1);
+  };
+  put(0, 3); // no transform, no colour cache, no meta prefix codes
+  for (const symbol of [g, r, b, 255]) (put(0b101, 3), put(symbol, 8)); // simple code, one 8-bit symbol
+  put(0b001, 3), put(0, 1); // distance: one 1-bit symbol, 0
+  const body = Buffer.alloc(5 + Math.ceil(bits.length / 8));
+  body[0] = 0x2f;
+  body.writeUInt32LE((width - 1) | ((height - 1) << 14), 1);
+  bits.forEach((bit, i) => (body[5 + (i >> 3)] |= bit << (i & 7)));
+  const padded = body.length + (body.length & 1);
+  const out = Buffer.alloc(20 + padded);
+  out.write("RIFF", 0);
+  out.writeUInt32LE(12 + padded, 4);
+  out.write("WEBPVP8L", 8);
+  out.writeUInt32LE(body.length, 16);
+  body.copy(out, 20);
+  return out;
+}
 
 type TMovie = { id: number; title: string; year: number; genres: string[] };
 const T_MOVIES: TMovie[] = [
@@ -228,8 +257,9 @@ async function main() {
     }
     if (url.pathname === "/oauth/revoke" && req.method === "POST") return send(200, {});
     if (url.pathname.startsWith("/images/")) {
-      res.writeHead(200, { "content-type": "image/webp", "content-length": String(WEBP.length) });
-      return res.end(WEBP);
+      const poster = posterWebp(Number(/\/(\d+)\//.exec(url.pathname)?.[1] ?? 0));
+      res.writeHead(200, { "content-type": "image/webp", "content-length": String(poster.length) });
+      return res.end(poster);
     }
     // The API is read-only for SwipeSort: refuse anything but GET, and unauthenticated calls.
     if (req.method !== "GET") return send(405, { error: "SwipeSort must never write to Trakt" });
