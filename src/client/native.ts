@@ -124,3 +124,10 @@ export async function openAuthSession(url: string): Promise<void> {
   }
   window.location.assign(url);
 }
+
+/** Light or dark status bar text to match the page; native only (the web has theme-color). */
+export function statusBar(theme: "light" | "dark"): void {
+  if (platform() === "web") return;
+  // The plugin names the style after the background it suits: DARK is light text.
+  void call("StatusBar", "setStyle", { style: theme === "dark" ? "DARK" : "LIGHT" });
+}
