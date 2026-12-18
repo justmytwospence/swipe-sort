@@ -1,7 +1,8 @@
 import XCTest
 
-/// Every screen on fixtures, light and dark, plus Piles and Play at the largest accessibility text
-/// size. Screenshots are attachments named `<appearance>-<nn>-<screen>`; export them with
+/// Every screen on fixtures, light and dark, plus Piles, Play, Ranking, Welcome, the suggested-tier
+/// review and the recap at the largest accessibility text size. Screenshots are attachments named
+/// `<appearance>-<nn>-<screen>`; export them with
 /// `xcrun xcresulttool export attachments --path <result bundle> --output-path <dir>`.
 final class ScreenshotTests: FixtureTestCase {
     func testLight() {
@@ -25,6 +26,25 @@ final class ScreenshotTests: FixtureTestCase {
         launch(screen: "pile", largeText: true)
         settle(3)
         shot("ax-03-ranking")
+
+        launch(signedOut: true, largeText: true)
+        settle(2)
+        shot("ax-04-welcome")
+
+        launch(screen: "suggested", largeText: true)
+        settle(3)
+        shot("ax-05-suggested")
+
+        let round = launch(screen: "play", largeText: true)
+        let card = round.descendants(matching: .any)["card-a"].firstMatch
+        for _ in 0..<7 {
+            XCTAssertTrue(card.waitForExistence(timeout: 3))
+            card.tap()
+            settle(0.7)
+        }
+        XCTAssertTrue(round.buttons["recap-another"].waitForExistence(timeout: 5))
+        settle(2)
+        shot("ax-06-recap")
     }
 
     private func captureEveryScreen(_ appearance: String) {
