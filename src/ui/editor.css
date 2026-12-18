@@ -447,8 +447,10 @@
 .ed-cell .cover {
   transition: opacity 0.14s;
 }
-.ed-cell:hover .cover {
-  opacity: 0.85;
+@media (hover: hover) {
+  .ed-cell:hover .cover {
+    opacity: 0.85;
+  }
 }
 .ed-cell[data-omitted="true"] .cover {
   opacity: 0.32;

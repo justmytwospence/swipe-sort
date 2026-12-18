@@ -497,15 +497,15 @@
   padding: 2px 8px;
   border: 1px solid var(--line-3);
   border-radius: var(--radius);
-  opacity: 0;
   transition: opacity 0.14s;
 }
-.ins-race-row:hover .ins-race-cmp,
-.ins-race-cmp:focus-visible {
-  opacity: 1;
-}
-@media (hover: none) {
+/* Always there; on hover-capable pointers it appears when the row is hovered or focused. */
+@media (hover: hover) {
   .ins-race-cmp {
+    opacity: 0;
+  }
+  .ins-race-row:hover .ins-race-cmp,
+  .ins-race-cmp:focus-visible {
     opacity: 1;
   }
 }
