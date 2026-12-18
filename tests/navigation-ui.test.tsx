@@ -360,19 +360,20 @@ describe("Account connections", () => {
       return json(200, { url: `${window.location.origin}/api/auth/native/link?ticket=t` });
     });
     vi.stubGlobal("fetch", fetch);
-    const open = vi.fn(async () => Promise.reject(new Error("cancelled")));
     document.documentElement.dataset.platform = "ios";
-    Object.assign(window, { Capacitor: { Plugins: { AuthSession: { open } } } });
+    // The app's handler: the user backs out of the sign-in sheet.
+    const postMessage = vi.fn(async (m: { type: string }) => (m.type === "authSession" ? { cancelled: true } : null));
+    Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage } } } });
     try {
       render(<Account />);
       const connect = within(row("trakt")).getByRole("button", { name: "Connect Trakt" }) as HTMLButtonElement;
       fireEvent.click(connect);
-      await waitFor(() => expect(open).toHaveBeenCalledWith({ url: `${window.location.origin}/api/auth/native/link?ticket=t` }));
+      await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "authSession", url: `${window.location.origin}/api/auth/native/link?ticket=t`, scheme: "swipesort" }));
       expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ native: "ios" });
       await waitFor(() => expect(connect.disabled).toBe(false));
     } finally {
       delete document.documentElement.dataset.platform;
-      Reflect.deleteProperty(window, "Capacitor");
+      Reflect.deleteProperty(window, "webkit");
     }
   });
 

@@ -705,9 +705,10 @@ describe("Landing sample", () => {
   });
 
   it("in the iOS app, Continue with Hardcover opens the system sign-in sheet instead of navigating", async () => {
-    const open = vi.fn(async () => Promise.reject(new Error("cancelled")));
     document.documentElement.dataset.platform = "ios";
-    Object.assign(window, { Capacitor: { Plugins: { AuthSession: { open } } } });
+    // The app's handler: the user backs out of the sign-in sheet.
+    const postMessage = vi.fn(async (m: { type: string }) => (m.type === "authSession" ? { cancelled: true } : null));
+    Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage } } } });
     try {
       render(<Landing />);
       fireEvent.click(screen.getByRole("button", { name: "Start ranking" }));
@@ -715,10 +716,10 @@ describe("Landing sample", () => {
       expect(link.getAttribute("href")).toBe("/api/auth/start");
       // fireEvent returns false when the default (following the link) was prevented.
       expect(fireEvent.click(link)).toBe(false);
-      await waitFor(() => expect(open).toHaveBeenCalledWith({ url: `${window.location.origin}/api/auth/start?native=ios` }));
+      await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "authSession", url: `${window.location.origin}/api/auth/start?native=ios`, scheme: "swipesort" }));
     } finally {
       delete document.documentElement.dataset.platform;
-      Reflect.deleteProperty(window, "Capacitor");
+      Reflect.deleteProperty(window, "webkit");
     }
   });
 });

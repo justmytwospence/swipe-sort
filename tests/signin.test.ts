@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Provider sign-in and linking from the pages. On the web they stay plain redirects; in a native shell
-// (a mocked `window.Capacitor` bridge) the provider runs in the system browser session, and the page
-// redeems the returned code at POST /api/auth/handoff and goes where the server says.
+// (a mocked `window.webkit.messageHandlers.swipesort` handler) the provider runs in the system browser
+// session, and the page redeems the returned code at POST /api/auth/handoff and goes where the server
+// says.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/client/api";
 import { linkProvider, onSignInClick, signIn, signInPath } from "@/client/signin";
@@ -9,7 +10,7 @@ import { linkProvider, onSignInClick, signIn, signInPath } from "@/client/signin
 const root = document.documentElement;
 const ORIGIN = window.location.origin;
 const assign = vi.fn();
-let open: ReturnType<typeof vi.fn>;
+let open: ReturnType<typeof vi.fn<(a: { url: string }) => Promise<unknown>>>;
 let sent: { url: string; method: string; body: unknown }[];
 let answer: (url: string) => Response;
 
@@ -18,7 +19,8 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 function shell(callback: (url: string) => unknown) {
   root.dataset.platform = "ios";
   open = vi.fn(async ({ url }: { url: string }) => callback(url));
-  Object.assign(window, { Capacitor: { Plugins: { AuthSession: { open } } } });
+  const postMessage = vi.fn(async (m: { type: string; url: string }) => (m.type === "authSession" ? open({ url: m.url }) : null));
+  Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage } } } });
 }
 
 beforeEach(() => {
@@ -26,7 +28,7 @@ beforeEach(() => {
   assign.mockReset();
   sent = [];
   answer = () => json(500, {});
-  vi.stubGlobal("location", { origin: ORIGIN, assign });
+  vi.stubGlobal("location", { origin: ORIGIN, hostname: new URL(ORIGIN).hostname, assign });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -37,7 +39,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
-  Reflect.deleteProperty(window, "Capacitor");
+  Reflect.deleteProperty(window, "webkit");
   delete root.dataset.platform;
   vi.unstubAllGlobals();
 });
@@ -57,9 +59,9 @@ describe("signIn on the web", () => {
     expect(sent).toEqual([]);
   });
 
-  it("stays a redirect in a shell without the AuthSession plugin", async () => {
+  it("stays a redirect in an app without the message handler", async () => {
     root.dataset.platform = "ios";
-    Object.assign(window, { Capacitor: { Plugins: {} } });
+    Object.assign(window, { webkit: { messageHandlers: {} } });
     await signIn("hardcover");
     expect(assign).toHaveBeenCalledExactlyOnceWith("/api/auth/start");
   });
@@ -172,3 +174,4 @@ describe("onSignInClick", () => {
     await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ url: `${ORIGIN}/api/auth/trakt/start?return=%2Faccount&native=ios` }));
   });
 });
+
