@@ -3,9 +3,10 @@
 // only layout breakpoints in the codebase (docs/platforms.md): CSS repeats these numbers in its
 // media queries, so change them in both places. Everything is read through `matchMedia` with
 // `useSyncExternalStore`, so there is one source of truth per query and no resize listeners to
-// manage. Until the client has hydrated (and where `matchMedia` is missing) the hooks answer
-// compact with no hover and a coarse pointer: the markup a phone needs, never the desktop's, so a
-// phone does not flash the desktop layout before the real answer arrives.
+// manage. Until the client has hydrated the hooks answer compact, with no hover and a coarse
+// pointer: the markup a phone needs, never the desktop's, so a phone does not flash the desktop
+// layout before the real answer arrives. Where `matchMedia` is missing after hydration (old engines,
+// bare test environments) size reads compact and input reads fine with no hover.
 import { useSyncExternalStore } from "react";
 
 /** Lower bounds, in CSS pixels: compact is below 600, medium below 840, expanded below 1200, then large. */
