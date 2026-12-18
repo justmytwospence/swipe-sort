@@ -56,7 +56,7 @@
   color: var(--ink-2);
   font-size: 15px;
 }
-@media (max-width: 480px) {
+@media (max-width: 599px) {
   .prose-inner dl.facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;

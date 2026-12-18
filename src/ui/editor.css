@@ -1,6 +1,7 @@
 /* ================================================================ shelf editor */
 /* Grid rows: header / body (form and preview scroll on their own) / action bar, filling .main. */
 .page.ed-page {
+  container: ed / inline-size;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -509,7 +510,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 12px var(--gutter) 12px;
   border-top: 1px solid var(--line-2);
   background: var(--bg-1);
 }
@@ -834,8 +835,10 @@
 }
 
 /* ================================================================ narrow */
-/* The side preview gives way to the "Preview books" dialog at 960px; the rest of phone sizing stays at 760px. */
-@media (max-width: 960px) {
+/* The side preview gives way to the "Preview books" dialog when the editor pane is narrower than 744px
+   (about a 960px window with the full rail). The pane is the named container "ed", so this is a
+   container-local threshold rather than a size class. */
+@container ed (max-width: 743px) {
   .ed-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -849,7 +852,7 @@
     display: inline-flex;
   }
 }
-@media (max-height: 500px) {
+@media (max-height: 479px) {
   .ed-head {
     padding-block: 8px;
   }
@@ -861,7 +864,8 @@
     margin-bottom: 0;
   }
 }
-@media (max-width: 760px) {
+/* Compact: one column, tighter padding. Touch targets are in the coarse-pointer block after it. */
+@media (max-width: 599px) {
   .page-inner.ed {
     padding: 16px 16px 24px;
   }
@@ -875,12 +879,7 @@
   .ed-sec {
     padding: 20px 0;
   }
-  .ed-preset,
-  .ed-seg button {
-    min-height: 44px;
-  }
   .ed-rows .ed-seg button {
-    min-height: 38px;
     padding: 0 10px;
   }
   .ed-rows li {
@@ -890,11 +889,6 @@
   .ed-rows .select {
     max-width: 100%;
     width: 100%;
-  }
-  .ed-chip button,
-  .rl-chip button {
-    width: 36px;
-    height: 36px;
   }
   .ed-diff {
     grid-template-columns: 1fr;
@@ -909,26 +903,10 @@
     grid-template-columns: 22px minmax(0, 1fr);
     gap: 4px;
   }
-  .rl-select,
-  .rl-toggle,
-  .rl-chips,
-  .rl-range .input {
-    min-height: 44px;
-  }
-  .rl-x {
-    width: 44px;
-    height: 44px;
-  }
-  .rl-pop li {
-    min-height: 44px;
-  }
   .rl-range .input {
     flex: 1;
     width: auto;
     min-width: 120px;
-  }
-  .rl-add .btn {
-    min-height: 44px;
   }
   .rl-clause-head .rl-select {
     flex: 1;
@@ -1002,13 +980,38 @@
 .ed-connect-actions .btn {
   min-height: 44px;
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .ed-type .ed-seg {
     max-width: 100%;
     overflow-x: auto;
   }
   .ed-type .ed-seg button {
-    min-height: 44px;
     padding: 0 12px;
+  }
+}
+/* Touch targets: after every base rule they override. */
+@media (pointer: coarse) {
+  .ed-preset,
+  .ed-seg button,
+  .ed-type .ed-seg button,
+  .rl-select,
+  .rl-toggle,
+  .rl-chips,
+  .rl-range .input,
+  .rl-pop li,
+  .rl-add .btn {
+    min-height: 44px;
+  }
+  .ed-rows .ed-seg button {
+    min-height: 38px;
+  }
+  .ed-chip button,
+  .rl-chip button {
+    width: 36px;
+    height: 36px;
+  }
+  .rl-x {
+    width: 44px;
+    height: 44px;
   }
 }

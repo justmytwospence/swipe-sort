@@ -5,14 +5,14 @@
  */
 .play {
   position: relative;
-  height: 100vh;
-  height: 100dvh;
+  /* Fills the shell's main area, which has already taken the safe-area insets. */
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-rows: auto auto minmax(240px, 1fr) auto;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
 }
 .play-top {
@@ -273,7 +273,7 @@
 .play-mode {
   position: fixed;
   left: 50%;
-  bottom: calc(84px + env(safe-area-inset-bottom));
+  bottom: calc(84px + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100vw - 32px);
   padding: 8px 14px;
@@ -357,7 +357,7 @@
   padding: 0 22px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .play-surface {
     gap: 12px;
   }
@@ -387,7 +387,7 @@
 }
 
 /* Short and wide (a phone on its side): art beside its caption in each half, tighter chrome. */
-@media (max-height: 500px) {
+@media (max-height: 479px) {
   .play {
     grid-template-rows: auto auto minmax(180px, 1fr) auto;
   }
@@ -418,7 +418,7 @@
     padding-bottom: 8px;
   }
 }
-@media (max-height: 500px) {
+@media (max-height: 479px) {
   .cand.a .cand-more,
   .cand.b .cand-more {
     left: 14px;

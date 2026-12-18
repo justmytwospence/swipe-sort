@@ -781,8 +781,9 @@
 }
 
 /* ------------------------------------------------------------------ responsive */
-/* Compact header: switcher and Compare on line one, count/status and icons on line two. */
-@media (max-width: 1099px) {
+/* Compact header: switcher and Compare on line one, count/status and icons on line two. Everything
+   below the large class, where the inspector takes its own column and the header has less room. */
+@media (max-width: 1199px) {
   .ws-head {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
@@ -793,7 +794,7 @@
     justify-self: end;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .ws-head {
     padding: 12px var(--gutter) 4px;
     gap: 0 12px;
@@ -805,7 +806,17 @@
     flex-wrap: wrap;
   }
 }
-@media (max-width: 480px) {
+/* A phone on its side keeps the room for the work: the question waits in the pile's menu. */
+@media (max-height: 479px) {
+  .ws-head {
+    padding-top: 8px;
+    padding-bottom: 0;
+  }
+  .ws-question {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
   .ws-count {
     position: absolute;
     width: 1px;

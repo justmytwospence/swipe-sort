@@ -5,13 +5,13 @@
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--ink);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 .pub-page {
   max-width: 1120px;
   margin: 0 auto;
-  padding: calc(48px + env(safe-area-inset-top)) var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  padding: calc(48px + var(--safe-top)) var(--gutter) calc(48px + var(--safe-bottom));
 }
 .pub-body {
   container-type: inline-size;
@@ -194,7 +194,7 @@
     width: 52px;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .pub-page {
     padding-top: 32px;
   }
@@ -218,7 +218,7 @@
 .pub-mini .pub-q {
   font-size: 14px;
 }
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .pub-mini {
     max-height: none;
     overflow: visible;
@@ -257,13 +257,13 @@
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--ink);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 .prose-inner {
   max-width: calc(68ch + 2 * var(--gutter));
   margin: 0 auto;
-  padding: 40px var(--gutter) calc(64px + env(safe-area-inset-bottom));
+  padding: 40px var(--gutter) calc(64px + var(--safe-bottom));
   font-size: 16px;
 }
 .prose-inner .back {

@@ -1,6 +1,10 @@
 /* Signed-out first screen: the shared comparison layout plus a sign-in footer. */
+/* No shell around the signed-out screen, so it takes the safe-area insets itself. */
 .play.landing {
+  height: 100vh;
+  height: 100dvh;
   grid-template-rows: auto auto minmax(260px, 1fr) auto;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 .landing .play-top {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -151,7 +155,7 @@ ul.sample-list li {
   color: var(--ink-2);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 599px) {
   .landing-foot {
     grid-template-columns: minmax(0, 1fr);
     padding-top: 12px;
@@ -177,7 +181,7 @@ ul.sample-list li {
     font-size: 12px;
   }
 }
-@media (max-height: 500px) {
+@media (max-height: 479px) {
   .play.landing {
     grid-template-rows: auto auto minmax(200px, 1fr) auto;
   }
