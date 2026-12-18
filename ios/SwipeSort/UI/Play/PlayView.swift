@@ -15,7 +15,16 @@ struct PlayView: View {
 
     var body: some View {
         ZStack {
-            if let view, started {
+            if let error = view?.loadError {
+                ContentUnavailableView {
+                    Label("Couldn't Load This Pile", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Close") { dismiss() }
+                        .buttonStyle(.glass)
+                }
+            } else if let view, started {
                 if session.mode == .quick {
                     QuickTierView(view: view, onDetails: { details = $0 }, onDone: { dismiss() })
                 } else {
@@ -242,7 +251,7 @@ struct PlayView: View {
 
     private func begin() async {
         await model.open(session.shelfID)
-        guard let view = model.views[session.shelfID] else { return }
+        guard let view = model.views[session.shelfID], view.loadError == nil else { return }
         // Every cover at card size, so no pair ever appears before its art.
         ImageLoader.prefetch(view.entities.compactMap(\.cover?.url), origin: model.bridge.origin, width: 190)
         let round = view.round

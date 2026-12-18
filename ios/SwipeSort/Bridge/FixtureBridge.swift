@@ -43,8 +43,8 @@ final class FixtureBridge: Bridge {
         case "shelves":
             return try JSON.encode(summaries)
         case "openShelf":
-            guard let view = views[id] else { throw BridgeError(code: "not_found", message: "That pile doesn't exist.") }
-            return try JSON.encode(view)
+            // A missing pile is a view in the error state, as the page answers.
+            return try JSON.encode(views[id] ?? Self.missing(id))
         case "closeShelf", "reloadShelf":
             if let view = views[id], name == "reloadShelf" { emit(.shelf(id: id, view: view)) }
             return .null
@@ -84,13 +84,14 @@ final class FixtureBridge: Bridge {
             }
             return .null
         case "signIn":
+            // `signedIn` comes after the account has been pushed.
             signedIn = true
-            emit(.me(me))
+            onEvent?(.me(me))
             return "signedIn"
         case "passkey":
             if args["purpose"]?.string != "add" {
                 signedIn = true
-                emit(.me(me))
+                onEvent?(.me(me))
             }
             return "ok"
         case "link":
@@ -260,6 +261,10 @@ final class FixtureBridge: Bridge {
     }
 
     // MARK: Loading
+
+    private static func missing(_ id: String) -> ShelfView {
+        ShelfView(id: id, name: "", question: "", unit: .book, copy: .init(singular: "book", plural: "books"), status: .error, message: nil, loadError: "This pile doesn't exist or isn't yours.", staleCount: 0, thinking: false, canUndo: false, entities: [], order: [], unplaced: [], estimates: [:], tiers: [:], tierOrder: [], excluded: [], round: nil, roundLength: 10)
+    }
 
     private func emit(_ event: BridgeEvent) {
         // Pushes arrive after the call that caused them returns, as they do from the page.

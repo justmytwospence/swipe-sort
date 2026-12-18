@@ -81,7 +81,17 @@ struct PileView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let view {
+        if let error = view?.loadError {
+            // `openShelf` answers a pile that is missing or would not load with its error.
+            ContentUnavailableView {
+                Label("Couldn't Load This Pile", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Try Again") { Task { await model.reload(id) } }
+                    .buttonStyle(.glass)
+            }
+        } else if let view {
             switch section {
             case .ranking:
                 RankingView(view: view, search: $search, details: $details)
@@ -90,8 +100,6 @@ struct PileView: View {
             case .insights:
                 WebPage(path: "/s/\(id)?view=insights", title: "Insights")
             }
-        } else if let error = view?.loadError {
-            ContentUnavailableView("Couldn't Load This Pile", systemImage: "exclamationmark.triangle", description: Text(error))
         } else {
             // An empty list while loading, so the large title binds to a scroll view from the start.
             List {}

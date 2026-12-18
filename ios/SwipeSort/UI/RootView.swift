@@ -162,13 +162,13 @@ private struct LaunchView: View {
     var body: some View {
         ZStack {
             Color(.launchBackground).ignoresSafeArea()
-            if model.connection == .offline {
+            if model.connection == .offline || model.accountOffline {
                 ContentUnavailableView {
                     Label("Can't reach SwipeSort", systemImage: "wifi.slash")
                 } description: {
                     Text("Check your connection. SwipeSort will keep trying.")
                 } actions: {
-                    Button("Try Again") { model.start() }
+                    Button("Try Again") { model.retry() }
                         .buttonStyle(.glass)
                 }
             } else if showSpinner {

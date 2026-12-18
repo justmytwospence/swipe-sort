@@ -31,11 +31,35 @@ enum BridgeConnection: Sendable, Equatable {
 }
 
 struct BridgeError: LocalizedError, Sendable {
+    /// The page's code (docs/native-bridge.md, "Errors"): `unknown_call`, `bad_request`, `offline`,
+    /// `load_failed`, a refused request's code (`unauthorized`, `reauth`, `not_found`, …) or
+    /// `failed`; `not_ready` when the page never came up.
     var code: String
     var message: String
     var errorDescription: String? { message }
 
     static let notReady = BridgeError(code: "not_ready", message: "Couldn't reach SwipeSort.")
+}
+
+extension BridgeError {
+    /// A failed `callAsyncJavaScript`. The page throws an `Error` whose `name` is its code, so
+    /// WebKit's `WKJavaScriptExceptionMessage` reads `<code>: <message>`. Anything else (no page,
+    /// a WebKit fault) is `failed`.
+    init(javaScript error: Error) {
+        let exception = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+        self.init(exceptionMessage: exception ?? error.localizedDescription)
+    }
+
+    init(exceptionMessage text: String) {
+        if let colon = text.range(of: ": ") {
+            let code = String(text[..<colon.lowerBound])
+            if !code.isEmpty, code.allSatisfy({ $0.isLowercase || $0.isNumber || $0 == "_" }) {
+                self.init(code: code, message: String(text[colon.upperBound...]))
+                return
+            }
+        }
+        self.init(code: "failed", message: text.isEmpty ? "Something went wrong." : text)
+    }
 }
 
 // MARK: - Typed calls
