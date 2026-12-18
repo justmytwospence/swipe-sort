@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, MoreHorizontal, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Prompt } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
+import { haptic } from "@/client/native";
 import { attachSwipe } from "./controls";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy, type UiCopy } from "./copy";
@@ -64,11 +65,16 @@ export function Play(p: PlayProps) {
   const choose = useCallback(
     (r: "a" | "b" | "tie") => {
       if (!prompt || leaving) return;
+      haptic("select");
       animateOut(r);
       p.onChoose(r);
     },
     [prompt, leaving, animateOut, p],
   );
+  const undo = useCallback(() => {
+    haptic("impact");
+    p.onUndo();
+  }, [p]);
   const skip = useCallback(() => {
     if (!prompt || leaving) return;
     animateOut("skip");
@@ -161,7 +167,7 @@ export function Play(p: PlayProps) {
         case "z":
         case "Z":
           e.preventDefault();
-          p.onUndo();
+          undo();
           break;
         case "i":
         case "I":
@@ -184,7 +190,7 @@ export function Play(p: PlayProps) {
       window.removeEventListener("keydown", onKey);
       if (excludeTimer) clearTimeout(excludeTimer);
     };
-  }, [choose, skip, skipSide, exclude, excludeMode, prompt, p]);
+  }, [choose, skip, skipSide, undo, exclude, excludeMode, prompt, p]);
 
   const leanSide = lean ? (lean.dx < 0 ? "a" : "b") : null;
   // Flat feedback: the leaned-towards side gets an outline, the other side dims. No throw or scale.
@@ -216,7 +222,7 @@ export function Play(p: PlayProps) {
               {saveProblem}
             </span>
           )}
-          <button className="btn quiet icon" onClick={p.onUndo} disabled={!snap.canUndo} aria-label="Undo (Z)" title="Undo (Z)">
+          <button className="btn quiet icon" onClick={undo} disabled={!snap.canUndo} aria-label="Undo (Z)" title="Undo (Z)">
             <Undo2 size={18} />
           </button>
           <button className="btn quiet icon" onClick={p.onHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
@@ -327,6 +333,7 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
 function Recap({ snap, onAnother, onExit }: { snap: ShelfSnapshot; onAnother: () => void; onExit: () => void }) {
   const r = snap.round!.recap!;
   const top = (snap.projection?.order ?? []).slice(0, 5).map((k) => snap.entities.get(k)).filter(Boolean) as Entity[];
+  useEffect(() => haptic("success"), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shortcutAllowed(e)) return;

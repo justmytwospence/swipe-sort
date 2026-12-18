@@ -1,13 +1,14 @@
 "use client";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { TIER_THRESHOLDS } from "@/engine/model";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
+import { haptic } from "@/client/native";
 import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
@@ -159,6 +160,7 @@ function Board(p: TiersProps) {
   const [dragging, setDragging] = useState<EntityKey | null>(null);
   const idsFor = (k: EntityKey) => (p.selected.includes(k) ? [...snap.state.tierOrder, ...untiered].filter((x) => p.selected.includes(x)) : [k]);
   const onStart = (e: DragStartEvent) => {
+    haptic("impact");
     setDragging(String(e.active.id));
     setGhostW(Math.round(e.active.rect.current.initial?.width ?? 48));
   };
@@ -168,6 +170,7 @@ function Board(p: TiersProps) {
     if (!over) return;
     const key = String(e.active.id);
     const ids = idsFor(key);
+    haptic("select");
     if (over.startsWith("tile:")) {
       const target = over.slice(5);
       if (ids.includes(target)) return;
@@ -183,6 +186,7 @@ function Board(p: TiersProps) {
   const itemMenu = useItemMenu<EntityKey>((k) => {
     const ids = p.selected.includes(k) ? p.selected : [k];
     const move = (t: Tier | null) => () => {
+      haptic("select");
       p.onTier(ids, t);
       if (ids === p.selected) p.setSelected([]);
     };
@@ -210,7 +214,7 @@ function Board(p: TiersProps) {
                   Move to…
                 </button>
               )}
-              items={[...TIERS.map((t) => ({ label: `${t} tier`, hint: t, onSelect: () => (p.onTier(p.selected, t), p.setSelected([])) })), "sep" as const, { label: "Unplaced", onSelect: () => (p.onTier(p.selected, null), p.setSelected([])) }]}
+              items={[...TIERS.map((t) => ({ label: `${t} tier`, hint: t, onSelect: () => (haptic("select"), p.onTier(p.selected, t), p.setSelected([])) })), "sep" as const, { label: "Unplaced", onSelect: () => (haptic("select"), p.onTier(p.selected, null), p.setSelected([])) }]}
             />
             <button className="btn small quiet" onClick={() => p.setSelected([])}>
               Clear
@@ -412,7 +416,7 @@ function Suggested(p: TiersProps) {
   }, [current, layout]);
 
   const decide = (key: EntityKey, tier: Tier, pointer = false) => {
-    if ((snap.state.tiers.get(key) ?? null) !== tier) p.onTier([key], tier);
+    if ((snap.state.tiers.get(key) ?? null) !== tier) (haptic("select"), p.onTier([key], tier));
     setGraded((old) => new Set(old).add(key));
     if (key === current) setReview((r) => r ? moveReview(r, 1, true) : r);
     if (pointer) region.current?.focus();
@@ -555,6 +559,14 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
   const e = key ? snap.entities.get(key)! : null;
   const current = key ? snap.state.tiers.get(key) ?? null : null;
   const [flash, setFlash] = useState<Tier | null>(null);
+  const undo = useCallback(() => {
+    haptic("impact");
+    onUndo();
+  }, [onUndo]);
+  const finished = key == null;
+  useEffect(() => {
+    if (finished) haptic("success");
+  }, [finished]);
   const done = queue.length - r.quick.slice(idx).filter((k) => snap.entities.has(k) && !snap.state.excluded.has(k)).length;
 
   useEffect(() => {
@@ -565,15 +577,16 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
       if (key && (TIERS as readonly string[]).includes(L)) {
         ev.preventDefault();
         setFlash(L as Tier);
+        haptic("select");
         onTier(key, L as Tier);
       } else if (key && (ev.key === " " || ev.key === "ArrowRight") && !(ev.target as HTMLElement).closest("button")) {
         ev.preventDefault();
         onSkip();
-      } else if (L === "Z") onUndo();
+      } else if (L === "Z") undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [key, onTier, onSkip, onUndo, onDone]);
+  }, [key, onTier, onSkip, undo, onDone]);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 300);
@@ -596,7 +609,7 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
           </span>
         </div>
         <div className="play-top-r">
-          <button className="btn quiet icon" onClick={onUndo} disabled={!snap.canUndo} aria-label="Undo (Z)" title="Undo (Z)">
+          <button className="btn quiet icon" onClick={undo} disabled={!snap.canUndo} aria-label="Undo (Z)" title="Undo (Z)">
             <Undo2 size={18} />
           </button>
         </div>
@@ -614,7 +627,7 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
           </div>
           <div className="quick-pad" role="group" aria-label="Choose a tier">
             {TIERS.map((t) => (
-              <button key={t} className={`quick-key t-${t} ${flash === t ? "flash" : ""} ${current === t ? "current" : ""}`} onClick={() => (setFlash(t), onTier(key!, t))} aria-keyshortcuts={t}>
+              <button key={t} className={`quick-key t-${t} ${flash === t ? "flash" : ""} ${current === t ? "current" : ""}`} onClick={() => (setFlash(t), haptic("select"), onTier(key!, t))} aria-keyshortcuts={t}>
                 <b>{t}</b>
                 <kbd>{t.toLowerCase()}</kbd>
               </button>
