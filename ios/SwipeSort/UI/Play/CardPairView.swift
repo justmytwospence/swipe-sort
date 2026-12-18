@@ -34,6 +34,11 @@ struct CardPairView: View {
 
     enum Stage { case released, settled, lifted }
 
+    /// The pile's prompt now; `view` is the snapshot this body was built from.
+    private var latestPrompt: Prompt? {
+        (model.views[view.id] ?? view).round?.prompt
+    }
+
     private var byKey: [EntityKey: Entity] {
         Dictionary(view.entities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -281,10 +286,11 @@ struct CardPairView: View {
             try? await Task.sleep(for: .milliseconds(300))
             if outgoing?.prompt == prompt { outgoing = nil }
         }
-        // If the model's prompt did not change (an error), show it again after a moment.
+        // If the model's prompt did not change (an error), show it again after a moment. The
+        // model's latest view, not this one, which still has the prompt just answered.
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.2))
-            if current == nil, outgoing == nil, let prompt = view.round?.prompt { show(prompt) }
+            if current == nil, outgoing == nil, let prompt = latestPrompt, prompt == view.round?.prompt { show(prompt) }
         }
     }
 
@@ -297,7 +303,7 @@ struct CardPairView: View {
         let wait = max(0, 0.26 - Date.now.timeIntervalSince(lastCommit))
         Task { @MainActor in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard view.round?.prompt == prompt else { return }
+            guard latestPrompt == prompt else { return }
             withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.35, bounce: 0.15)) {
                 current = prompt
             }
