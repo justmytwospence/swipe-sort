@@ -18,6 +18,7 @@ import { ShareDialog } from "./Share";
 import { EntityCover } from "./Cover";
 import { useCopy, type UiCopy } from "./copy";
 import { Dialog, Menu, shortcutAllowed, useToast } from "./primitives";
+import { isDragActive } from "./dragState";
 import "./workspace.css";
 
 type View = "ranking" | "tiers" | "insights" | "excluded" | "play" | "quick";
@@ -111,6 +112,9 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
   useEffect(() => {
     if (view === "play" || view === "quick") return;
     const onKey = (e: KeyboardEvent) => {
+      // A keyboard drag owns its keys: Escape cancels it (and has said so with preventDefault), and
+      // the number, z and c keys must not switch views, undo or continue while a tile is in the air.
+      if (e.defaultPrevented || isDragActive()) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen(true);

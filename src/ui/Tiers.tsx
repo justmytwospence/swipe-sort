@@ -1,5 +1,5 @@
 "use client";
-import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import { DndContext, DragOverlay, type Announcements, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
@@ -9,6 +9,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
+import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
 import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
@@ -27,17 +28,61 @@ export type TiersProps = {
   reviewPaused?: boolean;
 };
 
+/** The CSS gap between tiles in a lane (`.tier-tiles`, `.tray-tiles`), for the slot after the last tile. */
+const TILE_GAP = 4;
+
 /**
- * Keyboard drag on the board. Space picks a tile up; Left and Right step along a tier by one tile,
+ * Keyboard drag on the board. Space picks a tile up; Left and Right step along a tier by one place,
  * Up and Down jump to the neighbouring tier (the "No tier yet" tray is the last stop); Space or Enter
  * drops it and Escape cancels. Enter is left alone until a drag starts, so it still opens a tile.
+ *
+ * Dropping on a tile places the dragged one before it, so a step moves the overlay to the tile that
+ * gives the next place: Right puts it after the next tile (over the one beyond it, or past the last),
+ * Left before the previous one. Positions come from the tiles' own rects, not from a fixed stride.
  */
-const tierKeys: KeyboardCoordinateGetter = (event, { context: { collisionRect, droppableRects, droppableContainers }, currentCoordinates }) => {
+const tierKeys: KeyboardCoordinateGetter = (event, { active, context: { collisionRect, droppableRects, droppableContainers }, currentCoordinates }) => {
   if (!collisionRect) return undefined;
   const { code } = event;
   if (code === "ArrowLeft" || code === "ArrowRight") {
     event.preventDefault();
-    return { x: currentCoordinates.x + (collisionRect.width + 6) * (code === "ArrowLeft" ? -1 : 1), y: currentCoordinates.y };
+    const tiles = droppableContainers.getEnabled().flatMap((c) => {
+      const node = c.node.current;
+      const rect = droppableRects.get(c.id);
+      return node && rect && String(c.id).startsWith("tile:") ? [{ id: String(c.id).slice(5), node, rect }] : [];
+    });
+    const mx = collisionRect.left + collisionRect.width / 2;
+    const my = collisionRect.top + collisionRect.height / 2;
+    // Only the lane the overlay is in counts: after Down into an empty tier, Right has nowhere to go.
+    const inLane = (t: { node: HTMLElement }) => {
+      const r = t.node.parentElement?.getBoundingClientRect();
+      return !!r && my >= r.top && my <= r.bottom;
+    };
+    const dist = (r: { left: number; top: number; width: number; height: number }) => Math.hypot(r.left + r.width / 2 - mx, r.top + r.height / 2 - my);
+    const near = tiles.filter(inLane).reduce<(typeof tiles)[number] | null>((best, t) => (!best || dist(t.rect) < dist(best.rect) ? t : best), null);
+    if (!near) return undefined;
+    const lane = tiles.filter((t) => t.node.parentElement === near.node.parentElement).sort((a, b) => (a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const len = lane.length;
+    const at = lane.indexOf(near);
+    // `slot` is where the overlay is: before tile `slot`, or the end of the lane when it is `len`.
+    const slot = at === len - 1 && mx > near.rect.left + near.rect.width ? len : at;
+    const own = lane.findIndex((t) => t.id === String(active));
+    const from = own < 0 ? Infinity : own;
+    // In "place" space the dragged tile is out of the lane: slots own and own + 1 both leave it where it was.
+    const place = slot <= from ? slot : slot - 1;
+    const next = Math.max(0, Math.min(len - (own < 0 ? 0 : 1), place + (code === "ArrowLeft" ? -1 : 1)));
+    if (next === place) return { x: currentCoordinates.x, y: currentCoordinates.y };
+    const to = next < from ? next : next + 1;
+    let x: number;
+    let y: number;
+    if (to < len) {
+      const r = lane[to].rect;
+      [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+    } else {
+      const last = lane[len - 1].rect;
+      const gap = len > 1 ? lane[len - 1].rect.left - (lane[len - 2].rect.left + lane[len - 2].rect.width) : TILE_GAP;
+      [x, y] = [last.left + last.width + (gap > 0 ? gap : TILE_GAP) + collisionRect.width / 2, last.top + last.height / 2];
+    }
+    return { x: currentCoordinates.x + x - mx, y: currentCoordinates.y + y - my };
   }
   if (code !== "ArrowUp" && code !== "ArrowDown") return undefined;
   event.preventDefault();
@@ -159,13 +204,48 @@ function Board(p: TiersProps) {
   );
   const [dragging, setDragging] = useState<EntityKey | null>(null);
   const idsFor = (k: EntityKey) => (p.selected.includes(k) ? [...snap.state.tierOrder, ...untiered].filter((x) => p.selected.includes(x)) : [k]);
+  useEffect(() => () => setDragActive(false), []);
+  const nameOf = (k: EntityKey) => snap.entities.get(k)?.name ?? "item";
+  const tierOf = (k: EntityKey) => snap.state.tiers.get(k) ?? null;
+  const tierName = (t: Tier | null) => (t ? `tier ${t}` : "no tier");
+  /** Where a drop on `over` lands, in words: "tier A, before Dune", "end of tier A", "no tier". */
+  const describe = (key: EntityKey, over: string | null | undefined) => {
+    if (!over) return null;
+    if (over.startsWith("tile:")) {
+      const target = over.slice(5);
+      return target === key ? `its current place in ${tierName(tierOf(key))}` : `${tierName(tierOf(target))}, before ${nameOf(target)}`;
+    }
+    return over === "row:none" ? "no tier" : `end of ${tierName(over.slice(4) as Tier)}`;
+  };
+  const overSeen = useRef(false);
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => ((overSeen.current = false), `Picked up ${nameOf(String(active.id))}, in ${tierName(tierOf(String(active.id)))}.`),
+    onDragOver: ({ active, over }) => {
+      // Picking a tile up puts it over itself: let "Picked up" be heard instead of repeating that.
+      const first = !overSeen.current;
+      overSeen.current = true;
+      if (first && over && String(over.id) === `tile:${String(active.id)}`) return undefined;
+      const at = describe(String(active.id), over ? String(over.id) : null);
+      return at ? `${nameOf(String(active.id))}: ${at}.` : `${nameOf(String(active.id))} is not over a tier.`;
+    },
+    onDragEnd: ({ active, over }) => {
+      const at = describe(String(active.id), over ? String(over.id) : null);
+      return at ? `Dropped ${nameOf(String(active.id))}: ${at}.` : `Dropped ${nameOf(String(active.id))} outside the board. Nothing changed.`;
+    },
+    onDragCancel: ({ active }) => `Cancelled. ${nameOf(String(active.id))} stays in ${tierName(tierOf(String(active.id)))}.`,
+  };
   const onStart = (e: DragStartEvent) => {
     haptic("impact");
+    setDragActive(true);
     setDragging(String(e.active.id));
     setGhostW(Math.round(e.active.rect.current.initial?.width ?? 48));
   };
-  const onEnd = (e: DragEndEvent) => {
+  const onCancel = () => {
+    setDragActive(false);
     setDragging(null);
+  };
+  const onEnd = (e: DragEndEvent) => {
+    onCancel();
     const over = e.over?.id ? String(e.over.id) : null;
     if (!over) return;
     const key = String(e.active.id);
@@ -203,7 +283,7 @@ function Board(p: TiersProps) {
   };
 
   return (
-    <DndContext sensors={sensors} collisionDetection={tileFirst} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setDragging(null)}>
+    <DndContext sensors={sensors} collisionDetection={tileFirst} accessibility={{ announcements, screenReaderInstructions: DRAG_INSTRUCTIONS }} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={onCancel}>
       <TierToolbar p={p}>
         {p.selected.length > 0 ? (
           <div className="sel-tools" role="group" aria-label="Selection">
