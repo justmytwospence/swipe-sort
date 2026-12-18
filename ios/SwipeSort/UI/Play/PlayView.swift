@@ -53,7 +53,7 @@ struct PlayView: View {
         VStack(spacing: 0) {
             topBar(progress: round.map { $0.recap == nil ? min($0.count + 1, view.roundLength) : view.roundLength } ?? 0, total: view.roundLength, fraction: round.map { $0.recap == nil ? Double($0.count) / Double(view.roundLength) : 1 } ?? 0)
             if let recap = round?.recap {
-                RecapView(view: view, recap: recap, onAnother: { Task { await model.startRound(view.id, .continue) } }, onDone: { dismiss() })
+                RecapView(view: view, recap: recap, baseline: model.roundStartOrder[view.id], onAnother: { Task { await model.startRound(view.id, .continue) } }, onDone: { dismiss() })
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 // Compact, so the cards get the room.
@@ -272,6 +272,8 @@ struct PlayView: View {
             // A finished, missing or quick round gets a fresh one; an unfinished one carries on.
             if round == nil || round?.recap != nil || round?.goal == .quick || round?.prompt == nil {
                 await model.startRound(view.id, .continue)
+            } else {
+                model.noteRoundInProgress(view.id)
             }
         }
         started = true
