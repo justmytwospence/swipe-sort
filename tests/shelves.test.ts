@@ -96,6 +96,54 @@ describe("shelves API", () => {
     });
   };
 
+  it("a round within a tier asks only that tier's items, learns for the whole pile, and keeps the letters", async () => {
+    const fiction = await create("Tiered", fictionRule);
+    const rejected = await call("POST", `/api/shelves/${fiction}/round`, { session, body: { goal: "continue", compareTier: "A", fresh: true } });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body.message).toBe("Assign at least two items to this tier to compare.");
+    expect((await call("POST", `/api/shelves/${fiction}/round`, { session, body: { goal: "top", compareTier: "A" } })).status).toBe(422);
+    const before = (await call("GET", `/api/shelves/${fiction}`, { session })).body.round;
+    expect(before.compareTier ?? null).toBeNull();
+
+    const all = (await call("GET", `/api/shelves/${fiction}`, { session })).body.entities.map((e: { key: string }) => e.key) as string[];
+    const inA = all.slice(0, 3);
+    expect((await act(fiction, { t: "tier", keys: inA, tier: "A", before: null })).status).toBe(200);
+    const started = await call("POST", `/api/shelves/${fiction}/round`, { session, body: { goal: "continue", compareTier: "A", fresh: true } });
+    expect(started.status).toBe(200);
+    expect(started.body.round.compareTier).toBe("A");
+    let prompt = started.body.round.prompt;
+    expect(inA).toContain(prompt.a);
+    expect(inA).toContain(prompt.b);
+
+    // A forged next pair from outside the tier is replaced.
+    const outside = all.find((k) => !inA.includes(k))!;
+    const s = await call("GET", `/api/shelves/${fiction}`, { session });
+    const judged = await call("POST", `/api/shelves/${fiction}/actions`, {
+      session,
+      body: { actionId: randomUUID(), revision: s.body.shelf.revision, action: { t: "judge", a: prompt.a, b: prompt.b, r: "a" }, nextPrompt: { a: outside, b: inA[0] } },
+    });
+    expect(judged.status).toBe(200);
+    prompt = judged.body.round.prompt;
+    expect(prompt).not.toBeNull();
+    expect(inA).toContain(prompt.a);
+    expect(inA).toContain(prompt.b);
+
+    // Moving one of the pair out of A retires the question without counting it.
+    const count = judged.body.round.count;
+    const moved = await act(fiction, { t: "tier", keys: [prompt.a], tier: "B", before: null });
+    expect(moved.body.round.count).toBe(count);
+    const after = moved.body.round.prompt;
+    if (after) expect([after.a, after.b].every((k: string) => inA.includes(k) && k !== prompt.a)).toBe(true);
+
+    const shelf = (await call("GET", `/api/shelves/${fiction}`, { session })).body;
+    expect(shelf.events.filter((e: { action: { t: string } }) => e.action.t === "judge")).toHaveLength(1);
+    expect(shelf.projection.order.length + shelf.projection.unplaced.length).toBe(all.length);
+
+    // An ordinary Compare afterwards is unscoped.
+    const plain = await call("POST", `/api/shelves/${fiction}/round`, { session, body: { goal: "continue" } });
+    expect(plain.body.round.compareTier ?? null).toBeNull();
+  });
+
   it("creates All read once", async () => {
     const { db } = await import("@/server/db");
     await ensureAllRead(db(), owner);

@@ -73,6 +73,8 @@ export type ShelfView = {
     recap: { choices: number; skips: number; moved: number } | null;
     quick: string[];
     quickIndex: number;
+    /** A Continue round within one tier, or null. */
+    compareTier: Tier | null;
   };
   roundLength: typeof ROUND_LENGTH;
 };
@@ -161,6 +163,7 @@ export function toView(id: string, snap: ShelfSnapshot): ShelfView {
           recap: r.recap ? { choices: r.recap.choices, skips: r.recap.skips, moved: r.recap.moved } : null,
           quick: [...r.quick],
           quickIndex: r.quickIndex,
+          compareTier: r.compareTier ?? null,
         }
       : null,
     roundLength: ROUND_LENGTH,

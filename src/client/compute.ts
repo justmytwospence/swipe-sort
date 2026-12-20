@@ -1,6 +1,7 @@
 // The browser-side engine call, shared by the Worker and the in-thread fallback.
 
 import { replay } from "@/domain/events";
+import { eligibleForRound } from "@/domain/round";
 import type { EntityKey, Goal, Projection, Prompt, Round, StoredEvent } from "@/domain/types";
 import { project } from "@/engine/project";
 import { next, scheduleSeed } from "@/engine/schedule";
@@ -14,7 +15,7 @@ export type ComputeRequest = {
   events: StoredEvent[];
   topN: number;
   /** When set, also choose the next prompt for this round. */
-  round: Pick<Round, "goal" | "focus" | "topN" | "count" | "seen" | "skippedSides" | "recent" | "winnerSide" | "recap"> | null;
+  round: Pick<Round, "goal" | "focus" | "topN" | "count" | "seen" | "skippedSides" | "recent" | "winnerSide" | "recap" | "compareTier"> | null;
   warm: [EntityKey, number][] | null;
 };
 
@@ -41,6 +42,7 @@ export function compute(req: ComputeRequest, emit: (r: ComputeResult) => void): 
         topN: r.topN,
         round: r,
         seed: scheduleSeed(req.revision, r.count, req.shelfId),
+        eligibleKeys: r.compareTier ? eligibleForRound(r, req.active, state.tiers) : undefined,
       });
     }
     emit({ id: req.id, phase: "plan", revision: req.revision, prompt, projection: plan.projection });
