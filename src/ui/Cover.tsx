@@ -40,6 +40,18 @@ export const Cover = memo(function Cover({ image, title, author, width, eager, c
   );
 });
 
+const preloaded = new Set<string>();
+
+/** Start fetching art about to be shown (Quick tier's next items), so it appears with its card. */
+export function preloadCover(url: string | null | undefined): void {
+  if (!url || typeof Image === "undefined" || preloaded.has(url)) return;
+  preloaded.add(url);
+  const img = new Image();
+  img.referrerPolicy = "no-referrer";
+  img.decoding = "async";
+  img.src = url;
+}
+
 /** A competitor: a single cover; series and custom groups show the first cover with a count badge. */
 export const EntityCover = memo(function EntityCover({ entity, width, eager, className, style }: { entity: Pick<Entity, "name" | "authors" | "covers" | "bookIds" | "kind">; width?: number | string; eager?: boolean; className?: string; style?: CSSProperties }) {
   // Books and single items (movies, shows, imported rows) never show a member count.
