@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import manifest from "@/app/manifest";
 import { isIos } from "@/client/install";
 import { THEME_COLORS } from "@/ui/appearance";
+import { Wordmark } from "@/ui/Brand";
+import { MARK_ROWS } from "@/ui/sortMark";
 
 // The worker is a plain script (the package is ESM), so evaluate it with a stand-in `module`.
 const swModule: { exports: Record<string, unknown> } = { exports: {} };
@@ -29,6 +31,20 @@ describe("manifest", () => {
     expect(sizes).toEqual(expect.arrayContaining(["192x192:any", "512x512:any", "512x512:maskable"]));
     for (const i of m.icons ?? []) expect(existsSync(`public${i.src}`)).toBe(true);
     expect(existsSync("src/app/apple-icon.png")).toBe(true);
+    for (const [path, size] of [["public/icons/icon-192.png", 192], ["public/icons/icon-512.png", 512], ["public/icons/maskable-512.png", 512], ["src/app/apple-icon.png", 180]] as const) {
+      const png = readFileSync(path);
+      expect(png.readUInt32BE(16)).toBe(size);
+      expect(png.readUInt32BE(20)).toBe(size);
+    }
+    expect(readFileSync("src/app/favicon.ico").readUInt16LE(4)).toBe(3);
+  });
+
+  it("uses descending ranked rows and shows no environment suffix in the wordmark", () => {
+    const { container } = render(<Wordmark />);
+    expect(screen.getByRole("link", { name: "SwipeSort home" }).textContent).toBe("SwipeSort");
+    expect([...container.querySelectorAll("svg rect")].map((node) => Number(node.getAttribute("width")))).toEqual(MARK_ROWS.map((row) => row.width));
+    const svg = readFileSync("src/app/icon.svg", "utf8");
+    for (const { width } of MARK_ROWS) expect(svg).toContain(`width="${width}"`);
   });
 });
 
