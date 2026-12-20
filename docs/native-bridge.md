@@ -18,7 +18,7 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | `openShelf` | `{id}` | `ShelfView` (and starts pushing `shelf` for that id) |
 | `closeShelf` | `{id}` | `null` (stops pushing it) |
 | `dispatch` | `{id, action}` | `true` when accepted locally, `false` otherwise |
-| `startRound` | `{id, request}` | `null`; request is `RoundRequest` (`{goal:"continue"\|"top"\|"focus"\|"quick", focus?, topN?, fresh?}`) |
+| `startRound` | `{id, request}` | `null`; request is `RoundRequest` (`{goal:"continue"\|"top"\|"focus"\|"quick", focus?, topN?, fresh?, compareTier?}`; `compareTier` (a tier letter, Continue only) asks only pairs of items in that tier, and fails with `invalid` when it holds fewer than two) |
 | `quickSkip` | `{id}` | `null` |
 | `undo` | `{id}` | `true` if something was undone |
 | `reloadShelf` | `{id}` | `null` |
@@ -28,6 +28,7 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | `passkey` | `{purpose:"login"\|"create"\|"add"}` | `"ok"` \| `"cancelled"` \| error code string |
 | `signOut` | `{}` | `null` |
 | `setDisplayName` | `{name: string \| null}` | `null` |
+| `setHandedness` | `{handedness: "left" \| "right"}` | `null`; pushes `me` with the new value |
 
 Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `WKJavaScriptExceptionMessage` reads `<code>: <message>`) is one of `unknown_call`, `bad_request` (args that do not match this table), `offline`, `load_failed` (`shelves` could not load), the server's error code for a refused request (`unauthorized`, `reauth` from `link` when `recentAuth` is false, `not_found`, …), or `failed`. Details per call:
 
@@ -52,7 +53,7 @@ Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `W
 
 ```ts
 type Me = {
-  account: { id: string; username: string; displayName: string | null; recentAuth: boolean };
+  account: { id: string; username: string; displayName: string | null; handedness: "left" | "right"; recentAuth: boolean };
   connections: { hardcover: Connection; trakt: Connection };
   passkeys: { id: string; createdAt: string; lastUsedAt: string | null }[];
 };

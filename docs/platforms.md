@@ -122,7 +122,7 @@ Gaps found in the audit that the adaptive work closes. "—" means already fine.
 |---|---|---|
 | Shell | Closed: the shell applies every inset; the rail is CSS-only, so first paint is right | — |
 | Play | — (native in the iOS app) | Landscape works; check height-compact |
-| Tiers | Closed: keyboard drag, and "Move to …" in each tile's menu | — |
+| Tiers | Closed: keyboard drag, and "Move to …" in each tile's menu; on a phone a tap on a cover opens a tier picker, and each letter starts a round within that tier | — |
 | Ranking | Closed: keyboard drag, and "Move to…" in each row's menu | — |
 | Insights | Closed: the Compare reveal is hover-only only where hover exists | Focus mode for each chart |
 | Inspector | Dialog below 1200 is correct | Closed: a side panel from expanded |
@@ -152,6 +152,8 @@ The iOS app (`ios/SwipeSort`) draws Piles, a pile's Ranking and Tiers, Play, Qui
      - The return scheme comes from `APP_ORIGIN` (`swipesort`, or `swipesort-staging` on a `staging.` host); `NATIVE_URL_SCHEME` overrides it. Errors return to `<scheme>://auth?error=<reason>`.
 - **Haptics:** native screens use SwiftUI sensory feedback (Play as above; tier assignment, reorder and undo); pages' `{type:"haptic"}` messages play the same kinds.
 - **Share:** the system share sheet, for the page's `{type:"share"}` message.
+- **Dominant hand:** Left or Right in Account (saved to the account, so the site and every device agree; right by default). Compare and Quick tier put their close button in that hand's top corner.
+- **Item actions in Play:** a long press on either card (web: `useItemMenu` with `longPress`; iOS: a context menu) offers Skip for this round, Details, Set tier and Exclude, the same as its More menu. Set tier does not answer the matchup; a round within a tier leaves it out.
 - **Appearance:** System, Light or Dark in Account; web views follow it, and pages' `{type:"theme"}` messages are accepted and ignored (the app owns the theme).
 - **Universal links:** an `https://<host>/s/<id>` link opens that pile.
 
