@@ -3,11 +3,13 @@
 #   ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_….p8 \
 #     (cd ios && bundle exec fastlane beta configuration:Staging)
 #
-# Signing is cloud-managed: xcodebuild gets the App Store Connect API key and
-# -allowProvisioningUpdates, creates or fetches what it needs, and signs the export with Apple's
-# cloud distribution certificate. No certificates or profiles live in the repository.
+# Signing is automatic: xcodebuild gets the App Store Connect API key and -allowProvisioningUpdates,
+# makes the profiles it needs, signs the archive with the team's one CI Apple Development
+# certificate and the export with Apple's cloud-managed distribution certificate. On CI that
+# certificate comes from the secrets IOS_DEV_CERT_P12 and IOS_DEV_CERT_PASS (shared by every iOS
+# repository; dotfiles' `ios-signing push` sets them), so no runner ever creates one. Locally
+# Xcode uses your own.
 require "base64"
-require "digest"
 require "json"
 require "net/http"
 require "shellwords"
@@ -30,21 +32,20 @@ def xcconfig(ios, configuration)
   settings
 end
 
-# Xcode creates an Apple Development certificate on every fresh CI runner to sign the archive (the
-# export is re-signed with Apple's cloud distribution certificate). Revoke the one this runner made,
-# matched by its SHA-1 in the runner's keychain, so they don't pile up on the team. CI only: a
-# developer's own certificate is never touched.
-def revoke_runner_development_certificates
+# On CI, put the shared CI Apple Development certificate in a temporary keychain, so the archive is
+# signed with it instead of a certificate minted for this runner.
+def import_ci_certificate(ios)
   return unless ENV["CI"] == "true"
-  hashes = `security find-identity -v -p codesigning`.scan(/\b[0-9A-F]{40}\b/).uniq
-  return if hashes.empty?
-  Spaceship::ConnectAPI::Certificate.all(filter: { certificateType: "DEVELOPMENT" }).each do |cert|
-    next unless hashes.include?(Digest::SHA1.hexdigest(Base64.decode64(cert.certificate_content.to_s)).upcase)
-    UI.message("Revoking this runner's development certificate #{cert.serial_number}")
-    cert.delete!
-  end
-rescue StandardError => e
-  UI.important("Could not revoke this runner's development certificate: #{e.message}")
+  p12 = ENV["IOS_DEV_CERT_P12"].to_s
+  UI.user_error!("IOS_DEV_CERT_P12 is not set: run `ios-signing push justmytwospence/swipe-sort` (dotfiles)") if p12.empty?
+  path = File.join(ios, "build", "ci-dev.p12")
+  FileUtils.mkdir_p(File.dirname(path))
+  File.binwrite(path, Base64.decode64(p12))
+  setup_ci(force: true)
+  import_certificate(certificate_path: path, certificate_password: ENV.fetch("IOS_DEV_CERT_PASS"),
+                     keychain_name: "fastlane_tmp_keychain", keychain_password: "")
+ensure
+  File.delete(path) if path && File.exist?(path)
 end
 
 # The highest build number uploaded for this app, including uploads Apple is still processing,
@@ -88,25 +89,22 @@ platform :ios do
     UI.message("#{configuration}: #{bundle_id} #{version} (#{build_number}) for https://#{host}")
 
     auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
-    ipa = begin
-      build_app(
-        project: File.join(ios, "SwipeSort.xcodeproj"),
-        scheme: "SwipeSort",
-        configuration: configuration,
-        # gym passes xcargs to the export too, so the key reaches both steps once.
-        xcargs: "#{auth} DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
-        export_method: "app-store-connect",
-        export_team_id: TEAM_ID,
-        export_options: { signingStyle: "automatic", teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
-        skip_profile_detection: true,
-        output_directory: File.join(ios, "build"),
-        output_name: "SwipeSort-#{configuration}",
-        buildlog_path: File.join(ios, "build", "logs"),
-        result_bundle: true
-      )
-    ensure
-      revoke_runner_development_certificates
-    end
+    import_ci_certificate(ios)
+    ipa = build_app(
+      project: File.join(ios, "SwipeSort.xcodeproj"),
+      scheme: "SwipeSort",
+      configuration: configuration,
+      # gym passes xcargs to the export too, so the key reaches both steps once.
+      xcargs: "#{auth} DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
+      export_method: "app-store-connect",
+      export_team_id: TEAM_ID,
+      export_options: { signingStyle: "automatic", teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
+      skip_profile_detection: true,
+      output_directory: File.join(ios, "build"),
+      output_name: "SwipeSort-#{configuration}",
+      buildlog_path: File.join(ios, "build", "logs"),
+      result_bundle: true
+    )
 
     # The "Internal" tester group has access to every build, so it gets this one once Apple has
     # processed it; there is nothing to wait for here.
