@@ -12,6 +12,9 @@ struct QuickTierView: View {
     @State private var flash: Tier?
     @State private var leaving: Leaving?
     @State private var lastMove = Date.distantPast
+    /// Items tapped or skipped here whose advance the page hasn't pushed back yet; skipped over at
+    /// once so the next card shows without waiting for the bridge.
+    @State private var optimistic: [EntityKey] = []
 
     private struct Leaving: Equatable {
         var key: EntityKey
@@ -32,12 +35,12 @@ struct QuickTierView: View {
     private var currentKey: EntityKey? {
         guard let round else { return nil }
         let excluded = Set(view.excluded)
-        return round.quick.dropFirst(min(round.quickIndex, round.quick.count)).first { entities[$0] != nil && !excluded.contains($0) }
+        return round.quick.dropFirst(min(round.quickIndex, round.quick.count)).first { entities[$0] != nil && !excluded.contains($0) && !optimistic.contains($0) }
     }
 
     private var done: Int {
         guard let round else { return 0 }
-        let rest = round.quick.dropFirst(min(round.quickIndex, round.quick.count)).filter { entities[$0] != nil && !view.excluded.contains($0) }.count
+        let rest = round.quick.dropFirst(min(round.quickIndex, round.quick.count)).filter { entities[$0] != nil && !view.excluded.contains($0) && !optimistic.contains($0) }.count
         return queue.count - rest
     }
 
@@ -110,6 +113,8 @@ struct QuickTierView: View {
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.15), value: currentKey)
+        .onChange(of: round?.quickIndex) { reconcile() }
+        .onChange(of: round?.quick) { reconcile() }
         .sensoryFeedback(.selection, trigger: flash)
         .sensoryFeedback(.success, trigger: currentKey == nil) { _, finished in finished }
     }
@@ -145,6 +150,7 @@ struct QuickTierView: View {
         } trailing: {
             Button {
                 Haptics.play("impact")
+                optimistic.removeAll()
                 model.undo(view.id)
             } label: {
                 Image(systemName: "arrow.uturn.backward")
@@ -198,16 +204,31 @@ struct QuickTierView: View {
     private func give(_ key: EntityKey, _ tier: Tier) {
         withAnimation(.snappy(duration: 0.18)) { flash = tier }
         leaving = Leaving(key: key, up: false)
+        optimistic.append(key)
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(160))
-            model.dispatch(view.id, .tier(keys: [key], tier: tier, before: nil))
-            withAnimation(.snappy) { flash = nil }
+            if !(await model.send(view.id, .tier(keys: [key], tier: tier, before: nil))) { optimistic.removeAll { $0 == key } }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            if flash == tier { withAnimation(.snappy) { flash = nil } }
+        }
+    }
+
+    /// Forget optimistic advances the page has caught up with (or that left the round).
+    private func reconcile() {
+        guard let round else { optimistic = []; return }
+        optimistic.removeAll { key in
+            guard let i = round.quick.firstIndex(of: key) else { return true }
+            return i < round.quickIndex
         }
     }
 
     private func skip(_ key: EntityKey) {
         leaving = Leaving(key: key, up: true)
-        model.quickSkip(view.id)
+        optimistic.append(key)
+        Task { @MainActor in
+            if !(await model.quickSkip(view.id)) { optimistic.removeAll { $0 == key } }
+        }
         withAnimation(.spring(duration: 0.35, bounce: 0.15)) { drag = .zero }
     }
 }
