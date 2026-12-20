@@ -35,6 +35,7 @@ const goalLabel = (s: ShelfSnapshot, shelfName: string, copy: UiCopy) => {
   const r = s.round!;
   if (r.goal === "top") return `Finding your top ${r.topN}`;
   if (r.goal === "focus" && r.focus) return `Placing ${s.entities.get(r.focus)?.name ?? copy.aOne}`;
+  if (r.compareTier) return `Comparing tier ${r.compareTier}`;
   return shelfName;
 };
 
@@ -270,7 +271,7 @@ export function Play(p: PlayProps) {
       </header>
 
       {round.recap ? (
-        <Recap snap={snap} onAnother={p.onAnother} onExit={p.onExit} />
+        <Recap snap={snap} onAnother={p.onAnother} onExit={p.onExit} exitLabel={round.compareTier ? "Back to tiers" : "See pile"} />
       ) : !shown && !snap.thinking ? (
         <Exhausted snap={snap} copy={copy} onEdit={p.onEdit} onRestore={p.onRestoreView} onExit={p.onExit} />
       ) : (
@@ -387,7 +388,7 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
   );
 }
 
-function Recap({ snap, onAnother, onExit }: { snap: ShelfSnapshot; onAnother: () => void; onExit: () => void }) {
+function Recap({ snap, onAnother, onExit, exitLabel }: { snap: ShelfSnapshot; onAnother: () => void; onExit: () => void; exitLabel: string }) {
   const r = snap.round!.recap!;
   const top = (snap.projection?.order ?? []).slice(0, 5).map((k) => snap.entities.get(k)).filter(Boolean) as Entity[];
   useEffect(() => haptic("success"), []);
@@ -410,7 +411,7 @@ function Recap({ snap, onAnother, onExit }: { snap: ShelfSnapshot; onAnother: ()
         {r.choices} choice{r.choices === 1 ? "" : "s"}
         {r.moved ? (
           <>
-            , <em>{r.moved}</em> moved
+            , <em>{r.moved}</em> moved{snap.round?.compareTier ? " in the pile" : ""}
           </>
         ) : null}
       </h1>
@@ -433,7 +434,7 @@ function Recap({ snap, onAnother, onExit }: { snap: ShelfSnapshot; onAnother: ()
           Another 10 <kbd>enter</kbd>
         </button>
         <button className="btn" onClick={onExit}>
-          See pile
+          {exitLabel}
         </button>
       </div>
     </div>
@@ -442,9 +443,10 @@ function Recap({ snap, onAnother, onExit }: { snap: ShelfSnapshot; onAnother: ()
 
 function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnapshot; copy: UiCopy; onEdit: () => void; onRestore: () => void; onExit: () => void }) {
   const few = snap.active.length < 2;
+  const tier = snap.round?.compareTier;
   return (
     <div className="recap">
-      <h1>{few ? `Add at least two ${copy.plural} to compare.` : "No more pairs this round."}</h1>
+      <h1>{few ? `Add at least two ${copy.plural} to compare.` : tier ? `No more pairs in ${tier}.` : "No more pairs this round."}</h1>
       <div className="recap-actions">
         {few ? (
           <>
@@ -459,7 +461,7 @@ function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnaps
           </>
         ) : null}
         <button className="btn" onClick={onExit}>
-          See pile
+          {tier ? "Back to tiers" : "See pile"}
         </button>
       </div>
     </div>

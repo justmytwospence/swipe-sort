@@ -77,6 +77,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
   const continueRanking = useCallback(() => start({ goal: "continue" }), [start]);
   const quick = useCallback(() => start({ goal: "quick", fresh: true }, "quick"), [start]);
   const compare = useCallback((k: EntityKey) => start({ goal: "focus", focus: k, fresh: true }), [start]);
+  const compareTier = useCallback((t: Tier) => start({ goal: "continue", compareTier: t, fresh: true }), [start]);
   const undo = useCallback(() => {
     if (!dispatch({ t: "undo" })) toast("Nothing to undo");
   }, [dispatch, toast]);
@@ -164,14 +165,18 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
           snap={s}
           shelfName={shelf.name}
           question={shelf.question}
-          onExit={() => setView("ranking")}
+          onExit={() => {
+            if (!s.round?.compareTier) return setView("ranking");
+            setTierMode("mine");
+            setView("tiers");
+          }}
           onChoose={(r) => prompt && dispatch({ t: "judge", a: prompt.a, b: prompt.b, r })}
           onSkip={() => prompt && dispatch({ t: "skip", a: prompt.a, b: prompt.b })}
           onSkipSide={(key, other) => dispatch({ t: "skipSide", key, other })}
           onExclude={(key) => dispatch({ t: "exclude", keys: [key] })}
           onTier={(key, t) => dispatch({ t: "tier", keys: [key], tier: t, before: null })}
           onUndo={undo}
-          onAnother={() => void start({ goal: s.round!.goal === "quick" ? "continue" : s.round!.goal, focus: s.round!.focus, topN: s.round!.topN, fresh: true })}
+          onAnother={() => void start({ goal: s.round!.goal === "quick" ? "continue" : s.round!.goal, focus: s.round!.focus, topN: s.round!.topN, fresh: true, ...(s.round!.compareTier ? { compareTier: s.round!.compareTier } : {}) })}
           onEdit={() => router.push(`/s/${id}/edit`)}
           onRestoreView={() => setView("excluded")}
           onPalette={() => setPaletteOpen(true)}
@@ -298,6 +303,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
                 toast(`Accepted ${n} suggestion${n === 1 ? "" : "s"}`);
               }}
               onInspect={setInspect}
+              onCompareTier={(t) => void compareTier(t)}
               onQuick={() => void quick()}
             />
           )}
