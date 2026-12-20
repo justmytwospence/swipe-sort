@@ -109,7 +109,7 @@ final class FixtureBridge: Bridge {
                 scoped[id] = list
                 scopedCursor[id] = 0
                 mutate(id, record: false) { view in
-                    view.round = Round(goal: .continue, prompt: nil, count: 0, choices: 0, skips: 0, recap: nil, quick: [], quickIndex: 0, compareTier: tier)
+                    view.round = Round(goal: .continue, prompt: nil, count: 0, choices: 0, skips: 0, quick: [], quickIndex: 0, compareTier: tier)
                     view.round?.prompt = self.nextPair(id)
                 }
                 return .null
@@ -119,9 +119,9 @@ final class FixtureBridge: Bridge {
                 if goal == .quick {
                     let untiered = (view.unplaced + view.order).filter { view.tiers[$0] == nil }
                     let quick = Array((untiered + view.order.filter { view.tiers[$0] != nil }).prefix(12))
-                    view.round = Round(goal: .quick, prompt: nil, count: 0, choices: 0, skips: 0, recap: nil, quick: quick, quickIndex: 0)
+                    view.round = Round(goal: .quick, prompt: nil, count: 0, choices: 0, skips: 0, quick: quick, quickIndex: 0)
                 } else {
-                    view.round = Round(goal: goal, prompt: nil, count: 0, choices: 0, skips: 0, recap: nil, quick: [], quickIndex: 0)
+                    view.round = Round(goal: goal, prompt: nil, count: 0, choices: 0, skips: 0, quick: [], quickIndex: 0)
                     view.round?.prompt = self.nextPair(id)
                 }
             }
@@ -217,12 +217,7 @@ final class FixtureBridge: Bridge {
                 } else {
                     round.skips += 1
                 }
-                if round.count >= view.roundLength {
-                    round.prompt = nil
-                    round.recap = Round.Recap(choices: round.choices, skips: round.skips, moved: min(round.choices, 4))
-                } else {
-                    round.prompt = self.nextPair(id)
-                }
+                round.prompt = self.nextPair(id)
                 view.round = round
             case "tier":
                 let tier = action["tier"]?.string.flatMap(Tier.init(rawValue:))
@@ -311,7 +306,7 @@ final class FixtureBridge: Bridge {
 
     private func nextPair(_ id: String) -> Prompt? {
         if let list = scoped[id] {
-            // Within a tier: each pair once, then none (the round ends early).
+            // Within a tier: each pair once, then none (no more pairs).
             let index = scopedCursor[id, default: 0]
             scopedCursor[id] = index + 1
             return index < list.count ? list[index] : nil
@@ -354,7 +349,7 @@ final class FixtureBridge: Bridge {
     // MARK: Loading
 
     private static func missing(_ id: String) -> ShelfView {
-        ShelfView(id: id, name: "", question: "", unit: .book, copy: .init(singular: "book", plural: "books"), status: .error, message: nil, loadError: "This pile doesn't exist or isn't yours.", staleCount: 0, thinking: false, canUndo: false, entities: [], order: [], unplaced: [], estimates: [:], tiers: [:], tierOrder: [], excluded: [], round: nil, roundLength: 10)
+        ShelfView(id: id, name: "", question: "", unit: .book, copy: .init(singular: "book", plural: "books"), status: .error, message: nil, loadError: "This pile doesn't exist or isn't yours.", staleCount: 0, thinking: false, canUndo: false, entities: [], order: [], unplaced: [], estimates: [:], tiers: [:], tierOrder: [], excluded: [], round: nil)
     }
 
     private func emit(_ event: BridgeEvent) {

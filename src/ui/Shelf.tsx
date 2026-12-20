@@ -74,7 +74,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
     },
     [s.store, setView, toast],
   );
-  const continueRanking = useCallback(() => start({ goal: "continue" }), [start]);
+  const continueRanking = useCallback(() => start({ goal: "continue", fresh: true }), [start]);
   const quick = useCallback(() => start({ goal: "quick", fresh: true }, "quick"), [start]);
   const compare = useCallback((k: EntityKey) => start({ goal: "focus", focus: k, fresh: true }), [start]);
   const compareTier = useCallback((t: Tier) => start({ goal: "continue", compareTier: t, fresh: true }), [start]);
@@ -176,7 +176,6 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
           onExclude={(key) => dispatch({ t: "exclude", keys: [key] })}
           onTier={(key, t) => dispatch({ t: "tier", keys: [key], tier: t, before: null })}
           onUndo={undo}
-          onAnother={() => void start({ goal: s.round!.goal === "quick" ? "continue" : s.round!.goal, focus: s.round!.focus, topN: s.round!.topN, fresh: true, ...(s.round!.compareTier ? { compareTier: s.round!.compareTier } : {}) })}
           onEdit={() => router.push(`/s/${id}/edit`)}
           onRestoreView={() => setView("excluded")}
           onPalette={() => setPaletteOpen(true)}
@@ -547,7 +546,7 @@ function Palette(p: {
 
 const shortcuts = (c: UiCopy): [string, string][] => [
   ["← / →", `Pick the left or right ${c.singular} (or swipe toward it)`],
-  ["⇧← / ⇧→", `Skip one side this round (haven't ${c.finished} it)`],
+  ["⇧← / ⇧→", `Skip one side this session (haven't ${c.finished} it)`],
   ["Space", "Skip this pair"],
   ["=", "Tie"],
   ["Z", "Undo"],

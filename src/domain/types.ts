@@ -318,8 +318,9 @@ export type Round = {
   recent: EntityKey[];
   /** Side (in the previous prompt, which `recent` lists as [a, b]) of its decisive winner; Continue only. */
   winnerSide?: "a" | "b" | null;
-  /** Ranking (keys) at round start, for the recap. */
+  /** Ranking (keys) at round start. */
   startOrder: EntityKey[];
+  /** Legacy: rounds used to end after ten prompts with this summary. Always null in new rounds. */
   recap: { choices: number; skips: number; moved: number } | null;
   /** Continue within one tier: only pairs of items you put in this tier. Absent in older rounds. */
   compareTier?: Tier | null;
@@ -329,8 +330,6 @@ export type Round = {
   /** Stack of (event seq, pre-action snapshot) so undo restores the prompt. */
   stack: { seq: number; snap: RoundSnapshot }[];
 };
-
-export const ROUND_LENGTH = 10;
 
 export const RoundRequest = z
   .object({

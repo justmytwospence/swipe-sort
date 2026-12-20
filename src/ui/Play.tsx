@@ -24,7 +24,6 @@ export type PlayProps = {
   /** Set (or clear) one item's tier without answering the matchup. */
   onTier: (key: EntityKey, tier: Tier | null) => void;
   onUndo: () => void;
-  onAnother: () => void;
   onEdit: () => void;
   onRestoreView: () => void;
   onPalette: () => void;
@@ -95,7 +94,7 @@ export function Play(p: PlayProps) {
       if (!prompt || leaving || !inPrompt(key)) return;
       animateOut("skip");
       p.onSkipSide(key, key === prompt.a ? prompt.b : prompt.a);
-      toast(`Skipping ${snap.entities.get(key)?.name} for this round`);
+      toast(`Skipping ${snap.entities.get(key)?.name} for this session`);
     },
     [prompt, leaving, inPrompt, animateOut, p, toast, snap.entities],
   );
@@ -123,7 +122,7 @@ export function Play(p: PlayProps) {
   const itemActions = (key: EntityKey): MenuItem[] => {
     const side = prompt?.a === key ? "a" : "b";
     return [
-      { label: `Skip this ${copy.singular} for this round`, hint: side === "a" ? "⇧←" : "⇧→", onSelect: () => skipItem(key) },
+      { label: `Skip this ${copy.singular} for this session`, hint: side === "a" ? "⇧←" : "⇧→", onSelect: () => skipItem(key) },
       { label: "Details", hint: "I", onSelect: () => setDetails(key) },
       ...(scoped ? [] : [{ label: "Set tier…", onSelect: () => inPrompt(key) && setTiering(key) }]),
       "sep" as const,
@@ -144,7 +143,7 @@ export function Play(p: PlayProps) {
   useEffect(() => {
     chooseRef.current = choose;
   });
-  const hasSurface = !round.recap && (!!shown || snap.thinking);
+  const hasSurface = !!shown || snap.thinking;
   useEffect(() => {
     const el = surface.current;
     if (!el) return;
@@ -240,7 +239,6 @@ export function Play(p: PlayProps) {
     return { opacity: 1 - lean.progress * 0.5 };
   };
   const saveProblem = snap.status === "offline" ? "Waiting for connection" : snap.status === "conflict" ? "Changed elsewhere" : snap.status === "error" ? "Not saved" : null;
-  const progress = Math.min(round.count + (round.recap ? 0 : 1), 10);
 
   return (
     <div className="play">
@@ -250,10 +248,7 @@ export function Play(p: PlayProps) {
         </button>
         <div className="play-where">
           <span className="play-shelf">{goalLabel(snap, p.shelfName, copy)}</span>
-          <span className="play-progress num">{round.recap ? "10 of 10" : `${progress} of 10`}</span>
-          <span className="play-bar" aria-hidden>
-            <i style={{ width: `${(round.recap ? 1 : round.count / 10) * 100}%` }} />
-          </span>
+          <span className="play-progress num">{round.count} done</span>
         </div>
         <div className="play-top-r">
           {saveProblem && (
@@ -270,9 +265,7 @@ export function Play(p: PlayProps) {
         </div>
       </header>
 
-      {round.recap ? (
-        <Recap snap={snap} onAnother={p.onAnother} onExit={p.onExit} exitLabel={round.compareTier ? "Back to tiers" : "See pile"} />
-      ) : !shown && !snap.thinking ? (
+      {!shown && !snap.thinking ? (
         <Exhausted snap={snap} copy={copy} onEdit={p.onEdit} onRestore={p.onRestoreView} onExit={p.onExit} />
       ) : (
         <>
@@ -388,65 +381,12 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
   );
 }
 
-function Recap({ snap, onAnother, onExit, exitLabel }: { snap: ShelfSnapshot; onAnother: () => void; onExit: () => void; exitLabel: string }) {
-  const r = snap.round!.recap!;
-  const top = (snap.projection?.order ?? []).slice(0, 5).map((k) => snap.entities.get(k)).filter(Boolean) as Entity[];
-  useEffect(() => haptic("success"), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!shortcutAllowed(e)) return;
-      if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") {
-        if ((e.target as HTMLElement).closest("button, a")) return;
-        e.preventDefault();
-        onAnother();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onAnother]);
-  return (
-    <div className="recap">
-      <div className="eyebrow">Round complete</div>
-      <h1>
-        {r.choices} choice{r.choices === 1 ? "" : "s"}
-        {r.moved ? (
-          <>
-            , <em>{r.moved}</em> moved{snap.round?.compareTier ? " in the pile" : ""}
-          </>
-        ) : null}
-      </h1>
-      <p className="muted num">
-        {r.skips ? `${r.skips} skipped · ` : ""}
-        {snap.projection?.unplaced.length ? `${snap.projection.unplaced.length} still to place` : `${snap.projection?.order.length ?? 0} ranked`}
-      </p>
-      {top.length > 0 && (
-        <div className="recap-top">
-          {top.map((e, i) => (
-            <div key={e.key} style={{ "--i": i } as CSSProperties}>
-              <EntityCover entity={e} />
-              <span className="num">{i + 1}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="recap-actions">
-        <button className="btn brass" onClick={onAnother} autoFocus>
-          Another 10 <kbd>enter</kbd>
-        </button>
-        <button className="btn" onClick={onExit}>
-          {exitLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnapshot; copy: UiCopy; onEdit: () => void; onRestore: () => void; onExit: () => void }) {
   const few = snap.active.length < 2;
   const tier = snap.round?.compareTier;
   return (
     <div className="recap">
-      <h1>{few ? `Add at least two ${copy.plural} to compare.` : tier ? `No more pairs in ${tier}.` : "No more pairs this round."}</h1>
+      <h1>{few ? `Add at least two ${copy.plural} to compare.` : tier ? `No more pairs in ${tier}.` : "No more pairs this session."}</h1>
       <div className="recap-actions">
         {few ? (
           <>

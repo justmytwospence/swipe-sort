@@ -56,7 +56,6 @@ function setupPlay(over: Partial<PlayProps> = {}, snapOpts: Parameters<typeof ma
     onExclude: vi.fn(),
     onTier: vi.fn(),
     onUndo: vi.fn(),
-    onAnother: vi.fn(),
     onEdit: vi.fn(),
     onRestoreView: vi.fn(),
     onPalette: vi.fn(),
@@ -270,12 +269,10 @@ describe("Play content", () => {
     expect(screen.getByRole("button", { name: /Book 2 by Author 2/ })).toBeTruthy();
   });
 
-  it("shows the recap and 'Another 10' calls onAnother", () => {
-    const { props } = setupPlay({}, { round: { prompt: null, count: 10, choices: 9, skips: 1, recap: { choices: 9, skips: 1, moved: 2 } } });
-    expect(screen.getByText("Round complete")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Another 10/ }));
-    expect(props.onAnother).toHaveBeenCalledTimes(1);
-    expect(props.onChoose).not.toHaveBeenCalled();
+  it("counts what was done this session, with no end", () => {
+    setupPlay({}, { round: { count: 14, choices: 12, skips: 2 } });
+    expect(screen.getByText("14 done")).toBeTruthy();
+    expect(screen.queryByText(/of 10/)).toBeNull();
   });
 });
 
@@ -298,7 +295,7 @@ describe("Play controls", () => {
   it("menu actions do not vote", () => {
     const { props } = setupPlay();
     fireEvent.click(screen.getByRole("button", { name: "More for Book 1" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Skip this book for this round/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Skip this book for this session/ }));
     expect(props.onSkipSide).toHaveBeenCalledWith("b:1", "b:2");
     fireEvent.click(screen.getByRole("button", { name: "More for Book 2" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Exclude from this pile/ }));
