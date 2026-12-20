@@ -14,7 +14,7 @@ final class AppModel {
 
     /// What Play is showing, presented full screen over everything.
     struct PlaySession: Identifiable, Equatable {
-        enum Mode: Equatable { case compare, quick }
+        enum Mode: Equatable { case compare, quick, within(Tier) }
         var shelfID: String
         var mode: Mode
         /// The control it zooms out of (`matchedTransitionSource` in `AppModel.transitions`).
@@ -281,9 +281,11 @@ final class AppModel {
         }
     }
 
-    func startRound(_ id: String, _ request: RoundRequest) async {
+    /// Whether the round started; a failure is in `notice`.
+    @discardableResult
+    func startRound(_ id: String, _ request: RoundRequest) async -> Bool {
         if let order = views[id]?.order { roundStartOrder[id] = order }
-        await run { try await self.bridge.startRound(id, request) }
+        return await run { try await self.bridge.startRound(id, request) }
     }
 
     /// Play opened on a round already going: what moved is counted from here, unless this app saw
@@ -310,9 +312,11 @@ final class AppModel {
         play = PlaySession(shelfID: id, mode: mode, sourceID: sourceID)
     }
 
-    private func run(_ work: () async throws -> Void) async {
+    @discardableResult
+    private func run(_ work: () async throws -> Void) async -> Bool {
         do {
             try await work()
+            return true
         } catch let error as BridgeError where error.code == BridgeError.notReady.code || error.code == "offline" {
             notice = connection == .offline || error.code == "offline" ? "You're offline. Changes will sync when you're back." : error.message
         } catch let error as BridgeError where error.code == "unauthorized" {
@@ -322,6 +326,7 @@ final class AppModel {
         } catch {
             notice = error.localizedDescription
         }
+        return false
     }
 }
 

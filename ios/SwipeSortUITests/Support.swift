@@ -10,12 +10,13 @@ class FixtureTestCase: XCTestCase {
 
     /// Launches on fixtures. `screen` opens straight into a screen; `drag` poses Play mid-drag.
     @discardableResult
-    func launch(appearance: String = "light", screen: String? = nil, drag: String? = nil, signedOut: Bool = false, largeText: Bool = false) -> XCUIApplication {
+    func launch(appearance: String = "light", screen: String? = nil, drag: String? = nil, signedOut: Bool = false, largeText: Bool = false, hand: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         var args = ["-uiFixture", "-appearance", appearance]
         if let screen { args += ["-uiScreen", screen] }
         if let drag { args += ["-uiDragPreview", drag] }
         if signedOut { args.append("-uiSignedOut") }
+        if let hand { args += ["-uiHand", hand] }
         if largeText { args += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launchArguments = args
         app.launch()

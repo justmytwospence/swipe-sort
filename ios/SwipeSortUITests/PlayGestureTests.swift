@@ -39,6 +39,71 @@ final class PlayGestureTests: FixtureTestCase {
         XCTAssertEqual(progress(app), "8 of 10")
     }
 
+    /// A long press on a card opens that item's actions; Skip for This Round answers nothing but
+    /// moves on. The close button follows the dominant hand.
+    func testItemActionsAndHandedness() {
+        let right = launch(screen: "play")
+        let card = right.descendants(matching: .any)["card-b"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        settle(1)
+        let close = right.buttons["play-close"].firstMatch
+        XCTAssertGreaterThan(close.frame.midX, right.frame.midX, "right-handed: close on the right")
+        let before = progress(right)
+
+        card.press(forDuration: 1.2)
+        XCTAssertTrue(right.buttons["Set Tier"].waitForExistence(timeout: 3))
+        XCTAssertTrue(right.buttons["Exclude from Pile"].exists)
+        right.buttons["Details"].tap()
+        XCTAssertTrue(right.staticTexts["Rank"].waitForExistence(timeout: 3))
+        right.swipeDown(velocity: .fast)
+        settle(1)
+        XCTAssertEqual(progress(right), before, "Details answers nothing")
+
+        right.descendants(matching: .any)["card-a"].firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(right.buttons["Skip for This Round"].waitForExistence(timeout: 3))
+        right.buttons["Skip for This Round"].tap()
+        settle(1)
+        XCTAssertNotEqual(progress(right), before, "skipping one side moves on")
+
+        let left = launch(screen: "play", hand: "left")
+        XCTAssertTrue(left.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
+        settle(1)
+        XCTAssertLessThan(left.buttons["play-close"].firstMatch.frame.midX, left.frame.midX, "left-handed: close on the left")
+    }
+
+    /// Tiers: Quick Tier is on the board, a tap on a cover gives it a tier, a letter starts a round
+    /// within that tier, and closing it comes back to the board. On a pile, search never covers the
+    /// Ranking / Tiers / Insights switch.
+    func testTierRoundAndSearch() {
+        let app = launch(screen: "tiers")
+        XCTAssertTrue(app.buttons["quick-tier"].waitForExistence(timeout: 5))
+        settle(1)
+        let cover = app.descendants(matching: .any).matching(identifier: "tier-tile").firstMatch
+        XCTAssertTrue(cover.exists)
+        cover.tap()
+        XCTAssertTrue(app.buttons["Tier S"].waitForExistence(timeout: 3))
+        app.buttons["Tier S"].tap()
+        settle(1)
+        XCTAssertFalse(app.buttons["Tier S"].exists, "choosing a tier closes the picker")
+
+        let letter = app.buttons["compare-tier-A"]
+        XCTAssertTrue(letter.waitForExistence(timeout: 3))
+        letter.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["play-scope"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["play-close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["quick-tier"].waitForExistence(timeout: 5), "back on the board")
+
+        let pile = launch(screen: "pile")
+        let section = pile.descendants(matching: .any)["pile-section"].firstMatch
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        settle(1)
+        let search = pile.searchFields.firstMatch.exists ? pile.searchFields.firstMatch : pile.buttons["Search"].firstMatch
+        if search.exists {
+            XCTAssertFalse(section.frame.intersects(search.frame), "search overlaps the view switch")
+        }
+    }
+
     /// Drives a whole round slowly, for the screen recording (`xcrun simctl io … recordVideo`).
     func testRecordRound() {
         let app = launch(screen: "play")

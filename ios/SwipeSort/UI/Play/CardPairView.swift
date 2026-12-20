@@ -9,6 +9,8 @@ struct CardPairView: View {
     var view: ShelfView
     /// Tie or Skip from the controls.
     var command: PlayCommand?
+    /// A round within one tier: no tier changes from a card's menu.
+    var scoped = false
     /// Called once per committed outcome, as the exit animation starts.
     var onCommit: (Prompt, PlayOutcome) -> Void
     var onDetails: (Entity) -> Void
@@ -109,6 +111,12 @@ struct CardPairView: View {
             .opacity(pose.opacity)
             .animation(outgoing.map { exitAnimation(side: side, outgoing: $0) } ?? nil, value: outgoing?.stage)
             .onTapGesture { choose(side) }
+            .contextMenu {
+                // Only the live pair: a long press never acts on one that is leaving.
+                if outgoing == nil, drag == .zero {
+                    PairItemActions(shelfID: view.id, entity: entity, allowsTier: !scoped, onDetails: onDetails)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Choose \(entity.name)")
             .accessibilityValue(entity.byline)

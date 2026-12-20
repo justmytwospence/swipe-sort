@@ -60,6 +60,8 @@ jobs:
             -destination "id=$SIMULATOR" \
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
             -only-testing:SwipeSortUITests/PlayGestureTests/testSwipesCommitAndShortDragsSpringBack \
+            -only-testing:SwipeSortUITests/PlayGestureTests/testItemActionsAndHandedness \
+            -only-testing:SwipeSortUITests/PlayGestureTests/testTierRoundAndSearch \
             -only-testing:SwipeSortUITests/ScreenshotTests \
             CODE_SIGNING_ALLOWED=NO
       - name: Export screenshots
