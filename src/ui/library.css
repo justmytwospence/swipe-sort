@@ -485,31 +485,65 @@
   }
   .page-head.lb-title {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
     gap: 10px;
     align-items: stretch;
   }
+  /* Search on a row of its own, then sort and its direction. */
   .lb-tools {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    width: 100%;
   }
   .lb-tools .search {
+    grid-column: 1 / -1;
     min-width: 0;
+    width: 100%;
   }
   .lb-tools .search .input {
     width: 100%;
+    font-size: 16px;
   }
+  .lb-sort,
   .lb-tools .select {
-    width: 128px;
+    min-width: 0;
+    width: 100%;
+  }
+  /* Two lines of title and one of detail: PHONE_CAPTION in Library.tsx. */
+  .lb-cap {
+    height: 62px;
+    padding-top: 6px;
+    align-content: start;
   }
   .lb-cap b {
     font-size: 14px;
+    line-height: 1.25;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .lb-cap i {
+    font-size: 12px;
   }
   .lb-selbar {
     padding: 10px 16px;
   }
   .lb-selactions {
     flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
     justify-content: flex-start;
+    gap: 8px;
+  }
+  .lb-selactions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .lb-selactions .btn.brass {
+    flex-basis: 100%;
   }
   .lb-detail {
     grid-template-columns: 1fr;
@@ -629,4 +663,9 @@
   .lb-connect a {
     min-height: 44px;
   }
+}
+
+/* In the app, the navigation bar has the title: no gap above the count and tools. */
+[data-shell="native"] .lb-head {
+  padding-top: 8px;
 }
