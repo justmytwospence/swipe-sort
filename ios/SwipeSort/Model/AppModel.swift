@@ -239,6 +239,13 @@ final class AppModel {
         await run { try await self.bridge.setDisplayName(trimmed.isEmpty ? nil : trimmed) }
     }
 
+    func setHandedness(_ hand: Handedness) async {
+        await run { try await self.bridge.setHandedness(hand) }
+    }
+
+    /// The account's hand, right until it says otherwise.
+    var handedness: Handedness { me?.account.handedness ?? .right }
+
     func signOut() async {
         await run { try await self.bridge.signOut() }
         apply(me: nil)

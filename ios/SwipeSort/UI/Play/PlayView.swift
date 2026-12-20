@@ -118,41 +118,26 @@ struct PlayView: View {
     // MARK: Chrome
 
     private func topBar(progress: Int, total: Int, fraction: Double) -> some View {
-        GlassEffectContainer {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("play-close")
-                Spacer()
-                VStack(spacing: 5) {
-                    Text("\(progress) of \(total)")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .contentTransition(.numericText())
-                    ProgressView(value: fraction)
-                        .progressViewStyle(.linear)
-                        .frame(width: 64)
-                        .tint(.accentColor)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .glassEffect(.regular, in: .capsule)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(progress) of \(total)")
-                .accessibilityIdentifier("play-progress")
-                .animation(.smooth, value: progress)
-                Spacer()
-                // Balances the close button so the progress sits in the middle.
-                Color.clear.frame(width: 48, height: 48)
+        HandedTopBar(hand: model.handedness, close: { dismiss() }) {
+            VStack(spacing: 5) {
+                Text("\(progress) of \(total)")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .contentTransition(.numericText())
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+                    .frame(width: 64)
+                    .tint(.accentColor)
             }
-            .padding(.horizontal, 16)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(progress) of \(total)")
+            .accessibilityIdentifier("play-progress")
+            .animation(.smooth, value: progress)
+        } trailing: {
+            // Balances the close button so the progress sits in the middle.
+            Color.clear.frame(width: 48, height: 48)
         }
     }
 
@@ -277,6 +262,42 @@ struct PlayView: View {
             }
         }
         started = true
+    }
+}
+
+/// The top bar of Compare and Quick tier: the close button in the corner of the hand that holds
+/// the phone, `other` in the opposite corner, and `center` between them.
+struct HandedTopBar<Center: View, Other: View>: View {
+    var hand: Handedness
+    var close: () -> Void
+    @ViewBuilder var center: Center
+    @ViewBuilder var trailing: Other
+
+    var body: some View {
+        GlassEffectContainer {
+            HStack {
+                if hand == .left { closeButton } else { trailing }
+                Spacer()
+                center
+                Spacer()
+                if hand == .left { trailing } else { closeButton }
+            }
+            .padding(.horizontal, 16)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.body.weight(.semibold))
+                .frame(width: 26, height: 26)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("play-close")
     }
 }
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
 import { api, ApiError, del, patch, post } from "@/client/api";
-import { loadMe, useMe, useSync, type Connection, type Me, type ProviderId } from "@/client/library";
+import { handednessOf, loadMe, useMe, useSync, type Connection, type Handedness, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
 import { linkProvider, onSignInClick, signInPath } from "@/client/signin";
 import { forgetAccount } from "@/client/pending";
@@ -171,6 +171,48 @@ function DisplayName({ me }: { me: Me }) {
   );
 }
 
+/** Dominant hand, saved to the account so every device and the app agree. */
+function HandednessPicker({ me }: { me: Me }) {
+  const saved = handednessOf(me);
+  const [pending, setPending] = useState<Handedness | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // What the server accepted, until the refreshed account says the same.
+  const [accepted, setAccepted] = useState<Handedness | null>(null);
+  useEffect(() => setAccepted(null), [saved]);
+  const current = pending ?? accepted ?? saved;
+  const choose = async (hand: Handedness) => {
+    if (hand === current || pending) return;
+    setPending(hand);
+    setError(null);
+    try {
+      await patch<{ handedness: Handedness }>("/api/account", { handedness: hand });
+      setAccepted(hand);
+      await loadMe(true).catch(() => null);
+    } catch {
+      setError("Couldn’t save your dominant hand. Try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+  return (
+    <div className="account-hand">
+      <p className="account-hand-label" id="acct-hand">
+        Dominant hand
+      </p>
+      <div className="seg theme-seg" role="radiogroup" aria-labelledby="acct-hand">
+        {(["left", "right"] as const).map((h) => (
+          <label key={h} className="theme-opt">
+            <input type="radio" name="handedness" value={h} checked={current === h} disabled={!!pending} onChange={() => void choose(h)} />
+            <span className="theme-face">{h === "left" ? "Left" : "Right"}</span>
+          </label>
+        ))}
+      </div>
+      <p className="faint account-fine">Puts the close button on that side in Compare and Quick Tier.</p>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function Account() {
   const me = useMe();
   const sync = useSync();
@@ -273,6 +315,7 @@ export function Account() {
         <div className="account-body">
           <ThemePicker />
           <p className="faint account-fine">System follows your device. Saved in this browser only.</p>
+          {me && <HandednessPicker me={me} />}
           <InstallApp />
         </div>
       </section>

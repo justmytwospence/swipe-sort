@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import type { Entity, EntityKey, Prompt } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
 import { haptic } from "@/client/native";
+import { handednessOf, useMe } from "@/client/library";
 import { attachSwipe } from "./controls";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy, type UiCopy } from "./copy";
@@ -43,6 +44,7 @@ export function Play(p: PlayProps) {
   const prompt = round.prompt;
   const toast = useToast();
   const copy = useCopy(snap);
+  const hand = handednessOf(useMe());
   const [lean, setLean] = useState<{ dx: number; progress: number } | null>(null);
   const [leaving, setLeaving] = useState<{ prompt: Prompt; pick: "a" | "b" | "tie" | "skip" } | null>(null);
   const [excludeMode, setExcludeMode] = useState(false);
@@ -205,8 +207,8 @@ export function Play(p: PlayProps) {
 
   return (
     <div className="play">
-      <header className="play-top">
-        <button className="btn quiet icon" onClick={p.onExit} aria-label="Back to pile (Escape)" title="Back to pile (Esc)">
+      <header className="play-top handed" data-hand={hand}>
+        <button className="btn quiet icon play-close" onClick={p.onExit} aria-label="Back to pile (Escape)" title="Back to pile (Esc)">
           <X size={20} />
         </button>
         <div className="play-where">

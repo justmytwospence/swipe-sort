@@ -570,8 +570,8 @@ const stateOf = (linked: boolean, disconnected: boolean, lost: boolean): Connect
 /** GET /api/me (without publishing): identity, connections and passkeys. Never exposes grants. */
 export async function describeAccount(account: Account) {
   const avail = availability();
-  const { rows: hcRows } = await db().query<{ username: string | null; display_name: string | null; linked: boolean; disconnected: boolean; grant_lost: boolean; last_synced_at: string | null }>(
-    `SELECT hardcover_username AS username, display_name, hardcover_user_id IS NOT NULL AS linked, hardcover_disconnected_at IS NOT NULL AS disconnected, grant_lost, last_synced_at
+  const { rows: hcRows } = await db().query<{ username: string | null; display_name: string | null; handedness: Handedness | null; linked: boolean; disconnected: boolean; grant_lost: boolean; last_synced_at: string | null }>(
+    `SELECT hardcover_username AS username, display_name, handedness, hardcover_user_id IS NOT NULL AS linked, hardcover_disconnected_at IS NOT NULL AS disconnected, grant_lost, last_synced_at
        FROM accounts WHERE id = $1`,
     [account.id],
   );
@@ -592,6 +592,7 @@ export async function describeAccount(account: Account) {
       id: account.id,
       username: account.username,
       displayName: h?.display_name ?? null,
+      handedness: h?.handedness ?? "right",
       grantLost: hState === "reconnect",
       lastSyncedAt: account.last_synced_at,
       libraryRevision: account.library_revision,
@@ -603,6 +604,12 @@ export async function describeAccount(account: Account) {
     } satisfies Record<ProviderId, ConnectionSummary>,
     passkeys: pk.map((r) => ({ id: passkeyHandle(r.credential_id), createdAt: r.created_at, lastUsedAt: r.last_used_at })) satisfies PasskeySummary[],
   };
+}
+
+export type Handedness = "left" | "right";
+
+export async function setHandedness(account: Account, hand: Handedness): Promise<void> {
+  await db().query("UPDATE accounts SET handedness = $2 WHERE id = $1", [account.id, hand]);
 }
 
 export async function setDisplayName(account: Account, name: string | null): Promise<void> {

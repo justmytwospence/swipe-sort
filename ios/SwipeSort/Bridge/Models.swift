@@ -18,11 +18,20 @@ enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Account
 
+/// The hand that holds the phone: the close button in Compare and Quick Tier sits on that side.
+enum Handedness: String, Codable, CaseIterable, Identifiable, Sendable {
+    case left, right
+    var id: String { rawValue }
+    var title: String { self == .left ? "Left" : "Right" }
+}
+
 struct Me: Codable, Equatable, Sendable {
     struct Account: Codable, Equatable, Sendable {
         var id: String
         var username: String
         var displayName: String?
+        /// Absent from older pages and caches: right.
+        var handedness: Handedness?
         var recentAuth: Bool
     }
     struct Connections: Codable, Equatable, Sendable {

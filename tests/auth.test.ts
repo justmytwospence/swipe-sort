@@ -224,6 +224,31 @@ describe("display name", () => {
   });
 });
 
+describe("handedness", () => {
+  it("defaults to right, saves left or right for the signed-in account only, independently of the name", async () => {
+    const { session } = await signIn();
+    const otherId = randomUUID();
+    await db().query("INSERT INTO accounts(id, username) VALUES ($1, 'other-hand')", [otherId]);
+    expect((await call("GET", "/api/me", { session })).body.account.handedness).toBe("right");
+    await call("PATCH", "/api/account", { session, body: { displayName: "Named" } });
+    const saved = await call("PATCH", "/api/account", { session, body: { handedness: "left" } });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ handedness: "left" });
+    expect((await call("GET", "/api/me", { session })).body.account).toMatchObject({ handedness: "left", displayName: "Named" });
+    expect((await db().query("SELECT handedness FROM accounts WHERE id = $1", [otherId])).rows[0].handedness).toBe("right");
+    await call("PATCH", "/api/account", { session, body: { displayName: null } });
+    expect((await call("GET", "/api/me", { session })).body.account).toMatchObject({ handedness: "left", displayName: null });
+  });
+
+  it("rejects anything but left or right, and a write that mixes it with the name", async () => {
+    const { session } = await signIn();
+    for (const body of [{ handedness: "both" }, { handedness: null }, { handedness: "left", displayName: "x" }, { handedness: "left", extra: 1 }]) {
+      expect((await call("PATCH", "/api/account", { session, body })).status).toBe(422);
+    }
+    expect((await call("PATCH", "/api/account", { body: { handedness: "left" } })).status).toBe(401);
+  });
+});
+
 describe("request guards", () => {
   it("refuses cross-origin writes", async () => {
     const { session } = await signIn();

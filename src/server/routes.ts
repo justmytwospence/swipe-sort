@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, logout, openLinkTicket, redeemHandoff, requireAccount, setDisplayName, unlinkProvider, type Account } from "./auth";
+import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, logout, openLinkTicket, redeemHandoff, requireAccount, setDisplayName, setHandedness, unlinkProvider, type Account } from "./auth";
 import { finishPasskey, PasskeyResponse, passkeyOptions, removePasskey } from "./passkeys";
 import { append, startRound } from "./actions";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
@@ -55,12 +55,19 @@ add("DELETE", "passkeys/:id", ({ req, account, params }) => removePasskey(req, a
 add("POST", "logout", async ({ req }) => (assertSameOrigin(req), logout(req)), false);
 add("DELETE", "account", async ({ req, account }) => (assertSameOrigin(req), deleteAccount(account)));
 add("PATCH", "account", async ({ req, account }) => {
-  const { displayName } = await body(req, z.object({
-    displayName: z.string().refine((name) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))
-      .transform((name) => name.trim()).refine((name) => name.length >= 1 && name.length <= 60).nullable(),
-  }).strict());
-  await setDisplayName(account, displayName);
-  return json({ displayName });
+  const input = await body(req, z.union([
+    z.object({
+      displayName: z.string().refine((name) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))
+        .transform((name) => name.trim()).refine((name) => name.length >= 1 && name.length <= 60).nullable(),
+    }).strict(),
+    z.object({ handedness: z.enum(["left", "right"]) }).strict(),
+  ]));
+  if ("handedness" in input) {
+    await setHandedness(account, input.handedness);
+    return json({ handedness: input.handedness });
+  }
+  await setDisplayName(account, input.displayName);
+  return json({ displayName: input.displayName });
 });
 add("GET", "me", async ({ account }) => json({ ...(await describeAccount(account)), publishing: publishingEnabled() }));
 

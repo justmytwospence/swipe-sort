@@ -108,6 +108,10 @@ final class FixtureBridge: Bridge {
             me?.account.displayName = args["name"]?.string
             emit(.me(me))
             return .null
+        case "setHandedness":
+            me?.account.handedness = args["handedness"]?.string.flatMap(Handedness.init(rawValue:))
+            emit(.me(me))
+            return .null
         default:
             throw BridgeError(code: "unknown_call", message: "Unknown call \(name)")
         }

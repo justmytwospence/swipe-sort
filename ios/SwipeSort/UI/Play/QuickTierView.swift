@@ -130,47 +130,32 @@ struct QuickTierView: View {
     // MARK: Chrome
 
     private var topBar: some View {
-        GlassEffectContainer {
-            HStack {
-                Button { onDone() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("play-close")
-                Spacer()
-                VStack(spacing: 5) {
-                    Text("Quick tier · \(min(done + (currentKey == nil ? 0 : 1), queue.count)) of \(queue.count)")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                    ProgressView(value: queue.isEmpty ? 1 : Double(done) / Double(queue.count))
-                        .frame(width: 64)
-                        .tint(.accentColor)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .glassEffect(.regular, in: .capsule)
-                .accessibilityElement(children: .combine)
-                Spacer()
-                Button {
-                    Haptics.play("impact")
-                    model.undo(view.id)
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .disabled(!view.canUndo)
-                .accessibilityLabel("Undo")
+        HandedTopBar(hand: model.handedness, close: { onDone() }) {
+            VStack(spacing: 5) {
+                Text("Quick tier · \(min(done + (currentKey == nil ? 0 : 1), queue.count)) of \(queue.count)")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                ProgressView(value: queue.isEmpty ? 1 : Double(done) / Double(queue.count))
+                    .frame(width: 64)
+                    .tint(.accentColor)
             }
-            .padding(.horizontal, 16)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityElement(children: .combine)
+        } trailing: {
+            Button {
+                Haptics.play("impact")
+                model.undo(view.id)
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .disabled(!view.canUndo)
+            .accessibilityLabel("Undo")
         }
     }
 

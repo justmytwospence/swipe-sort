@@ -14,6 +14,8 @@ export type ProviderId = "hardcover" | "trakt";
 export type ConnectionState = "connected" | "reconnect" | "disconnected" | "none";
 export type Connection = { available: boolean; state: ConnectionState; connected: boolean; username: string | null; lastSyncedAt: string | null };
 export type PasskeyInfo = { id: string; createdAt: string; lastUsedAt: string | null };
+export type Handedness = "left" | "right";
+export const handednessOf = (me: Me | null | undefined): Handedness => (me?.account.handedness === "left" ? "left" : "right");
 export type Me = {
   account: {
     /** Stable account id: binds caches and queued work. */
@@ -22,6 +24,8 @@ export type Me = {
     username: string;
     /** Optional private display name override. */
     displayName?: string | null;
+    /** Which hand holds the phone: the close button in Compare and Quick Tier sits on that side. Absent in old caches: right. */
+    handedness?: Handedness;
     /** The Hardcover grant was lost (only when Hardcover is linked). */
     grantLost: boolean;
     /** Last Hardcover sync. */

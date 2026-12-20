@@ -56,6 +56,7 @@ let bookCount = 3;
 
 vi.mock("@/client/library", () => ({
   useMe: () => me,
+  handednessOf: (m: { account?: { handedness?: string } } | null) => (m?.account?.handedness === "left" ? "left" : "right"),
   useSync: () => sync,
   useAutoSync: () => {},
   reloadLibrary: () => Promise.resolve(),
@@ -208,7 +209,10 @@ describe("Account", () => {
     const sections = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(sections).toEqual(["Appearance", "Sign-in methods", "Connections", "Keyboard shortcuts", "Privacy and data"]);
     const appearance = screen.getByRole("heading", { name: "Appearance" }).closest("section")!;
-    expect(within(appearance).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["System", "Light", "Dark"]);
+    expect(within(within(appearance).getByRole("radiogroup", { name: "Theme" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["System", "Light", "Dark"]);
+    const hand = within(appearance).getByRole("radiogroup", { name: "Dominant hand" });
+    expect(within(hand).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Left", "Right"]);
+    expect((within(hand).getByRole("radio", { name: "Right" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("keeps the existing account controls and legal links", () => {
