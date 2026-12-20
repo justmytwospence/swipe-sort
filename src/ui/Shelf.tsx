@@ -169,6 +169,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
           onSkip={() => prompt && dispatch({ t: "skip", a: prompt.a, b: prompt.b })}
           onSkipSide={(key, other) => dispatch({ t: "skipSide", key, other })}
           onExclude={(key) => dispatch({ t: "exclude", keys: [key] })}
+          onTier={(key, t) => dispatch({ t: "tier", keys: [key], tier: t, before: null })}
           onUndo={undo}
           onAnother={() => void start({ goal: s.round!.goal === "quick" ? "continue" : s.round!.goal, focus: s.round!.focus, topN: s.round!.topN, fresh: true })}
           onEdit={() => router.push(`/s/${id}/edit`)}
