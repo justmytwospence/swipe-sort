@@ -13,6 +13,56 @@ final class ScreenshotTests: FixtureTestCase {
         captureEveryScreen("dark")
     }
 
+    func testNativeLibrary() {
+        let app = launch(appearance: "dark", screen: "library", largeLibrary: true)
+        let row = app.buttons["library-item-1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        shot("dark-native-library")
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Item Details"].waitForExistence(timeout: 5))
+        shot("dark-native-library-details")
+        app.navigationBars["Item Details"].buttons.firstMatch.tap()
+        app.buttons["library-select"].tap()
+        row.tap()
+        XCTAssertTrue(app.buttons["library-make-pile"].isEnabled)
+        XCTAssertFalse(app.buttons["continue"].exists)
+        shot("dark-native-library-selection")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["library-controls"].tap()
+        app.buttons["Filters…"].tap()
+        XCTAssertTrue(app.navigationBars["Filters"].waitForExistence(timeout: 5))
+        shot("dark-native-library-filters")
+        app.navigationBars["Filters"].buttons["Done"].tap()
+
+        let small = launch(screen: "library")
+        XCTAssertTrue(small.buttons["library-item-1"].waitForExistence(timeout: 10))
+        let last = small.buttons["library-item-41"]
+        for _ in 0..<15 where !last.isHittable { small.swipeUp() }
+        XCTAssertTrue(last.isHittable)
+        small.swipeUp()
+        if small.tabBars.firstMatch.exists { XCTAssertLessThanOrEqual(last.frame.maxY, small.tabBars.firstMatch.frame.minY) }
+
+        let large = launch(screen: "library", largeText: true)
+        XCTAssertTrue(large.buttons["library-item-1"].waitForExistence(timeout: 10))
+        shot("ax-native-library")
+    }
+
+    func testScrolledPileChrome() {
+        for screen in ["pile", "movies"] {
+            let app = launch(appearance: "dark", screen: screen)
+            let section = app.descendants(matching: .any)["pile-section"].firstMatch
+            XCTAssertTrue(section.waitForExistence(timeout: 10))
+            app.swipeUp()
+            settle(1)
+            XCTAssertTrue(section.exists)
+            XCTAssertTrue(app.buttons["Search"].exists)
+            shot("dark-scrolled-\(screen)")
+        }
+        XCUIDevice.shared.press(.home)
+        settle(1)
+        shot("home-screen-swipesort")
+    }
+
     func testLargestText() {
         launch(largeText: true)
         settle(3)

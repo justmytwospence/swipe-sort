@@ -5,6 +5,7 @@ import SwiftUI
 struct RankingView: View {
     var view: ShelfView
     @Binding var search: String
+    @Binding var searching: Bool
     @Binding var details: Entity?
     @Environment(AppModel.self) private var model
 
@@ -23,6 +24,7 @@ struct RankingView: View {
         List {
             if !ranked.isEmpty {
                 Section {
+                    heading(view.unplaced.isEmpty ? "All \(view.order.count) ranked" : "\(view.order.count) of \(view.order.count + view.unplaced.count) ranked")
                     ForEach(ranked) { entity in
                         RankRow(entity: entity, estimate: view.estimates[entity.key], tier: view.tiers[entity.key], count: view.order.count)
                             .contentShape(.rect)
@@ -31,33 +33,39 @@ struct RankingView: View {
                     }
                     .onMove { from, to in move(from: from, to: to, in: ranked) }
                     .moveDisabled(!search.isEmpty)
-                } header: {
-                    Text(view.unplaced.isEmpty ? "All \(view.order.count) ranked" : "\(view.order.count) of \(view.order.count + view.unplaced.count) ranked")
                 }
             }
             if !unplaced.isEmpty {
                 Section {
+                    heading("Not yet placed")
                     ForEach(unplaced) { entity in
                         RankRow(entity: entity, estimate: nil, tier: view.tiers[entity.key], count: view.order.count)
                             .contentShape(.rect)
                             .onTapGesture { details = entity }
                             .contextMenu { menu(for: entity) }
                     }
-                } header: {
-                    Text("Not yet placed")
                 } footer: {
                     Text("Compare to place these \(view.copy.plural).")
                 }
             }
         }
         .listStyle(.plain)
-        .searchable(text: $search, placement: .automatic, prompt: "Search \(view.copy.plural)")
+        .searchable(text: $search, isPresented: $searching, placement: .automatic, prompt: "Search \(view.copy.plural)")
         .searchToolbarBehavior(.minimize)
         .overlay {
             if ranked.isEmpty && unplaced.isEmpty && !search.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
         }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+            .listRowSeparator(.hidden)
+            .moveDisabled(true)
     }
 
     private func move(from source: IndexSet, to destination: Int, in rows: [Entity]) {

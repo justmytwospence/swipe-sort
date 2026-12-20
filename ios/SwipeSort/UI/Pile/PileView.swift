@@ -8,9 +8,11 @@ struct PileView: View {
     @State private var section: Section = .ranking
     @State private var tierMode: TiersView.Mode = .mine
     @State private var search = ""
+    @State private var searching = false
     @State private var details: Entity?
     @State private var web: WebDestination?
     @State private var editMode: EditMode = .inactive
+    @State private var insightControls = WebControls()
     @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Section: String, CaseIterable, Identifiable {
@@ -24,11 +26,37 @@ struct PileView: View {
     var body: some View {
         content
             // Below the navigation bar, not in it, so the search button never sits on top of it.
-            .safeAreaInset(edge: .top, spacing: 0) { sectionPicker }
+            .safeAreaBar(edge: .top, spacing: 0) { sectionPicker }
             .navigationTitle(view?.name ?? summary?.name ?? "")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: section) { _, _ in
+                searching = false
+                search = ""
+                insightControls.reset()
+                editMode = .inactive
+            }
             .environment(\.editMode, $editMode)
             .toolbar {
+                if section == .insights, let state = insightControls.state, state.surface == .insights {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu("Chart", systemImage: "chart.bar.xaxis") {
+                            ForEach([["history", "History"], ["uncertainty", "Uncertainty"], ["top", "Top N"], ["loops", "Loops"], ["ranges", "Ranges"]], id: \.self) { chart in
+                                Button {
+                                    insightControls.send("chart", value: chart[0])
+                                } label: {
+                                    if state.chart == chart[0] { Label(chart[1], systemImage: "checkmark") }
+                                    else { Text(chart[1]) }
+                                }
+                            }
+                            Divider()
+                            Button("Previous Chart", systemImage: "chevron.left") { insightControls.send("previous") }
+                            Button("Next Chart", systemImage: "chevron.right") { insightControls.send("next") }
+                            Button("About This Chart", systemImage: "info.circle") { insightControls.send("about") }
+                        }
+                        .disabled(state.modal)
+                        .accessibilityIdentifier("insights-chart")
+                    }
+                }
                 if editMode.isEditing {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done", role: .confirm) { withAnimation { editMode = .inactive } }
@@ -37,30 +65,33 @@ struct PileView: View {
                 ToolbarItem(placement: .bottomBar) {
                     moreMenu
                 }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        model.startPlay(id, from: "compare-\(id)")
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "rectangle.on.rectangle.angled")
-                            Text("Compare")
+                if !editMode.isEditing {
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                    ToolbarItem(placement: .bottomBar) {
+                        Button {
+                            model.startPlay(id, from: "compare-\(id)")
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.on.rectangle.angled")
+                                if !typeSize.isAccessibilitySize { Text("Compare") }
+                            }
+                            .font(.headline)
+                            .foregroundStyle(Color.onAccent)
+                            .padding(.horizontal, 8)
                         }
-                        .font(.headline)
-                        .foregroundStyle(Color.onAccent)
-                        .padding(.horizontal, 8)
+                        .buttonStyle(.glassProminent)
+                        .disabled((view?.entities.count ?? summary?.size ?? 0) < 2)
+                        .accessibilityLabel("Compare")
+                        .accessibilityIdentifier("compare")
                     }
-                    .buttonStyle(.glassProminent)
-                    .disabled((view?.entities.count ?? summary?.size ?? 0) < 2)
-                    .accessibilityIdentifier("compare")
+                    .matchedTransitionSource(id: "compare-\(id)", in: transitions ?? fallback)
                 }
-                .matchedTransitionSource(id: "compare-\(id)", in: transitions ?? fallback)
             }
             .toolbar(.hidden, for: .tabBar)
             .sheet(item: $details) { entity in
                 ItemSheet(shelfID: id, entity: entity)
             }
-            .sheet(item: $web) { WebSheet(destination: $0) }
+            .modifier(PileEditorSheet(item: $web))
             .task {
                 await model.open(id)
                 switch LaunchOptions.current.screen {
@@ -95,7 +126,6 @@ struct PileView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(.bar, ignoresSafeAreaEdges: [])
     }
 
     @ViewBuilder
@@ -113,11 +143,11 @@ struct PileView: View {
         } else if let view {
             switch section {
             case .ranking:
-                RankingView(view: view, search: $search, details: $details)
+                RankingView(view: view, search: $search, searching: $searching, details: $details)
             case .tiers:
                 TiersView(view: view, mode: $tierMode, details: $details)
             case .insights:
-                WebPage(path: "/s/\(id)?view=insights", title: "Insights")
+                WebPage(path: "/s/\(id)?view=insights", title: "Insights", controls: insightControls)
             }
         } else {
             // An empty list while loading, so the large title binds to a scroll view from the start.

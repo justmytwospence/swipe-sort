@@ -51,7 +51,7 @@ struct RootView: View {
         .onOpenURL { url in open(url) }
         .task(id: model.shelvesLoaded) {
             guard model.shelvesLoaded, LaunchOptions.current.screen != nil else { return }
-            // After the tab view has faded in, so a pushed pile lays out its large title.
+            // After the tab view has faded in, so the fixture navigation starts with a visible stack.
             try? await Task.sleep(for: .seconds(0.6))
             route(LaunchOptions.current.screen)
         }
@@ -63,7 +63,10 @@ struct RootView: View {
                 PilesView()
             }
             Tab("Library", systemImage: "books.vertical.fill", value: .library) {
-                LibraryView()
+                LibraryView(onConnection: { provider in
+                    model.requestedConnection = provider
+                    tab = .account
+                }, onOpenPile: { tab = .piles })
             }
             Tab("Account", systemImage: "person.crop.circle.fill", value: .account) {
                 AccountView()
@@ -71,7 +74,7 @@ struct RootView: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         // Not over a pile, which has its own Compare.
-        .modifier(ContinueAccessoryModifier(enabled: model.recentShelf != nil && (tab != .piles || model.pilesPath.isEmpty)))
+        .modifier(ContinueAccessoryModifier(enabled: model.recentShelf != nil && !model.editorPresented && (tab != .piles || model.pilesPath.isEmpty) && (tab != .library || !model.libraryHidesContinue)))
     }
 
     /// Universal links (`https://<host>/s/<id>`) open the pile.
@@ -91,6 +94,8 @@ struct RootView: View {
         case "account": tab = .account
         case "library": tab = .library
         case "pile", "tiers", "suggested": model.pilesPath = [first.id]
+        case "movies":
+            if let films = model.shelves.first(where: { $0.unit == .movie }) { model.pilesPath = [films.id] }
         case "play": model.startPlay(first.id, from: "continue")
         case "quick": model.startPlay(first.id, mode: .quick, from: "continue")
         default: break
@@ -107,7 +112,9 @@ private struct ContinueAccessoryModifier: ViewModifier {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: enabled) { ContinueAccessory() }
         } else {
-            content.tabViewBottomAccessory { ContinueAccessory() }
+            content.tabViewBottomAccessory {
+                if enabled { ContinueAccessory() }
+            }
         }
     }
 }

@@ -19,6 +19,8 @@ final class FixtureBridge: Bridge {
     /// A round within a tier: its pairs and how far through them it is.
     private var scoped: [String: [Prompt]] = [:]
     private var scopedCursor: [String: Int] = [:]
+    private var libraryVersion = 1
+    private var libraryChanges: [Int: LibraryDetail.Book] = [:]
 
     init(signedIn: Bool = true) {
         self.signedIn = signedIn
@@ -46,6 +48,46 @@ final class FixtureBridge: Bridge {
             return signedIn ? try JSON.encode(me) : .null
         case "shelves":
             return try JSON.encode(summaries)
+        case "libraryPage":
+            let request = try args.decode(LibraryQuery.self)
+            let rows = libraryRows(request.unit)
+            var matching = rows.filter { row in
+                (!row.removed || request.filters.showRemoved) &&
+                    (request.query.isEmpty || [row.entity.name, row.subtitle].contains { $0.localizedCaseInsensitiveContains(request.query) }) &&
+                    (request.filters.genres.isEmpty || request.filters.genres.contains(row.id.isMultiple(of: 2) ? "Fiction" : "History")) &&
+                    (!request.filters.unknownForm || row.id.isMultiple(of: 3))
+            }
+            if request.direction == "desc" { matching.reverse() }
+            let offset = min(max(0, request.offset), matching.count)
+            let page = Array(matching.dropFirst(offset).prefix(max(1, min(60, request.limit))))
+            return try JSON.encode(LibraryPage(revision: libraryVersion, collections: ["books", "movies", "tv", "imports"],
+                imports: [.init(id: "11111111-2222-3333-4444-555555555555", name: "Fixture Import")],
+                sorts: [.init(key: "title", label: "Title", dir: "asc")],
+                groups: [.init(key: "genres", label: "Genre", options: [.init(key: "Fiction", label: "Fiction", count: rows.count / 2), .init(key: "History", label: "History", count: rows.count / 2)])],
+                total: rows.filter { !$0.removed }.count, matches: matching.count, removed: rows.filter(\.removed).count,
+                next: offset + page.count < matching.count ? offset + page.count : nil, rows: page))
+        case "libraryDetail":
+            let unit = Unit(rawValue: args["unit"]?.string ?? "") ?? .book
+            guard case let .number(number) = args["id"], let key = Int(exactly: number),
+                  let row = libraryRows(unit).first(where: { $0.id == key }) else {
+                throw BridgeError(code: "not_found", message: "Item unavailable.")
+            }
+            return try JSON.encode(LibraryDetail(row: row, fields: [.init(label: "Source", value: unit == .book ? "Hardcover" : "Trakt")],
+                book: unit == .book ? fixtureBook(key) : nil))
+        case "updateBooks":
+            let ids = try args["ids"]?.decode([Int].self) ?? []
+            let kind = args["change"]?["kind"]?.string
+            let value = args["change"]?["value"]?.string
+            for id in ids {
+                var book = fixtureBook(id)
+                if kind == "label", let value, !book.labels.contains(value) { book.labels.append(value) }
+                if kind == "form" { book.form = value ?? "unknown"; book.formSource = value == nil ? "unknown" : "override" }
+                if kind == "classification" { book.classification = value ?? "unknown"; book.classificationSource = value == nil ? "unknown" : "override" }
+                libraryChanges[id] = book
+            }
+            libraryVersion += 1
+            emit(.libraryChanged)
+            return .null
         case "openShelf":
             // A missing pile is a view in the error state, as the page answers.
             return try JSON.encode(views[id] ?? Self.missing(id))
@@ -134,6 +176,25 @@ final class FixtureBridge: Bridge {
             return .null
         default:
             throw BridgeError(code: "unknown_call", message: "Unknown call \(name)")
+        }
+    }
+
+    private func fixtureBook(_ id: Int) -> LibraryDetail.Book {
+        libraryChanges[id] ?? .init(form: id.isMultiple(of: 3) ? "unknown" : "novel", classification: "fiction", formSource: "hardcover", classificationSource: "hardcover", labels: [],
+            forms: [.init(key: "novel", label: "Novel"), .init(key: "novella", label: "Novella"), .init(key: "unknown", label: "Unknown")],
+            classes: [.init(key: "fiction", label: "Fiction"), .init(key: "nonfiction", label: "Nonfiction")])
+    }
+
+    private func libraryRows(_ unit: Unit) -> [LibraryRow] {
+        let key = unit == .book ? "fiction" : "films"
+        let source = views[key]?.entities ?? []
+        guard !source.isEmpty else { return [] }
+        let count = ProcessInfo.processInfo.arguments.contains("-uiLargeLibrary") ? 525 : source.count
+        return (0..<count).map { index in
+            var entity = source[index % source.count]
+            entity.key = (unit == .book ? "b:" : "m:") + String(index + 1)
+            if index >= source.count { entity.name += " · \(index + 1)" }
+            return LibraryRow(id: index + 1, removed: index == count - 1, subtitle: entity.byline, entity: entity)
         }
     }
 

@@ -161,36 +161,11 @@ struct QuickTierView: View {
 
     /// Six tier keys in glass tinted with each tier's colour, the current tier ringed.
     private func pad(for key: EntityKey) -> some View {
-        let current = view.tiers[key]
-        return GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                ForEach(Tier.allCases) { tier in
-                    Button {
-                        give(key, tier)
-                    } label: {
-                        Text(tier.rawValue)
-                            .font(.system(.title2, design: .rounded, weight: .bold))
-                            .foregroundStyle(Color.tierInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 56)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(tier.color.opacity(0.85)).interactive(), in: .rect(cornerRadius: 18))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18)
-                            .strokeBorder(Color.primary.opacity(0.8), lineWidth: current == tier ? 2.5 : 0)
-                    }
-                    .scaleEffect(flash == tier ? 1.1 : 1)
-                    .accessibilityLabel("Tier \(tier.rawValue)\(current == tier ? ", current" : "")")
-                    .accessibilityIdentifier("tier-\(tier.rawValue)")
-                }
-            }
+        GlassTierKeys(current: view.tiers[key], flash: flash) { give(key, $0) }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
             .padding(.top, 8)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var finished: some View {

@@ -516,6 +516,15 @@
   border-top: 1px solid var(--line-2);
   background: var(--bg-1);
 }
+.ed-page[data-native-controls] {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ed-page .ed-bar[hidden] {
+  display: none;
+}
+.ed-page[data-native-controls] .ed-head:not(:has(.ed-unit, .ed-type, .ed-type-label)) {
+  padding-bottom: 0;
+}
 .ed-bar-count {
   display: flex;
   align-items: baseline;

@@ -21,6 +21,7 @@ enum BridgeEvent: Sendable {
     case shelves([ShelfSummary])
     case shelf(id: String, view: ShelfView)
     case sync(Provider, SyncStatus)
+    case libraryChanged
 }
 
 enum BridgeConnection: Sendable, Equatable {
@@ -68,6 +69,20 @@ extension Bridge {
     func me() async throws -> Me? {
         let value = try await call("me", [:])
         return value.isNull ? nil : try value.decode(Me.self)
+    }
+
+    func libraryPage(_ query: LibraryQuery) async throws -> LibraryPage {
+        try await call("libraryPage", JSON.encode(query)).decode()
+    }
+
+    func libraryDetail(unit: Unit, importId: String?, id: Int) async throws -> LibraryDetail {
+        var args: [String: JSON] = ["unit": .string(unit.rawValue), "id": .number(Double(id))]
+        if let importId { args["importId"] = .string(importId) }
+        return try await call("libraryDetail", .object(args)).decode()
+    }
+
+    func updateBooks(_ ids: [Int], _ change: BookChange) async throws {
+        _ = try await call("updateBooks", ["ids": JSON.encode(ids), "change": JSON.encode(change)])
     }
 
     func shelves() async throws -> [ShelfSummary] {
@@ -143,6 +158,8 @@ extension BridgeEvent {
         case "me":
             let me = message["me"] ?? .null
             self = .me(me.isNull ? nil : try me.decode(Me.self))
+        case "libraryChanged":
+            self = .libraryChanged
         case "shelves":
             self = .shelves(try (message["shelves"] ?? .array([])).decode())
         case "shelf":

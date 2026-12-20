@@ -22,14 +22,16 @@ struct PilesView: View {
                     }
                 }
                 .navigationDestination(for: String.self) { id in
-                    PileView(id: id)
-                        .navigationTransition(.zoom(sourceID: "pile-\(id)", in: transitions ?? namespaceFallback))
+                    if model.editorOpenedPile == id {
+                        PileView(id: id)
+                    } else {
+                        PileView(id: id)
+                            .navigationTransition(.zoom(sourceID: "pile-\(id)", in: transitions ?? namespaceFallback))
+                    }
                 }
                 .refreshable { await model.refreshShelves() }
         }
-        .sheet(item: $web) { destination in
-            WebSheet(destination: destination)
-        }
+        .modifier(PileEditorSheet(item: $web))
     }
 
     @Namespace private var namespaceFallback
