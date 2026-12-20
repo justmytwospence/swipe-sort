@@ -1,18 +1,13 @@
 # Builds the native iOS app (ios/SwipeSort.xcodeproj) and uploads it to TestFlight. Run by
-# .github/workflows/ios.yml; see docs/platforms.md ("Native builds"). Locally (with Xcode):
-#   ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_….p8 \
-#     (cd ios && bundle exec fastlane beta configuration:Staging)
+# .github/workflows/ios.yml; see docs/platforms.md ("Native builds"). Uploads run only in CI
+# (gh workflow run ios.yml --ref <branch>).
 #
-# Signing is automatic: xcodebuild gets the App Store Connect API key and -allowProvisioningUpdates,
-# makes the profiles it needs, signs the archive with the team's one CI Apple Development
-# certificate and the export with Apple's cloud-managed distribution certificate. On CI that
-# certificate comes from the secrets IOS_DEV_CERT_P12 and IOS_DEV_CERT_PASS (shared by every iOS
-# repository; dotfiles' `ios-signing push` sets them), so no runner ever creates one. Locally
-# Xcode uses your own.
-require "base64"
+# Signing is manual with fastlane match (ios/fastlane/Matchfile): the Apple Distribution
+# certificate and App Store profiles live encrypted in justmytwospence/ios-certificates, and CI
+# reads them with readonly (secrets MATCH_PASSWORD and MATCH_GIT_PRIVATE_KEY). No build creates
+# or revokes a certificate.
 require "json"
 require "net/http"
-require "shellwords"
 require "uri"
 
 default_platform(:ios)
@@ -30,22 +25,6 @@ def xcconfig(ios, configuration)
     end
   end
   settings
-end
-
-# On CI, put the shared CI Apple Development certificate in a temporary keychain, so the archive is
-# signed with it instead of a certificate minted for this runner.
-def import_ci_certificate(ios)
-  return unless ENV["CI"] == "true"
-  p12 = ENV["IOS_DEV_CERT_P12"].to_s
-  UI.user_error!("IOS_DEV_CERT_P12 is not set: run `ios-signing push justmytwospence/swipe-sort` (dotfiles)") if p12.empty?
-  path = File.join(ios, "build", "ci-dev.p12")
-  FileUtils.mkdir_p(File.dirname(path))
-  File.binwrite(path, Base64.decode64(p12))
-  setup_ci(force: true)
-  import_certificate(certificate_path: path, certificate_password: ENV.fetch("IOS_DEV_CERT_PASS"),
-                     keychain_name: "fastlane_tmp_keychain", keychain_password: "")
-ensure
-  File.delete(path) if path && File.exist?(path)
 end
 
 # The highest build number uploaded for this app, including uploads Apple is still processing,
@@ -69,6 +48,7 @@ end
 platform :ios do
   desc "Build Staging or Release and upload it to TestFlight (option configuration:, default Staging)"
   lane :beta do |options|
+    UI.user_error!("TestFlight uploads run in CI: gh workflow run ios.yml --ref <branch>") unless is_ci
     configuration = options[:configuration] || ENV["IOS_CONFIGURATION"] || "Staging"
     UI.user_error!("configuration must be Staging or Release, not #{configuration}") unless %w[Staging Release].include?(configuration)
 
@@ -88,17 +68,27 @@ platform :ios do
     version = JSON.parse(File.read(File.join(root, "package.json"))).fetch("version")
     UI.message("#{configuration}: #{bundle_id} #{version} (#{build_number}) for https://#{host}")
 
-    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
-    import_ci_certificate(ios)
+    setup_ci
+    match(api_key: api_key, readonly: true, app_identifier: bundle_id)
+    profile = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING].fetch(bundle_id)
+    update_code_signing_settings(
+      path: File.join(ios, "SwipeSort.xcodeproj"),
+      use_automatic_signing: false,
+      team_id: TEAM_ID,
+      targets: ["SwipeSort"],
+      build_configurations: [configuration],
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile,
+      bundle_identifier: bundle_id
+    )
     ipa = build_app(
       project: File.join(ios, "SwipeSort.xcodeproj"),
       scheme: "SwipeSort",
       configuration: configuration,
-      # gym passes xcargs to the export too, so the key reaches both steps once.
-      xcargs: "#{auth} DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
+      xcargs: "DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}",
       export_method: "app-store-connect",
       export_team_id: TEAM_ID,
-      export_options: { signingStyle: "automatic", teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
+      export_options: { signingStyle: "manual", provisioningProfiles: { bundle_id => profile }, teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
       skip_profile_detection: true,
       output_directory: File.join(ios, "build"),
       output_name: "SwipeSort-#{configuration}",
