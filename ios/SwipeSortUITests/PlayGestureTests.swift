@@ -98,10 +98,20 @@ final class PlayGestureTests: FixtureTestCase {
         let section = pile.descendants(matching: .any)["pile-section"].firstMatch
         XCTAssertTrue(section.waitForExistence(timeout: 5))
         settle(1)
-        let search = pile.searchFields.firstMatch.exists ? pile.searchFields.firstMatch : pile.buttons["Search"].firstMatch
-        if search.exists {
-            XCTAssertFalse(section.frame.intersects(search.frame), "search overlaps the view switch")
-        }
+        let nav = pile.navigationBars["Fiction"]
+        XCTAssertTrue(nav.exists)
+        let search = pile.buttons["Search"].firstMatch
+        XCTAssertTrue(search.exists)
+        XCTAssertFalse(section.frame.intersects(search.frame), "search overlaps the view switch")
+        XCTAssertLessThanOrEqual(nav.frame.maxY, section.frame.minY, "the view switch overlaps the title")
+        pile.swipeUp()
+        XCTAssertTrue(nav.exists)
+        XCTAssertFalse(section.frame.intersects(search.frame), "search overlaps after scrolling")
+        XCTAssertLessThanOrEqual(nav.frame.maxY, section.frame.minY)
+        section.buttons["Tiers"].tap()
+        XCTAssertTrue(pile.buttons["quick-tier"].waitForExistence(timeout: 5))
+        section.buttons["Ranking"].tap()
+        XCTAssertTrue(pile.buttons["Search"].firstMatch.waitForExistence(timeout: 5))
     }
 
     /// Drives a whole round slowly, for the screen recording (`xcrun simctl io … recordVideo`).

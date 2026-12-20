@@ -37,6 +37,12 @@ final class AppModel {
     /// The page is up but could not reach the site to say who is signed in (`me` threw `offline`).
     private(set) var accountOffline = false
     var play: PlaySession?
+    private(set) var libraryRevision = 0
+    var libraryHidesContinue = false
+    var requestedConnection: Provider?
+    var editorOpenedPile: String?
+    var editorPresented = false
+
     /// The Piles tab's navigation path (pile ids), so links and launch options can open a pile.
     var pilesPath: [String] = []
     /// A message for the user (a failed call), shown as an alert.
@@ -83,6 +89,8 @@ final class AppModel {
             if state == .ready { Task { await connected() } }
         case let .me(me):
             apply(me: me)
+        case .libraryChanged:
+            libraryRevision += 1
         case let .shelves(list):
             setShelves(list)
         case let .shelf(id, view):
@@ -107,6 +115,11 @@ final class AppModel {
         accountOffline = false
         phase = me == nil ? .signedOut : .signedIn
         if me == nil || switched {
+            libraryRevision += 1
+            libraryHidesContinue = false
+            requestedConnection = nil
+            editorOpenedPile = nil
+            editorPresented = false
             shelves = me == nil ? [] : shelves
             views = [:]
             roundStartOrder = [:]

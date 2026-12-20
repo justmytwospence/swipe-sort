@@ -71,9 +71,10 @@ final class LiveTests: XCTestCase {
         let tile = app.descendants(matching: .any).matching(identifier: "tier-tile").firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         let tiered = tile.label.components(separatedBy: ",").first ?? ""
-        tile.press(forDuration: 1.0)
-        app.buttons["Move to Tier"].firstMatch.tap()
-        app.buttons["S"].firstMatch.tap()
+        tile.tap()
+        let highestTier = app.buttons["tier-S"].firstMatch
+        XCTAssertTrue(highestTier.waitForExistence(timeout: 10))
+        highestTier.tap()
         await settle(1.5)
         snapshot("live-06-tiers")
         let label = "\(tiered), tier S"
@@ -101,8 +102,9 @@ final class LiveTests: XCTestCase {
         app.buttons["Insights"].tap()
         let web = app.webViews["web-screen"]
         XCTAssertTrue(web.waitForExistence(timeout: 15))
-        // The signed-in pile's insights (its chart picker), not the welcome page.
-        XCTAssertTrue(web.buttons["Previous chart"].waitForExistence(timeout: 30), "no insights in the web screen")
+        // Charts still render in the web view, but the app owns the controls.
+        XCTAssertTrue(app.buttons["insights-chart"].waitForExistence(timeout: 30), "no native chart menu")
+        XCTAssertFalse(web.buttons["Previous chart"].exists)
         await settle(2)
         snapshot("live-07-insights")
         // None of the web's own chrome: rail or tab bar, the pile's header and its view tabs.
@@ -220,6 +222,48 @@ final class LiveTests: XCTestCase {
         _ = try waitForPile("All read", timeout: 60)
     }
 
+    /// A native Library selection arrives in the embedded editor without shared session storage.
+    func test6LibraryAndEditor() async throws {
+        app.launch()
+        if app.buttons["Continue with Hardcover"].waitForExistence(timeout: 3) { try signIn(.hardcover) }
+        _ = try waitForPile("All read", timeout: 60)
+        openTab("Library")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-item-'"))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30))
+        app.buttons["library-select"].tap()
+        cards.element(boundBy: 0).tap()
+        cards.element(boundBy: 1).tap()
+        app.buttons["library-make-pile"].tap()
+        let preview = app.buttons["editor-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 30), "native editor toolbar did not connect")
+        let count = element("editor-count")
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        XCTAssertTrue(count.label.contains("2 books"), "both selected books reached the draft: \(count.label)")
+        preview.tap()
+        let web = app.webViews["web-screen"]
+        XCTAssertTrue(web.buttons["Done"].waitForExistence(timeout: 10))
+        snapshot("live-15-editor-preview")
+        web.buttons["Done"].tap()
+        let save = app.buttons["editor-save"]
+        XCTAssertTrue(save.exists)
+        save.tap()
+        let more = app.buttons["pile-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30), "saved pile did not open natively")
+        more.tap()
+        app.buttons["Edit Pile"].tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 30))
+        snapshot("live-16-edit-pile")
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Insights"].tap()
+        let charts = app.buttons["insights-chart"]
+        XCTAssertTrue(charts.waitForExistence(timeout: 30))
+        charts.tap()
+        app.buttons["Uncertainty"].tap()
+        charts.tap()
+        app.buttons["About This Chart"].tap()
+        XCTAssertTrue(web.buttons["Close"].waitForExistence(timeout: 10) || web.buttons["Done"].exists)
+    }
+
     // MARK: Steps
 
     private enum Provider: String { case hardcover = "Hardcover", trakt = "Trakt" }
@@ -255,7 +299,9 @@ final class LiveTests: XCTestCase {
     private func openTab(_ name: String) {
         let tab = app.tabBars.buttons[name].firstMatch
         if !tab.waitForExistence(timeout: 3) || !tab.isHittable {
-            app.swipeDown(velocity: .fast)
+            let collapsed = app.tabBars.buttons.matching(NSPredicate(format: "value == %@", "Collapsed")).firstMatch
+            if collapsed.exists { collapsed.tap() }
+            else { app.swipeDown(velocity: .fast) }
         }
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "no \(name) tab")
         if !tab.isSelected { tab.tap() }

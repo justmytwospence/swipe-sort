@@ -162,11 +162,16 @@ final class MessageProxy: NSObject, WKScriptMessageHandlerWithReply {
     weak var target: WebBridge?
     /// For visible web screens, which only use the native services.
     weak var services: NativeServices?
+    weak var controls: WebControls?
+    var origin: URL?
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         let body = JSON(foundation: message.body)
         if let target {
             return (await target.receive(body).foundation, nil)
+        }
+        if let controls, let origin, let reply = controls.receive(body, frame: message.frameInfo, origin: origin) {
+            return (reply.foundation, nil)
         }
         if let services, let reply = await services.handle(body) {
             return (reply.foundation, nil)

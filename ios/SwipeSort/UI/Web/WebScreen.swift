@@ -8,6 +8,7 @@ import WebKit
 /// off the site open in Safari.
 struct WebScreen: UIViewRepresentable {
     var path: String
+    var controls: WebControls? = nil
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
@@ -16,6 +17,8 @@ struct WebScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let proxy = MessageProxy()
         proxy.services = AppConfig.services
+        proxy.controls = controls
+        proxy.origin = model.bridge.origin
         let webView = WKWebView(frame: .zero, configuration: WebConfiguration.make(handler: proxy))
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
@@ -25,6 +28,8 @@ struct WebScreen: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         context.coordinator.origin = model.bridge.origin
+        context.coordinator.controls = controls
+        controls?.view = webView
         if let url = url { webView.load(URLRequest(url: url)) }
         return webView
     }
@@ -48,10 +53,15 @@ struct WebScreen: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var origin: URL?
+        weak var controls: WebControls?
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            controls?.reset()
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url, action.targetFrame?.isMainFrame ?? true else { return .allow }
-            if url.host == origin?.host || url.scheme == "about" || url.scheme == "blob" { return .allow }
+            if origin.map({ WebControls.sameOrigin(url, $0) }) == true || url.scheme == "about" || url.scheme == "blob" { return .allow }
             // Off the site: Safari, not this view.
             if url.scheme == "https" || url.scheme == "http" {
                 await UIApplication.shared.open(url)
@@ -62,7 +72,7 @@ struct WebScreen: UIViewRepresentable {
         // `target=_blank` links: same rule.
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url {
-                if url.host == origin?.host { webView.load(URLRequest(url: url)) } else { UIApplication.shared.open(url) }
+                if origin.map({ WebControls.sameOrigin(url, $0) }) == true { webView.load(URLRequest(url: url)) } else if url.scheme == "https" || url.scheme == "http" { UIApplication.shared.open(url) }
             }
             return nil
         }
@@ -73,27 +83,123 @@ struct WebScreen: UIViewRepresentable {
 struct WebDestination: Identifiable, Hashable {
     var title: String
     var path: String
+    var selection: [Int] = []
     var id: String { path }
 }
 
-/// A web screen in a sheet with a title and a close button. Fixture mode has no site, so it shows
-/// where the page would be instead.
+/// A web screen in a sheet. Editor actions are native only when the page accepts the contract.
 struct WebSheet: View {
     var destination: WebDestination
+    var onEditorComplete: ((Bool, String) -> Void)? = nil
+    @State private var controls = WebControls()
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
+
+    private var isEditor: Bool {
+        let path = destination.path.split(separator: "?").first
+        return path == "/new" || path?.hasSuffix("/edit") == true
+    }
 
     var body: some View {
         NavigationStack {
-            WebPage(path: destination.path, title: destination.title)
-                .navigationTitle(destination.title)
+            WebPage(path: destination.path, title: destination.title, controls: controls)
+                .navigationTitle(controls.state?.edit == false ? "New Pile" : destination.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(role: .close) { dismiss() }
+                    if let state = controls.state, state.surface == .editor {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .cancel) { dismiss() } label: {
+                                Label("Cancel", systemImage: "xmark").labelStyle(.iconOnly)
+                            }
+                            .disabled(state.saving == true)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(role: .confirm) { controls.send("save") } label: {
+                                if state.saving == true { ProgressView() }
+                                else { Image(systemName: "checkmark") }
+                            }
+                            .disabled(state.saving == true || state.modal)
+                            .accessibilityLabel(state.edit == true ? "Save Changes" : "Create Pile")
+                            .accessibilityIdentifier("editor-save")
+                        }
+                        if state.edit == true {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Menu("More", systemImage: "ellipsis") {
+                                    Button("Duplicate with a New Question") { controls.send("duplicate") }
+                                    Button("Delete Pile", role: .destructive) { controls.send("delete") }
+                                }
+                                .disabled(state.saving == true || state.modal)
+                            }
+                        }
+                        ToolbarItem(placement: .bottomBar) {
+                            Text("\(state.count ?? 0) \(state.summary ?? "")")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .accessibilityIdentifier("editor-count")
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                        if state.preview == true {
+                            ToolbarSpacer(.flexible, placement: .bottomBar)
+                            ToolbarItem(placement: .bottomBar) {
+                                Button("Preview", systemImage: "eye") { controls.send("preview") }
+                                    .disabled(state.saving == true || state.modal)
+                                    .accessibilityIdentifier("editor-preview")
+                            }
+                        }
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(role: .close) { dismiss() }
+                        }
                     }
                 }
         }
+        .onAppear {
+            if isEditor { model.editorPresented = true }
+            controls.selection = destination.selection
+            controls.selectionPath = destination.path
+            controls.completion = { deleted, id in
+                onEditorComplete?(deleted, id)
+                dismiss()
+            }
+        }
+        .onDisappear {
+            if isEditor { model.editorPresented = false }
+            controls.completion = nil
+            controls.selection = []
+            controls.selectionPath = nil
+            controls.reset()
+        }
         .presentationDetents([.large])
+    }
+}
+
+/// Apply editor results after the sheet is gone, not during the dismissal transition.
+struct PileEditorSheet: ViewModifier {
+    @Binding var item: WebDestination?
+    var onOpenPile: () -> Void = {}
+    @Environment(AppModel.self) private var model
+    @State private var result: (deleted: Bool, id: String)?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $item, onDismiss: complete) { destination in
+            WebSheet(destination: destination) { deleted, id in result = (deleted, id) }
+        }
+    }
+
+    private func complete() {
+        guard let outcome = result else { return }
+        result = nil
+        Task {
+            await model.refreshShelves()
+            if outcome.deleted { model.pilesPath.removeAll { $0 == outcome.id } }
+            else if model.pilesPath.last == outcome.id { await model.reload(outcome.id) }
+            else {
+                model.editorOpenedPile = outcome.id
+                model.pilesPath = [outcome.id]
+                onOpenPile()
+            }
+        }
     }
 }
 
@@ -101,6 +207,7 @@ struct WebSheet: View {
 struct WebPage: View {
     var path: String
     var title: String
+    var controls: WebControls? = nil
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -111,18 +218,9 @@ struct WebPage: View {
                 Text("This screen comes from swipesort.net (\(path)). Fixture mode has no site to load it from.")
             }
         } else {
-            WebScreen(path: path)
-                .ignoresSafeArea(edges: .bottom)
-        }
-    }
-}
-
-/// The Library tab: the site's library page under a native large title.
-struct LibraryView: View {
-    var body: some View {
-        NavigationStack {
-            WebPage(path: "/library", title: "Library")
-                .navigationTitle("Library")
+            WebScreen(path: path, controls: controls)
+                .id(path)
+                .ignoresSafeArea(edges: controls?.state == nil ? .bottom : [])
         }
     }
 }

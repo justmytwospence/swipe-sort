@@ -7,6 +7,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { RankHistory } from "./RankHistory";
 import { Dialog } from "./primitives";
+import { useNativeControls } from "./useNativeControls";
 import { useTheme } from "./Theme";
 import { useChartSize } from "./useChartSize";
 import { copyForUnit, useCopy, type UiCopy } from "./copy";
@@ -199,9 +200,19 @@ export function Insights(p: InsightsProps) {
   const title = COPY.title(chart, topN);
   const counts = [placed.length, judged, snap.state.tiers.size, snap.state.targets.size];
 
+  const step = (d: number) => setChart(CHART_IDS[(CHART_IDS.indexOf(chart) + d + CHART_IDS.length) % CHART_IDS.length]);
+
+  const nativeControls = useNativeControls({ surface: "insights", chart, modal: about }, (command, value) => {
+    if (about) return;
+    if (command === "about") setAbout(true);
+    else if (command === "previous") step(-1);
+    else if (command === "next") step(1);
+    else if (command === "chart" && value && CHART_IDS.includes(value as ChartId)) setChart(value as ChartId);
+  });
+
   let body: ReactNode;
   if (loading) body = <p className="muted">{COPY.loading}</p>;
-  else if (noEvidence) body = <Empty text={COPY.empty} label="Compare" onClick={more} />;
+  else if (noEvidence) body = <Empty text={COPY.empty} label={nativeControls ? undefined : "Compare"} onClick={more} />;
   else if (chart === "history") body = <RankHistory snap={snap} onInspect={p.onInspect} />;
   else if (chart === "uncertainty")
     body = placed.length ? <EvidenceMap snap={snap} placed={placed} direct={direct} compact={compact} onInspect={p.onInspect} onCompare={p.onCompare} /> : <Empty text={COPY.noRanked} />;
@@ -215,12 +226,10 @@ export function Insights(p: InsightsProps) {
   else if (chart === "loops") body = <Loops snap={snap} activeSet={activeSet} onInspect={p.onInspect} onCompare={p.onCompare} onMore={more} />;
   else body = placed.length ? <Ribbon snap={snap} placed={placed} compact={compact} onInspect={p.onInspect} /> : <Empty text={COPY.noRanked} />;
 
-  const step = (d: number) => setChart(CHART_IDS[(CHART_IDS.indexOf(chart) + d + CHART_IDS.length) % CHART_IDS.length]);
-
   return (
     <CopyContext.Provider value={COPY}>
-    <div className="insights-root" ref={rootRef} data-narrow={narrow || undefined}>
-      <header className="ins-bar">
+    <div className="insights-root" ref={rootRef} data-narrow={narrow || undefined} data-native-controls={nativeControls || undefined}>
+      {!nativeControls && <header className="ins-bar">
         {narrow ? (
           <div className="ins-picker">
             <button className="btn small icon" onClick={() => step(-1)} aria-label="Previous chart" title="Previous chart">
@@ -259,7 +268,7 @@ export function Insights(p: InsightsProps) {
           <Info size={16} />
           {narrow ? null : <span>About this chart</span>}
         </button>
-      </header>
+      </header>}
 
       <section className="ins-stage" ref={stageRef} aria-labelledby={titleId} data-chart={chart}>
         <h2 id={titleId} className="sr-only">

@@ -20,6 +20,7 @@ import { boundedName, suggestPileName } from "./pileName";
 import { CoverWall } from "./Library";
 import { useSizeClass } from "./adaptive";
 import { Dialog, Menu, useToast } from "./primitives";
+import { completeNativeEditor, nativeEditorSelection, useNativeControls } from "./useNativeControls";
 import { buildLookup, clauseLabel, Rules } from "./Rules";
 import "./editor.css";
 
@@ -449,7 +450,7 @@ function DraftEditor(p: DraftProps) {
   };
 
   const set = useCallback((patchDraft: Partial<Draft>) => setD((x) => ({ ...x, ...patchDraft })), []);
-  const [ready, setReady] = useState(!edit && !from);
+  const [ready, setReady] = useState(!edit && !from && !includeFlag);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [orig, setOrig] = useState<{ name: string; question: string } | null>(null);
@@ -471,6 +472,7 @@ function DraftEditor(p: DraftProps) {
   const nameRef = useRef<HTMLInputElement>(null);
   const questionRef = useRef<HTMLInputElement>(null);
   const booted = useRef(false);
+  const writing = useRef(false);
 
   // Load an existing shelf (edit, or the source of a duplicate) or the library selection, once.
   useEffect(() => {
@@ -497,13 +499,16 @@ function DraftEditor(p: DraftProps) {
         })
         .catch(() => setLoadError("The pile to copy couldn't be loaded."));
     } else if (includeFlag) {
-      try {
-        const ids = JSON.parse(sessionStorage.getItem("bs_new_include") ?? "[]") as unknown;
-        sessionStorage.removeItem("bs_new_include");
-        if (Array.isArray(ids) && ids.length) setD((x) => ({ ...x, mode: "frozen", pinned: true, frozenIds: ids.filter((i): i is number => Number.isInteger(i)) }));
-      } catch {
-        /* nothing selected */
-      }
+      void (async () => {
+        let ids: unknown;
+        try {
+          const raw = sessionStorage.getItem("bs_new_include");
+          sessionStorage.removeItem("bs_new_include");
+          ids = raw === null ? await nativeEditorSelection() : JSON.parse(raw);
+        } catch { ids = []; }
+        if (Array.isArray(ids) && ids.length) setD((x) => ({ ...x, mode: "frozen", pinned: true, frozenIds: ids.filter((i): i is number => Number.isSafeInteger(i) && i > 0) }));
+        setReady(true);
+      })();
     }
   }, [edit, p.shelfId, from, includeFlag]);
 
@@ -662,6 +667,7 @@ function DraftEditor(p: DraftProps) {
   const body = () => ({ name: resolvedName, question: d.question.trim(), config: toConfig(d) });
 
   const save = async (keep = false) => {
+    if (writing.current) return;
     setAttempted(true);
     setSaveError(null);
     if (nameError || questionError || ruleError) {
@@ -669,48 +675,68 @@ function DraftEditor(p: DraftProps) {
       if (!nameError && !questionError) document.getElementById("ed-rules")?.scrollIntoView({ block: "center" });
       return;
     }
+    writing.current = true;
     setSaving(true);
     try {
       if (edit) {
         await patch(`/api/shelves/${p.shelfId}`, { revision, ...body(), ...(keep ? { questionChange: "keep" } : {}) });
         toast("Pile saved");
         void reloadShelves();
-        router.push(`/s/${p.shelfId}`);
+        if (!(await completeNativeEditor("saved", p.shelfId!))) router.push(`/s/${p.shelfId}`);
       } else {
         const r = await post<{ id: string }>("/api/shelves", body());
         void reloadShelves();
-        router.push(`/s/${r.id}`);
+        if (!(await completeNativeEditor("saved", r.id))) router.push(`/s/${r.id}`);
       }
     } catch (e) {
+      writing.current = false;
       if (e instanceof ApiError && e.status === 409 && e.code === "question_change") setQDialog(orig?.question ?? "");
       else setSaveError(e instanceof ApiError ? e.message : "That didn't save. Check your connection and try again.");
       setSaving(false);
     }
   };
   const startNew = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setSaving(true);
     try {
       const r = await post<{ id: string }>("/api/shelves", body());
       void reloadShelves();
-      router.push(`/s/${r.id}`);
+      if (!(await completeNativeEditor("saved", r.id))) router.push(`/s/${r.id}`);
     } catch (e) {
+      writing.current = false;
       setQDialog(null);
       setSaveError(e instanceof ApiError ? e.message : "That didn't save. Check your connection and try again.");
       setSaving(false);
     }
   };
   const remove = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setDeleting(true);
     try {
       await del(`/api/shelves/${p.shelfId}`);
       void reloadShelves();
-      router.push("/");
+      if (!(await completeNativeEditor("deleted", p.shelfId!))) router.push("/");
     } catch (e) {
+      writing.current = false;
       toast(e instanceof ApiError ? e.message : "The pile couldn't be deleted.");
       setDeleting(false);
       setDeleteOpen(false);
     }
   };
+
+  const duplicate = () => router.push(`/new?from=${p.shelfId}&type=${unit}`);
+  const nativeControls = useNativeControls(ready && !loadError ? {
+    surface: "editor", edit, count: n, summary: `${copy.noun(n)} · ${plural(m, "competitor")}`,
+    preview: true, saving: saving || deleting, modal: previewOpen || !!qDialog || deleteOpen || !!diff,
+  } : null, (command) => {
+    if (previewOpen || qDialog || deleteOpen || diff || saving || deleting) return;
+    if (command === "save") void save();
+    else if (command === "preview") setPreviewOpen(true);
+    else if (edit && command === "duplicate") duplicate();
+    else if (edit && command === "delete") setDeleteOpen(true);
+  });
 
   // ---------------------------------------------------------------- render
   if (loadError)
@@ -764,7 +790,7 @@ function DraftEditor(p: DraftProps) {
   const ratings = isBook ? "Hardcover stars" : "Trakt ratings";
 
   return (
-    <div className="page ed-page">
+    <div className="page ed-page" data-native-controls={nativeControls || undefined}>
       <header className="ed-head">
         <div className="ed-head-main">
           <Link className="ed-back" href={edit ? `/s/${p.shelfId}` : "/"}>
@@ -773,7 +799,7 @@ function DraftEditor(p: DraftProps) {
           <h1>{edit ? "Edit pile" : "New pile"}</h1>
           {p.picker && !from ? p.picker : <TypeLabel unit={unit} />}
         </div>
-        {edit && (
+        {edit && !nativeControls && (
           <Menu
             align="right"
             trigger={(t) => (
@@ -782,7 +808,7 @@ function DraftEditor(p: DraftProps) {
               </button>
             )}
             items={[
-              { label: "Duplicate with a new question", onSelect: () => router.push(`/new?from=${p.shelfId}&type=${unit}`) },
+              { label: "Duplicate with a new question", onSelect: duplicate },
               "sep",
               { label: "Delete pile", danger: true, onSelect: () => setDeleteOpen(true) },
             ]}
@@ -1082,7 +1108,7 @@ function DraftEditor(p: DraftProps) {
         </aside>
       </div>
 
-      <div className="ed-bar">
+      <div className="ed-bar" hidden={nativeControls}>
         <div className="ed-bar-count" aria-live="polite">
           <b className="num">{n.toLocaleString()}</b>
           <span>

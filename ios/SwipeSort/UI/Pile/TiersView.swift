@@ -70,7 +70,7 @@ struct TiersView: View {
             .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaBar(edge: .bottom) {
             if mode == .suggested, !suggestedKeys.isEmpty {
                 ReviewBar(view: view, entity: currentKey.flatMap { byKey[$0] }, review: $review, differences: differences)
                     .padding(.horizontal, 12)
@@ -303,54 +303,39 @@ private struct TierPicker: View {
 
     var body: some View {
         let current = model.views[view.id]?.tiers[entity.key]
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                CoverView(entity: entity, cornerRadius: 4)
-                    .frame(width: 40)
-                Text(entity.name)
-                    .font(.headline)
-                    .fontDesign(.serif)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 8) {
-                ForEach(Tier.allCases) { tier in
-                    Button {
-                        if tier != current {
-                            Haptics.play("select")
-                            model.dispatch(view.id, .tier(keys: [entity.key], tier: tier, before: nil))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    CoverView(entity: entity, cornerRadius: 4)
+                        .frame(width: 40)
+                    Text(entity.name)
+                        .font(.headline)
+                        .fontDesign(.serif)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                GlassTierKeys(current: current) { tier in
+                    if tier != current {
+                        Haptics.play("select")
+                        model.dispatch(view.id, .tier(keys: [entity.key], tier: tier, before: nil))
+                    }
+                    dismiss()
+                }
+                HStack {
+                    if current != nil {
+                        Button("No Tier") {
+                            model.dispatch(view.id, .tier(keys: [entity.key], tier: nil, before: nil))
+                            dismiss()
                         }
-                        dismiss()
-                    } label: {
-                        Text(tier.rawValue)
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(Color.tierInk)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(tier.color, in: .rect(cornerRadius: 10))
-                            .overlay {
-                                if tier == current {
-                                    RoundedRectangle(cornerRadius: 10).strokeBorder(Color.tierInk, lineWidth: 3)
-                                }
-                            }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Tier \(tier.rawValue)")
-                    .accessibilityAddTraits(tier == current ? .isSelected : [])
+                    Spacer()
+                    Button("Details", systemImage: "info.circle", action: onDetails)
                 }
+                .buttonStyle(.glass)
             }
-            HStack {
-                if current != nil {
-                    Button("No Tier") {
-                        model.dispatch(view.id, .tier(keys: [entity.key], tier: nil, before: nil))
-                        dismiss()
-                    }
-                }
-                Spacer()
-                Button("Details", systemImage: "info.circle", action: onDetails)
-            }
-            .buttonStyle(.glass)
+            .padding(20)
         }
-        .padding(20)
+        .scrollBounceBehavior(.basedOnSize)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
@@ -395,28 +380,8 @@ private struct ReviewBar: View {
                     useButton(entity.key, suggestion, mine: mine)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                // Six 44-point targets across the full width.
-                HStack(spacing: 0) {
-                    ForEach(Tier.allCases) { tier in
-                        Button { decide(entity.key, tier) } label: {
-                            Text(tier.rawValue)
-                                .font(.system(.title3, design: .rounded, weight: .bold))
-                                .foregroundStyle(Color.tierInk)
-                                .frame(width: 44, height: 44)
-                                .background(tier.color, in: .circle)
-                                .overlay {
-                                    Circle()
-                                        .strokeBorder(Color.primary, lineWidth: mine == tier ? 2.5 : 0)
-                                        .padding(-4)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Tier \(tier.rawValue)")
-                        .accessibilityAddTraits(mine == tier ? .isSelected : [])
-                    }
-                }
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                GlassTierKeys(current: mine) { decide(entity.key, $0) }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 HStack {
                     Button { review.move(-1) } label: {
                         Label("Previous", systemImage: "chevron.left")
@@ -439,8 +404,7 @@ private struct ReviewBar: View {
                     .accessibilityLabel("Next")
                 }
                 .font(.subheadline.weight(.semibold))
-                .buttonStyle(.borderless)
-                .padding(.bottom, -6)
+                .buttonStyle(.glass)
             } else {
                 HStack {
                     Label(differences.isEmpty ? "Your tiers match the suggestions" : "Review complete", systemImage: "checkmark.circle.fill")
@@ -449,7 +413,7 @@ private struct ReviewBar: View {
                     Spacer()
                     if !differences.isEmpty {
                         Button("Review Again") { review = Review(keys: differences, index: 0) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.glass)
                             .buttonBorderShape(.capsule)
                     }
                 }
@@ -457,7 +421,7 @@ private struct ReviewBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .background(Color(.systemGroupedBackground))
         .sensoryFeedback(.selection, trigger: review.index)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
@@ -469,7 +433,7 @@ private struct ReviewBar: View {
                 .foregroundStyle(Color.onAccent)
                 .frame(minHeight: 30)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.glassProminent)
         .buttonBorderShape(.capsule)
         .disabled(mine == suggestion)
         .accessibilityIdentifier("use-suggestion")

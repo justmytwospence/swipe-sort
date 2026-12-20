@@ -29,6 +29,9 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | `signOut` | `{}` | `null` |
 | `setDisplayName` | `{name: string \| null}` | `null` |
 | `setHandedness` | `{handedness: "left" \| "right"}` | `null`; pushes `me` with the new value |
+| `libraryPage` | `{unit, importId?, query?, sort?, direction?, filters?, offset?, limit?}` | Revision, collection and filter choices, count, up to 60 display rows, next offset or null. |
+| `libraryDetail` | `{unit, importId?, id}` | Row, display metadata, and book correction state if applicable. |
+| `updateBooks` | `{ids, change:{kind,value}}` | `null`; applies shared library overrides and reloads the cache. Kinds: form, classification, label (add), labels (replace). |
 
 Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `WKJavaScriptExceptionMessage` reads `<code>: <message>`) is one of `unknown_call`, `bad_request` (args that do not match this table), `offline`, `load_failed` (`shelves` could not load), the server's error code for a refused request (`unauthorized`, `reauth` from `link` when `recentAuth` is false, `not_found`, …), or `failed`. Details per call:
 
@@ -47,7 +50,14 @@ Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `W
 - `{type:"shelves", shelves: ShelfSummary[]}` whenever the list reloads.
 - `{type:"shelf", id, view: ShelfView}` whenever an open pile's snapshot changes (every local action, ack, recompute).
 - `{type:"sync", provider, running:boolean, fetched:number|null, error:string|null}`.
+- `{type:"libraryChanged", revision:number}` invalidates a native Library page after the shared stores change.
 - Native services, which expect a reply: `{type:"haptic", kind:"select"|"success"|"warning"|"impact"}` → `null`; `{type:"share", title?, text?, url}` → `"shared"|"cancelled"`; `{type:"authSession", url, scheme}` → `{url}` or `{cancelled:true}` (`scheme` is `swipesort-staging` on a `staging.` host, else `swipesort`, the server's default; a server with `NATIVE_URL_SCHEME` set needs the app to use its own scheme); `{type:"theme", theme:"light"|"dark"}` → `null`.
+
+## Visible web controls
+
+This is separate from the hidden data bridge. The visible main-frame editor and Insights at the app's exact configured origin may send `{type:"nativeControls", id, revision, state}`. Only reply `true` replaces web controls. Editor state names its mode, count, summary, preview availability, saving and modal state; Insights names the chart and modal state. Commands arrive as a `swipesort:native-control` event with the same id and revision, a monotonic sequence and a fixed command name. Web ignores stale and repeated commands. `nativeControlsEnd` clears the matching controller; navigation clears the host.
+
+A new editor launched from native Library can read selected IDs once with `nativeEditorSelection`. Selection is bound to the editor destination and never put in a URL. On a successful write, `nativeEditorComplete` acknowledges the saved/deleted pile id. The app refreshes and updates native navigation after dismissing the sheet. Without a capable host, the web editor navigates normally.
 
 ## Shapes
 

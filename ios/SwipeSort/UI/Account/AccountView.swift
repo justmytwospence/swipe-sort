@@ -13,103 +13,112 @@ struct AccountView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let me = model.me {
-                    Section {
-                        HStack(spacing: 14) {
-                            Avatar(name: me.account.displayName ?? me.account.username)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(me.account.displayName ?? me.account.username)
-                                    .font(.title3.weight(.semibold))
-                                Text("@\(me.account.username)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
-                        Button("Change Display Name") {
-                            name = me.account.displayName ?? ""
-                            editingName = true
-                        }
-                    }
-
-                    Section {
-                        ForEach(Provider.allCases) { provider in
-                            ConnectionRow(provider: provider, connection: me.connections[provider], status: model.syncing[provider])
-                        }
-                    } header: {
-                        Text("Connections")
-                    } footer: {
-                        Text("SwipeSort reads what you've finished on Hardcover and watched on Trakt, and never posts to them.")
-                    }
-                }
-
-                Section("Appearance") {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-
-                if model.me != nil {
-                    Section {
-                        Picker("Dominant Hand", selection: Binding(get: { pendingHand ?? model.handedness }, set: { hand in
-                            pendingHand = hand
-                            Task { await model.setHandedness(hand); pendingHand = nil }
-                        })) {
-                            ForEach(Handedness.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("handedness")
-                    } header: {
-                        Text("Dominant Hand")
-                    } footer: {
-                        Text("Puts the close button on that side in Compare and Quick Tier.")
-                    }
-                }
-
-                Section {
-                    NavigationLink {
-                        WebPage(path: "/account", title: "Sign-In Methods and Data")
-                            .navigationTitle("Sign-In Methods and Data")
-                            .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Sign-In Methods and Data")
-                                if let count = model.me?.passkeys.count {
-                                    Text("\(count) passkey\(count == 1 ? "" : "s")")
-                                        .font(.footnote)
+            ScrollViewReader { scroll in
+                List {
+                    if let me = model.me {
+                        Section {
+                            HStack(spacing: 14) {
+                                Avatar(name: me.account.displayName ?? me.account.username)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(me.account.displayName ?? me.account.username)
+                                        .font(.title3.weight(.semibold))
+                                    Text("@\(me.account.username)")
+                                        .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }
+                                Spacer()
                             }
-                        } icon: {
-                            Image(systemName: "person.badge.key")
+                            .padding(.vertical, 4)
+                            Button("Change Display Name") {
+                                name = me.account.displayName ?? ""
+                                editingName = true
+                            }
+                        }
+
+                        Section {
+                            ForEach(Provider.allCases) { provider in
+                                ConnectionRow(provider: provider, connection: me.connections[provider], status: model.syncing[provider])
+                                    .id(provider)
+                            }
+                        } header: {
+                            Text("Connections")
+                        } footer: {
+                            Text("SwipeSort reads what you've finished on Hardcover and watched on Trakt, and never posts to them.")
                         }
                     }
-                    Button {
-                        web = WebDestination(title: "How It Works", path: "/methodology")
-                    } label: {
-                        Label("How It Works", systemImage: "function")
+
+                    Section("Appearance") {
+                        Picker("Appearance", selection: $appearance) {
+                            ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                     }
-                    Button {
-                        web = WebDestination(title: "Privacy", path: "/privacy")
-                    } label: {
-                        Label("Privacy", systemImage: "hand.raised")
+
+                    if model.me != nil {
+                        Section {
+                            Picker("Dominant Hand", selection: Binding(get: { pendingHand ?? model.handedness }, set: { hand in
+                                pendingHand = hand
+                                Task { await model.setHandedness(hand); pendingHand = nil }
+                            })) {
+                                ForEach(Handedness.allCases) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("handedness")
+                        } header: {
+                            Text("Dominant Hand")
+                        } footer: {
+                            Text("Puts the close button on that side in Compare and Quick Tier.")
+                        }
+                    }
+
+                    Section {
+                        NavigationLink {
+                            WebPage(path: "/account", title: "Sign-In Methods and Data")
+                                .navigationTitle("Sign-In Methods and Data")
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Sign-In Methods and Data")
+                                    if let count = model.me?.passkeys.count {
+                                        Text("\(count) passkey\(count == 1 ? "" : "s")")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: "person.badge.key")
+                            }
+                        }
+                        Button {
+                            web = WebDestination(title: "How It Works", path: "/methodology")
+                        } label: {
+                            Label("How It Works", systemImage: "function")
+                        }
+                        Button {
+                            web = WebDestination(title: "Privacy", path: "/privacy")
+                        } label: {
+                            Label("Privacy", systemImage: "hand.raised")
+                        }
+                    }
+
+                    Section {
+                        Button("Sign Out", role: .destructive) { confirmSignOut = true }
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("sign-out")
+                    } footer: {
+                        Text("SwipeSort \(WebConfiguration.version)")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 8)
                     }
                 }
-
-                Section {
-                    Button("Sign Out", role: .destructive) { confirmSignOut = true }
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("sign-out")
-                } footer: {
-                    Text("SwipeSort \(WebConfiguration.version)")
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
+                .task(id: model.requestedConnection) {
+                    if let provider = model.requestedConnection {
+                        withAnimation { scroll.scrollTo(provider, anchor: .center) }
+                        model.requestedConnection = nil
+                    }
                 }
             }
             .navigationTitle("Account")
@@ -179,18 +188,18 @@ private struct ConnectionRow: View {
                 ProgressView()
             } else {
                 Button("Sync") { Task { await model.sync(provider) } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .accessibilityLabel("Sync \(provider.title)")
             }
         case .reconnect, .disconnected:
             Button("Reconnect") { Task { await model.link(provider) } }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .accessibilityLabel("Reconnect \(provider.title)")
         case .none:
             Button("Connect") { Task { await model.link(provider) } }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .disabled(!connection.available)
                 .accessibilityLabel("Connect \(provider.title)")
