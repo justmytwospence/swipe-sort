@@ -69,6 +69,12 @@ const SUMMARY: ShelfSummary = {
 const done = (fetched: number): SyncStatus => ({ run: { id: "run", phase: "done", fetched, retry_at: null, error: null }, done: true, lastSyncedAt: "2026-01-04T00:00:00.000Z" });
 
 const call = (name: string, args: Record<string, unknown> = {}) => window.swipesortBridge!.call(name, args);
+
+const libraryBooks = Array.from({ length: 64 }, (_, i) => ({
+  id: i + 1, title: `Book ${String(i + 1).padStart(2, "0")}`, authors: ["Test Writer"],
+  genre: "Fiction", genres: ["Fiction"], tags: [], labels: [], series: [], status: 3, form: "novel",
+  classification: "fiction", image: null, removed: false, formSource: "hardcover", classificationSource: "hardcover",
+}));
 const pushes = (type: string) => messages.filter((m) => m.type === type);
 const shelfPushes = (id: string) => pushes("shelf").filter((m) => m.id === id).map((m) => m.view as ShelfView);
 
@@ -427,6 +433,44 @@ describe("piles", () => {
     await call("dispatch", { id, action: { t: "exclude", keys: ["b:5"] } });
     expect(await call("undo", { id })).toBe(true);
     await vi.waitFor(() => expect(shelfPushes(id).at(-1)?.excluded).toEqual([]));
+  });
+
+  it("paginates and searches native library rows, pushes invalidation, and reads metadata separately", async () => {
+    await start();
+    route = (path, method) => path === "/api/library" && method === "GET" ? json(200, { books: libraryBooks, revision: 5, next: null }) : null;
+    const first = await call("libraryPage", { unit: "book", query: "test writer" });
+    expect(first).toMatchObject({ matches: 64, total: 64, next: 60, revision: 5, collections: ["books"] });
+    expect((first as { rows: unknown[] }).rows).toHaveLength(60);
+    const second = await call("libraryPage", { unit: "book", offset: 60 });
+    expect(second).toMatchObject({ next: null, rows: [{ id: 61 }, { id: 62 }, { id: 63 }, { id: 64 }] });
+    expect(sent.filter((x) => x.url === "/api/library")).toHaveLength(1);
+    expect(pushes("libraryChanged")).not.toHaveLength(0);
+    expect(await call("libraryDetail", { unit: "book", id: 3 })).toMatchObject({ row: { id: 3 }, book: { form: "novel" } });
+    await expect(call("libraryPage", { unit: "book", limit: 1000 })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(call("libraryPage", { unit: "item" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(call("libraryPage", { unit: "book", sort: "plays" })).rejects.toMatchObject({ code: "bad_request" });
+  });
+
+  it("discards a library response that belongs to the account that just signed out", async () => {
+    await start();
+    let finish: ((r: Response) => void) | undefined;
+    route = (path) => path === "/api/library" ? new Promise<Response>((resolve) => { finish = resolve; }) : null;
+    const read = call("libraryPage", { unit: "book" });
+    const rejected = expect(read).rejects.toMatchObject({ code: "unauthorized" });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    signedIn = false;
+    await call("me");
+    finish!(json(200, { books: libraryBooks, revision: 5, next: null }));
+    await rejected;
+  });
+
+  it("cannot edit missing books and refreshes the library after a refused write", async () => {
+    await start();
+    route = (path, method) => path !== "/api/library" ? null : method === "PATCH" ? json(422, { error: "invalid", message: "Refused" }) : json(200, { books: libraryBooks, revision: 5, next: null });
+    await expect(call("updateBooks", { ids: [999], change: { kind: "form", value: null } })).rejects.toMatchObject({ code: "not_found" });
+    await expect(call("updateBooks", { ids: [1], change: { kind: "form", value: null } })).rejects.toMatchObject({ code: "invalid" });
+    expect(sent.filter((x) => x.url === "/api/library" && x.method === "GET")).toHaveLength(2);
+    expect(sent.find((x) => x.url === "/api/library" && x.method === "PATCH")?.body).toEqual({ bookIds: [1], patch: { form: null } });
   });
 
   it("startRound and quickSkip: post the round and push it", async () => {

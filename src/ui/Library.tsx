@@ -5,6 +5,7 @@ import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, us
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me, type ProviderId } from "@/client/library";
+import { collectionOptions, COLLECTION_LABEL, queryBooks, queryMedia, groupLabelUpdates, selectionDraft, SORTS, MEDIA_SORTS, FILE_SORTS, type Collection, type SortKey, type MediaSort } from "@/client/libraryQuery";
 import { useShelves } from "@/client/shelves";
 import { ApiError, patch as apiPatch } from "@/client/api";
 import { hasWatchStatus, isSpecial, mediaTitle, watchStatusesFor, type MediaItem, type MediaUnit, type TvUnit } from "@/domain/media";
@@ -108,15 +109,6 @@ function useGutter(phone: boolean) {
   }, []);
   return phone ? 16 : Math.round(Math.min(48, Math.max(24, vw * 0.03)));
 }
-
-type SortKey = "title" | "author" | "added" | "read" | "rating";
-const SORTS: { key: SortKey; label: string; dir: "asc" | "desc" }[] = [
-  { key: "title", label: "Title", dir: "asc" },
-  { key: "author", label: "Author", dir: "asc" },
-  { key: "added", label: "Date added", dir: "desc" },
-  { key: "read", label: "Last read", dir: "desc" },
-  { key: "rating", label: "Your rating", dir: "desc" },
-];
 
 const PROVENANCE: Record<Provenance, string> = {
   hardcover: "From Hardcover",
@@ -243,12 +235,7 @@ function BulkDialog({ kind, books, onClose, onDone }: { kind: Bulk | null; books
       else if (kind === "classification") await setOverrides(books.map((b) => b.id), { classification: (value || null) as Classification | null });
       else {
         const label = value.trim().slice(0, 40);
-        const groups = new Map<string, number[]>();
-        for (const b of books) {
-          const next = b.labels.some((l) => l.toLowerCase() === label.toLowerCase()) ? b.labels : [...b.labels, label];
-          const k = JSON.stringify(next);
-          groups.set(k, [...(groups.get(k) ?? []), b.id]);
-        }
+        const groups = groupLabelUpdates(books, label);
         for (const [k, ids] of groups) await setOverrides(ids, { labels: JSON.parse(k) as string[] });
       }
       await reloadLibrary();
@@ -487,24 +474,11 @@ function Detail({ book, onClose }: { book: Book; onClose: () => void }) {
 
 // ---------------------------------------------------------------- library
 
-type Collection = "books" | "movies" | "tv" | "imports";
-const COLLECTION_LABEL: Record<Collection, string> = { books: "Books", movies: "Movies", tv: "TV", imports: "Imports" };
 const TV_UNITS_SHOWN: { value: TvUnit; label: string }[] = [
   { value: "show", label: "Shows" },
   { value: "season", label: "Seasons" },
   { value: "episode", label: "Episodes" },
 ];
-
-/** Collections this account has: Books once Hardcover was linked, Movies and TV once Trakt was, Imports once a file was imported. */
-function collectionsFor(me: Me | null, bookCount: number, imports: number): Collection[] {
-  const c = me?.connections;
-  const out: Collection[] = [];
-  // Until the account is known, it's a book reader (every account before SwipeSort).
-  if (!c || c.hardcover?.state !== "none" || bookCount > 0) out.push("books");
-  if (c?.trakt && c.trakt.state !== "none") out.push("movies", "tv");
-  if (imports > 0) out.push("imports");
-  return out;
-}
 
 type ServiceLink = { provider: ProviderId; label: string; href: string; kind: "connect" | "reconnect" | "setup" };
 
@@ -567,7 +541,7 @@ export function Library() {
     return [...seen].map(([id, name]) => ({ id, name }));
   }, [shelves]);
   const bookCount = books.books.length;
-  const available = collectionsFor(me, bookCount, imports.length);
+  const available = collectionOptions(me, bookCount, imports.length);
   const [picked, setPicked] = useState<Collection | null>(null);
   const [tvUnit, setTvUnit] = useState<TvUnit>("show");
   const [importPick, setImportPick] = useState<string | null>(null);
@@ -660,30 +634,7 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
   }, [books]);
   const removedCount = useMemo(() => books.filter((b) => b.removed).length, [books]);
 
-  const view = useMemo(() => {
-    const needle = dq.trim().toLowerCase();
-    const out = books.filter((b) => {
-      if (b.removed && !showRemoved) return false;
-      if (status.length && !status.includes(b.status)) return false;
-      if (forms.length && !forms.includes(b.form)) return false;
-      if (classes.length && !classes.includes(b.classification)) return false;
-      if (genres.length && !genres.some((g) => b.genres.includes(g))) return false;
-      if (unknownForm && b.form !== "unknown") return false;
-      if (needle && !b.title.toLowerCase().includes(needle) && !b.authors.some((a) => a.toLowerCase().includes(needle))) return false;
-      return true;
-    });
-    const key = (b: Book): string | number | null => (sort === "title" ? b.title : sort === "author" ? b.authors[0] ?? null : sort === "added" ? b.dateAdded : sort === "read" ? b.lastRead : b.rating);
-    out.sort((a, b) => {
-      const x = key(a);
-      const y = key(b);
-      if (x == null && y == null) return a.title.localeCompare(b.title);
-      if (x == null) return 1;
-      if (y == null) return -1;
-      const c = typeof x === "number" ? x - (y as number) : String(x).localeCompare(String(y));
-      return (dir === "asc" ? c : -c) || a.title.localeCompare(b.title);
-    });
-    return out;
-  }, [books, dq, status, forms, classes, genres, unknownForm, showRemoved, sort, dir]);
+  const view = useMemo(() => queryBooks(books, { dq, status, forms, classes, genres, unknownForm, showRemoved, sort, dir }), [books, dq, status, forms, classes, genres, unknownForm, showRemoved, sort, dir]);
 
   const byId = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const detail = detailId != null ? byId.get(detailId) ?? null : null;
@@ -700,8 +651,9 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
     last.current = idx;
   };
   const makeShelf = () => {
-    sessionStorage.setItem("bs_new_include", JSON.stringify(chosen.map((b) => b.id)));
-    router.push("/new?template=blank&include=1");
+    const draft = selectionDraft("book", null, chosen.map((b) => b.id));
+    sessionStorage.setItem("bs_new_include", JSON.stringify(draft.ids));
+    router.push(draft.path);
   };
   const filtered = status.length + forms.length + classes.length + genres.length > 0 || unknownForm || showRemoved || dq.trim() !== "";
   const clearFilters = () => (setStatus([]), setForms([]), setClasses([]), setGenres([]), setUnknownForm(false), setShowRemoved(false), setQ(""));
@@ -853,19 +805,6 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
 
 // ---------------------------------------------------------------- movies, TV and imported items
 
-type MediaSort = "title" | "year" | "watched" | "plays" | "rating" | "file";
-const MEDIA_SORTS: { key: MediaSort; label: string; dir: "asc" | "desc" }[] = [
-  { key: "title", label: "Title", dir: "asc" },
-  { key: "year", label: "Year", dir: "desc" },
-  { key: "watched", label: "Last watched", dir: "desc" },
-  { key: "plays", label: "Times watched", dir: "desc" },
-  { key: "rating", label: "Your rating", dir: "desc" },
-];
-const FILE_SORTS: { key: MediaSort; label: string; dir: "asc" | "desc" }[] = [
-  { key: "file", label: "File order", dir: "asc" },
-  { key: "title", label: "Title", dir: "asc" },
-];
-
 const SOURCE_LABEL: Record<MediaItem["source"], string> = { trakt: "From Trakt", import: "From your file" };
 
 /** The line under a title: the file's subtitle, or the year and (for seasons and episodes) nothing more. */
@@ -989,28 +928,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
   const statusOpts = useMemo(() => watchStatusesFor(unit).map((s) => ({ key: s, label: WATCH_STATUS_LABEL[s], count: live.filter((m) => hasWatchStatus(m, s)).length })), [unit, live]);
   const removedCount = items.length - live.length;
 
-  const view = useMemo(() => {
-    const needle = dq.trim().toLowerCase();
-    const out = items.filter((m) => {
-      if (m.removed && !showRemoved) return false;
-      if (statuses.length && !statuses.some((s) => hasWatchStatus(m, s))) return false;
-      if (genres.length && !genres.some((g) => m.genres.includes(g))) return false;
-      if (needle && !mediaTitle(m).toLowerCase().includes(needle) && !m.subtitle.some((x) => x.toLowerCase().includes(needle))) return false;
-      return true;
-    });
-    const key = (m: MediaItem): string | number | null =>
-      sort === "title" ? mediaTitle(m) : sort === "year" ? m.releaseYear : sort === "watched" ? m.lastWatched : sort === "plays" ? m.plays : sort === "rating" ? m.rating : m.id;
-    out.sort((a, b) => {
-      const x = key(a);
-      const y = key(b);
-      if (x == null && y == null) return mediaTitle(a).localeCompare(mediaTitle(b));
-      if (x == null) return 1;
-      if (y == null) return -1;
-      const c = typeof x === "number" ? x - (y as number) : String(x).localeCompare(String(y));
-      return (dir === "asc" ? c : -c) || mediaTitle(a).localeCompare(mediaTitle(b));
-    });
-    return out;
-  }, [items, dq, statuses, genres, showRemoved, sort, dir]);
+  const view = useMemo(() => queryMedia(items, { dq, statuses, genres, showRemoved, sort, dir }), [items, dq, statuses, genres, showRemoved, sort, dir]);
 
   const byId = useMemo(() => new Map(items.map((m) => [m.id, m])), [items]);
   const detail = detailId != null ? (byId.get(detailId) ?? null) : null;
@@ -1025,8 +943,9 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
     last.current = idx;
   };
   const makeShelf = () => {
-    sessionStorage.setItem("bs_new_include", JSON.stringify([...selected].filter((id) => byId.has(id))));
-    router.push(`/new?type=${unit}&include=1${unit === "item" && importId ? `&import=${importId}` : ""}`);
+    const draft = selectionDraft(unit, importId, [...selected].filter((id) => byId.has(id)));
+    sessionStorage.setItem("bs_new_include", JSON.stringify(draft.ids));
+    router.push(draft.path);
   };
   const filtered = statuses.length + genres.length > 0 || showRemoved || dq.trim() !== "";
   const clearFilters = () => (setStatuses([]), setGenres([]), setShowRemoved(false), setQ(""));
