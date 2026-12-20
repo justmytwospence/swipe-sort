@@ -32,7 +32,7 @@ export function compute(req: ComputeRequest, emit: (r: ComputeResult) => void): 
     const plan = project({ active: req.active, seeds, state, topN: req.topN, revision: req.revision, draws: 64, warmStart });
     let prompt: Prompt | null = null;
     const r = req.round;
-    if (r && r.goal !== "quick" && !r.recap && r.count < 10) {
+    if (r && r.goal !== "quick" && !r.recap) {
       prompt = next({
         keys: plan.built.keys,
         fit: plan.fit,

@@ -348,26 +348,6 @@
   margin: 0;
   max-width: 34em;
 }
-.recap-top {
-  display: flex;
-  gap: 12px;
-  margin: 24px 0 16px;
-}
-.recap-top > div {
-  display: grid;
-  gap: 6px;
-  justify-items: center;
-  width: clamp(52px, 8vw, 88px);
-}
-.recap-top .cover,
-.recap-top .stack {
-  width: 100%;
-}
-.recap-top > div > span:last-child {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-2);
-}
 .recap-actions {
   display: flex;
   gap: 8px;

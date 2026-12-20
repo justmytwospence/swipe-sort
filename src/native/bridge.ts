@@ -16,7 +16,7 @@ import { freshShelves, onShelvesChange, reloadShelves, shelvesState, type ShelfS
 import { linkOutcome, signInOutcome } from "@/client/signin";
 import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } from "@/client/store";
 import { onTraktSyncChange, runTraktSync, traktAutoSync, traktSyncState } from "@/client/trakt";
-import { Action, ROUND_LENGTH, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
+import { Action, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
 import { copyForUnit } from "@/ui/copy";
 import { libraryPage, libraryDetail, updateBooks } from "./library";
 
@@ -77,7 +77,8 @@ export type ShelfView = {
     /** A Continue round within one tier, or null. */
     compareTier: Tier | null;
   };
-  roundLength: typeof ROUND_LENGTH;
+  /** Legacy: builds before endless rounds require it. Rounds no longer end after this many prompts. */
+  roundLength: 10;
 };
 export type SyncPush = { type: "sync"; provider: ProviderId; running: boolean; fetched: number | null; error: string | null };
 
@@ -167,7 +168,7 @@ export function toView(id: string, snap: ShelfSnapshot): ShelfView {
           compareTier: r.compareTier ?? null,
         }
       : null,
-    roundLength: ROUND_LENGTH,
+    roundLength: 10,
   };
 }
 

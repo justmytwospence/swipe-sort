@@ -31,9 +31,6 @@ final class AppModel {
     private(set) var shelvesLoaded = false
     private(set) var views: [String: ShelfView] = [:]
     private(set) var syncing: [Provider: SyncStatus] = [:]
-    /// Each pile's ranking when its round began (or when Play opened on one already going), so the
-    /// recap can say what moved: the contract's recap has only the count.
-    private(set) var roundStartOrder: [String: [EntityKey]] = [:]
     /// The page is up but could not reach the site to say who is signed in (`me` threw `offline`).
     private(set) var accountOffline = false
     var play: PlaySession?
@@ -122,7 +119,6 @@ final class AppModel {
             editorPresented = false
             shelves = me == nil ? [] : shelves
             views = [:]
-            roundStartOrder = [:]
             play = nil
             pilesPath = []
         }
@@ -297,15 +293,7 @@ final class AppModel {
     /// Whether the round started; a failure is in `notice`.
     @discardableResult
     func startRound(_ id: String, _ request: RoundRequest) async -> Bool {
-        if let order = views[id]?.order { roundStartOrder[id] = order }
         return await run { try await self.bridge.startRound(id, request) }
-    }
-
-    /// Play opened on a round already going: what moved is counted from here, unless this app saw
-    /// the round begin.
-    func noteRoundInProgress(_ id: String) {
-        guard roundStartOrder[id] == nil, let order = views[id]?.order else { return }
-        roundStartOrder[id] = order
     }
 
     func quickSkip(_ id: String) {

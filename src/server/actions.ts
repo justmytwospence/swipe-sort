@@ -3,9 +3,8 @@ import { db, type Queryable } from "./db";
 import { HttpError } from "./http";
 import { defaultTopN, projection, projectContext, shelfContext, type ShelfContext } from "./shelves";
 import { undoTarget } from "@/domain/events";
-import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, movedCount, newRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
+import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, newRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
 import type { Action, ActionRequest, EntityKey, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
-import { project } from "@/engine/project";
 import { place, placementTargets } from "@/engine/placement";
 import { next, scheduleSeed } from "@/engine/schedule";
 
@@ -18,7 +17,7 @@ async function saveRound(q: Queryable, owner: string, shelfId: string, round: Ro
 
 /** Server-side next prompt from a fresh planning fit (used when the client's suggestion is missing or invalid). */
 export function serverPrompt(ctx: ShelfContext, round: Round): Prompt | null {
-  if (round.goal === "quick" || round.recap || round.count >= 10) return null;
+  if (round.goal === "quick" || round.recap) return null;
   const p = projectContext(ctx, 64);
   return next({
     keys: p.built.keys,
@@ -147,15 +146,12 @@ export async function append(owner: string, shelfId: string, req: ActionRequest)
       const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore" || tierRetiresPrompt(round, action);
       let candidate: Prompt | null = null;
       if (needsPrompt) {
-        const provisional = afterAction(round, seq, action, null, () => 0);
+        const provisional = afterAction(round, seq, action, null);
         if (!provisional.recap && provisional.goal !== "quick" && provisional.prompt === null) {
           candidate = promptAllowed(provisional, req.nextPrompt ?? null, eligibleAfter(provisional)) ? req.nextPrompt! : serverPrompt(after, provisional);
         }
       }
-      round = afterAction(round, seq, action, candidate, () => {
-        const end = project({ active: after.active, seeds: after.seeds, state: after.state, topN: round.topN, revision, draws: 0 }).projection.order;
-        return movedCount(round.startOrder, end);
-      });
+      round = afterAction(round, seq, action, candidate);
     }
     await saveRound(tx, owner, shelfId, round);
     return { revision, event, round };

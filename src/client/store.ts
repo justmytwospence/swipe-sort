@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { replay, undoTarget, type ShelfState } from "@/domain/events";
-import { afterAction, answersPrompt, eligibleForRound, movedCount, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
+import { afterAction, answersPrompt, eligibleForRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
 import type { Action, Entity, EntityKey, Projection, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
 import { place, placementTargets } from "@/engine/placement";
 import type { ShelfPayload } from "@/server/shelves";
@@ -233,9 +233,7 @@ class ShelfStore {
     }
     const seq = ++this.localSeq;
     const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore" || tierRetiresPrompt(this.round, action);
-    const startOrder = this.round.startOrder;
-    const endOrder = this.projection?.order ?? [];
-    const next = afterAction(this.round, seq, action, null, () => movedCount(startOrder, endOrder));
+    const next = afterAction(this.round, seq, action, null);
     // afterAction clears the prompt when it was answered or an on-screen book was excluded.
     const wantsPrompt = needsPrompt && !next.recap && next.goal !== "quick" && next.prompt === null;
     this.round = next;

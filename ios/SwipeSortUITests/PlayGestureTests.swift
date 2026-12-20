@@ -7,39 +7,39 @@ final class PlayGestureTests: FixtureTestCase {
         let app = launch(screen: "play")
         XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
         settle(1)
-        XCTAssertEqual(progress(app), "4 of 10")
+        XCTAssertEqual(progress(app), "0 done")
 
         // Not far enough: springs back, nothing recorded.
         drag(app, dx: -60, dy: 0)
         settle(0.8)
-        XCTAssertEqual(progress(app), "4 of 10")
+        XCTAssertEqual(progress(app), "0 done")
 
         drag(app, dx: -190, dy: 0)
         settle(0.8)
-        XCTAssertEqual(progress(app), "5 of 10")
+        XCTAssertEqual(progress(app), "1 done")
 
         drag(app, dx: 190, dy: 0)
         settle(0.8)
-        XCTAssertEqual(progress(app), "6 of 10")
+        XCTAssertEqual(progress(app), "2 done")
 
         drag(app, dx: 0, dy: -230)
         settle(0.8)
-        XCTAssertEqual(progress(app), "7 of 10")
+        XCTAssertEqual(progress(app), "3 done")
 
         drag(app, dx: 0, dy: 230)
         settle(0.8)
-        XCTAssertEqual(progress(app), "8 of 10")
+        XCTAssertEqual(progress(app), "4 done")
 
         app.descendants(matching: .any)["card-b"].firstMatch.tap()
         settle(0.8)
-        XCTAssertEqual(progress(app), "9 of 10")
+        XCTAssertEqual(progress(app), "5 done")
 
         app.buttons["play-undo"].tap()
         settle(0.8)
-        XCTAssertEqual(progress(app), "8 of 10")
+        XCTAssertEqual(progress(app), "4 done")
     }
 
-    /// A long press on a card opens that item's actions; Skip for This Round answers nothing but
+    /// A long press on a card opens that item's actions; Skip for This Session answers nothing but
     /// moves on. The close button follows the dominant hand.
     func testItemActionsAndHandedness() {
         let right = launch(screen: "play")
@@ -60,8 +60,8 @@ final class PlayGestureTests: FixtureTestCase {
         XCTAssertEqual(progress(right), before, "Details answers nothing")
 
         right.descendants(matching: .any)["card-a"].firstMatch.press(forDuration: 1.2)
-        XCTAssertTrue(right.buttons["Skip for This Round"].waitForExistence(timeout: 3))
-        right.buttons["Skip for This Round"].tap()
+        XCTAssertTrue(right.buttons["Skip for This Session"].waitForExistence(timeout: 3))
+        right.buttons["Skip for This Session"].tap()
         settle(1)
         XCTAssertNotEqual(progress(right), before, "skipping one side moves on")
 
@@ -114,7 +114,7 @@ final class PlayGestureTests: FixtureTestCase {
         XCTAssertTrue(pile.buttons["Search"].firstMatch.waitForExistence(timeout: 5))
     }
 
-    /// Drives a whole round slowly, for the screen recording (`xcrun simctl io … recordVideo`).
+    /// Drives a session slowly, for the screen recording (`xcrun simctl io … recordVideo`).
     func testRecordRound() {
         let app = launch(screen: "play")
         XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
@@ -124,7 +124,9 @@ final class PlayGestureTests: FixtureTestCase {
             drag(app, dx: dx, dy: dy, velocity: 420)
             settle(1.1)
         }
-        XCTAssertTrue(app.buttons["recap-another"].waitForExistence(timeout: 5))
+        // Compare starts a new session: seven of the eight commit (the first springs back), and it keeps going.
+        XCTAssertEqual(progress(app), "7 done")
+        XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.exists)
         settle(3)
     }
 }

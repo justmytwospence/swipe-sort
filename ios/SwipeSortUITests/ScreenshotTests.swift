@@ -1,7 +1,7 @@
 import XCTest
 
 /// Every screen on fixtures, light and dark, plus Piles, Play, Ranking, Welcome, the suggested-tier
-/// review and the recap at the largest accessibility text size. Screenshots are attachments named
+/// review and a longer session at the largest accessibility text size. Screenshots are attachments named
 /// `<appearance>-<nn>-<screen>`; export them with
 /// `xcrun xcresulttool export attachments --path <result bundle> --output-path <dir>`.
 final class ScreenshotTests: FixtureTestCase {
@@ -105,9 +105,9 @@ final class ScreenshotTests: FixtureTestCase {
             card.tap()
             settle(0.7)
         }
-        XCTAssertTrue(round.buttons["recap-another"].waitForExistence(timeout: 5))
+        XCTAssertEqual(progress(round), "7 done")
         settle(2)
-        shot("ax-06-recap")
+        shot("ax-06-play-session")
     }
 
     private func captureEveryScreen(_ appearance: String) {
@@ -153,7 +153,7 @@ final class ScreenshotTests: FixtureTestCase {
             shot("\(appearance)-\(String(format: "%02d", 8 + index))-play-drag-\(direction)")
         }
 
-        // The fixture round is at 4 of 10: seven more choices end it.
+        // Compare starts a new session: seven choices, and the pairs keep coming.
         let round = launch(appearance: appearance, screen: "play")
         let card = round.descendants(matching: .any)["card-a"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -162,9 +162,9 @@ final class ScreenshotTests: FixtureTestCase {
             card.tap()
             settle(0.7)
         }
-        XCTAssertTrue(round.buttons["recap-another"].waitForExistence(timeout: 5))
+        XCTAssertEqual(progress(round), "7 done")
         settle(2)
-        shot("\(appearance)-12-recap")
+        shot("\(appearance)-12-play-session")
 
         launch(appearance: appearance, screen: "quick")
         settle(3)

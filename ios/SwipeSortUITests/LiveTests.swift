@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Debug app against the local test server, end to end through the real bridge page: sign in
-/// with the stub Hardcover in the system sheet, wait for the import, play a round on "All read",
+/// with the stub Hardcover in the system sheet, wait for the import, play a session on "All read",
 /// tier something, check through a second session on the server that it all landed, then Trakt
 /// posters, an embedded web screen, and choices made while the server is down.
 ///
@@ -28,7 +28,7 @@ final class LiveTests: XCTestCase {
 
     // MARK: Tests (alphabetical order is run order; each starts from wherever the last left off)
 
-    /// Sign in with Hardcover, wait for "All read", play ten pairs, see the recap, tier the top
+    /// Sign in with Hardcover, wait for "All read", play ten pairs, see them counted, tier the top
     /// item S, and find the choices and the tier on the server.
     func test1SignInPlayAndTier() async throws {
         app.launch()
@@ -47,21 +47,22 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(element("card-a").waitForExistence(timeout: 20))
         await settle(2)
         snapshot("live-03-play")
-        // A fresh server starts at 1 of 10; a round left going carries on from where it was.
-        let first = Int(progress.split(separator: " ").first ?? "1") ?? 1
+        // Compare starts a new session, counted from zero, with no end.
+        XCTAssertEqual(progress, "0 done")
         let moves: [CGVector] = [CGVector(dx: -190, dy: 0), CGVector(dx: 190, dy: 0)]
         var swiped = 0
-        for index in (first - 1)..<10 {
+        for index in 0..<10 {
             XCTAssertTrue(element("card-a").waitForExistence(timeout: 10), "pair \(index + 1) never arrived")
             let start = progress
             swipe(moves[index % 2])
             swiped += 1
-            if index < 9 { try await waitFor { self.progress != start } }
+            try await waitFor { self.progress != start }
         }
-        XCTAssertTrue(app.buttons["recap-another"].waitForExistence(timeout: 15))
+        XCTAssertEqual(progress, "10 done")
+        XCTAssertTrue(element("card-a").waitForExistence(timeout: 10), "the session keeps going")
         await settle(1.5)
-        snapshot("live-04-recap")
-        app.buttons["recap-done"].tap()
+        snapshot("live-04-ten-done")
+        app.buttons["play-close"].tap()
 
         // Ranking, then Tiers: put the first ranked item in S.
         XCTAssertTrue(app.buttons["compare"].waitForExistence(timeout: 10))
@@ -183,9 +184,8 @@ final class LiveTests: XCTestCase {
             XCTAssertTrue(element("card-a").waitForExistence(timeout: 10), "offline pair \(index + 1) never arrived")
             let start = progress
             swipe(CGVector(dx: index.isMultiple(of: 2) ? -190 : 190, dy: 0))
-            try await waitFor(timeout: 10) { self.progress != start || self.app.buttons["recap-another"].exists }
+            try await waitFor(timeout: 10) { self.progress != start }
             made += 1
-            if app.buttons["recap-another"].exists { break }
         }
         snapshot("live-12-offline-play")
 
@@ -196,9 +196,9 @@ final class LiveTests: XCTestCase {
         try await waitFor(timeout: 60) { try await again.shelf(id).judgments >= before + made }
         let after = try await again.shelf(id).judgments
         XCTAssertGreaterThanOrEqual(after, before + made)
-        // Still a pair to answer (or the recap), not an empty round.
+        // Still a pair to answer, not an empty round.
         let tie = app.buttons["play-tie"]
-        try await waitFor(timeout: 10) { (tie.exists && tie.isEnabled) || self.app.buttons["recap-another"].exists }
+        try await waitFor(timeout: 10) { tie.exists && tie.isEnabled }
         await settle(1)
         snapshot("live-13-back-online")
     }

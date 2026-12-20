@@ -98,15 +98,15 @@ type ShelfView = {
   round: null | {
     goal: "continue" | "top" | "focus" | "quick";
     prompt: { a: string; b: string } | null;
-    count: number; choices: number; skips: number;       // count = prompts answered this round (of 10)
-    recap: { choices: number; skips: number; moved: number } | null;
+    count: number; choices: number; skips: number;       // count = prompts answered this session (rounds have no end)
+    recap: { choices: number; skips: number; moved: number } | null; // legacy: always null
     quick: string[]; quickIndex: number;
   };
-  roundLength: 10;
+  roundLength: 10;                                       // legacy, for builds before endless rounds
 };
 type Tier = "S" | "A" | "B" | "C" | "D" | "F";
 ```
 
 ## Fixtures
 
-`ios/SwipeSort/Fixtures/` holds `me.json`, `shelves.json` and one `shelf-<id>.json` per fixture pile in exactly these shapes. The fixture bridge answers calls from them and applies `dispatch` locally just enough for screens to move on (next pair from a fixed list, recap after 10).
+`ios/SwipeSort/Fixtures/` holds `me.json`, `shelves.json` and one `shelf-<id>.json` per fixture pile in exactly these shapes. The fixture bridge answers calls from them and applies `dispatch` locally just enough for screens to move on (next pair from a fixed list, endlessly).

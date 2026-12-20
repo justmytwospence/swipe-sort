@@ -117,18 +117,12 @@ struct Prompt: Codable, Hashable, Sendable {
 
 struct Round: Codable, Hashable, Sendable {
     enum Goal: String, Codable, Sendable { case `continue`, top, focus, quick }
-    struct Recap: Codable, Hashable, Sendable {
-        var choices: Int
-        var skips: Int
-        var moved: Int
-    }
     var goal: Goal
     var prompt: Prompt?
-    /// Prompts answered this round (of `ShelfView.roundLength`).
+    /// Prompts answered this session.
     var count: Int
     var choices: Int
     var skips: Int
-    var recap: Recap?
     var quick: [EntityKey]
     var quickIndex: Int
     /// A Continue round within one tier; absent from older pages.
@@ -160,7 +154,6 @@ struct ShelfView: Codable, Equatable, Sendable {
     var tierOrder: [EntityKey]
     var excluded: [EntityKey]
     var round: Round?
-    var roundLength: Int
 }
 
 // MARK: - Requests (encoding only)
@@ -212,7 +205,7 @@ struct RoundRequest: Codable, Hashable, Sendable {
     /// Continue only: compare just the items in this tier.
     var compareTier: Tier?
 
-    static let `continue` = RoundRequest(goal: .continue)
+    static let `continue` = RoundRequest(goal: .continue, fresh: true)
     /// A fresh round of pairs from one tier.
     static func within(_ tier: Tier) -> RoundRequest { RoundRequest(goal: .continue, fresh: true, compareTier: tier) }
     static let quick = RoundRequest(goal: .quick)

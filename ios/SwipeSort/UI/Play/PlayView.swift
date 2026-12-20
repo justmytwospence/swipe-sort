@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Play, full screen: the question, two cards to swipe between, and floating glass controls.
-/// Ten prompts make a round, then a recap. Quick tier shares the frame with one card and a tier pad.
+/// A round runs until you leave; the top bar counts what you did. Quick tier shares the frame with one card and a tier pad.
 struct PlayView: View {
     let session: AppModel.PlaySession
     @Environment(AppModel.self) private var model
@@ -67,45 +67,38 @@ struct PlayView: View {
     private func compare(_ view: ShelfView) -> some View {
         let round = view.round
         VStack(spacing: 0) {
-            topBar(progress: round.map { $0.recap == nil ? min($0.count + 1, view.roundLength) : view.roundLength } ?? 0, total: view.roundLength, fraction: round.map { $0.recap == nil ? Double($0.count) / Double(view.roundLength) : 1 } ?? 0)
-            if let recap = round?.recap {
-                RecapView(view: view, recap: recap, baseline: model.roundStartOrder[view.id], onAnother: { Task { await model.startRound(view.id, scopeTier.map(RoundRequest.within) ?? .continue) } }, onDone: { dismiss() })
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            } else {
-                // Compact, so the cards get the room.
-                VStack(spacing: 4) {
-                    Text(view.question)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .accessibilityAddTraits(.isHeader)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    if let scopeTier {
-                        Text("Comparing tier \(scopeTier.rawValue)")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("play-scope")
-                    } else if !typeSize.isAccessibilitySize {
-                        Text("Swipe toward your pick")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+            topBar(done: round?.count ?? 0)
+            // Compact, so the cards get the room.
+            VStack(spacing: 4) {
+                Text(view.question)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                if let scopeTier {
+                    Text("Comparing tier \(scopeTier.rawValue)")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("play-scope")
+                } else if !typeSize.isAccessibilitySize {
+                    Text("Swipe toward your pick")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 6)
-                ZStack {
-                    if view.round?.prompt == nil && view.round?.recap == nil {
-                        exhausted(view)
-                    }
-                    CardPairView(view: view, command: command, scoped: scopeTier != nil, onCommit: { prompt, outcome in record(prompt, outcome) }, onDetails: { details = $0 })
-                }
-                .frame(maxHeight: .infinity)
-                controls(view)
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+            ZStack {
+                if view.round?.prompt == nil {
+                    exhausted(view)
+                }
+                CardPairView(view: view, command: command, scoped: scopeTier != nil, onCommit: { prompt, outcome in record(prompt, outcome) }, onDetails: { details = $0 })
+            }
+            .frame(maxHeight: .infinity)
+            controls(view)
         }
-        .animation(.smooth(duration: 0.4), value: round?.recap != nil)
-        .sensoryFeedback(.success, trigger: round?.recap != nil) { _, finished in finished }
     }
 
     private func record(_ prompt: Prompt, _ outcome: PlayOutcome) {
@@ -127,7 +120,7 @@ struct PlayView: View {
             ContentUnavailableView("Add at least two \(view.copy.plural) to compare.", systemImage: "square.stack")
         } else {
             ContentUnavailableView {
-                Label("No More Pairs This Round", systemImage: "checkmark.circle")
+                Label("No More Pairs This Session", systemImage: "checkmark.circle")
             } actions: {
                 Button("See Pile") { dismiss() }
                     .buttonStyle(.glass)
@@ -138,24 +131,18 @@ struct PlayView: View {
 
     // MARK: Chrome
 
-    private func topBar(progress: Int, total: Int, fraction: Double) -> some View {
+    private func topBar(done: Int) -> some View {
         HandedTopBar(hand: model.handedness, close: { dismiss() }) {
-            VStack(spacing: 5) {
-                Text("\(progress) of \(total)")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .contentTransition(.numericText())
-                ProgressView(value: fraction)
-                    .progressViewStyle(.linear)
-                    .frame(width: 64)
-                    .tint(.accentColor)
-            }
+            Text("\(done) done")
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .contentTransition(.numericText())
             .padding(.horizontal, 18)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(progress) of \(total)")
+            .accessibilityLabel("\(done) done")
             .accessibilityIdentifier("play-progress")
-            .animation(.smooth, value: progress)
+            .animation(.smooth, value: done)
         } trailing: {
             // Balances the close button so the progress sits in the middle.
             Color.clear.frame(width: 48, height: 48)
@@ -275,11 +262,9 @@ struct PlayView: View {
                 model.notice = nil
             }
         case .compare:
-            // A finished, missing or quick round gets a fresh one; an unfinished one carries on.
-            if round == nil || round?.recap != nil || round?.goal == .quick || round?.prompt == nil {
+            // Opening Compare starts a new session; a Top or Focus round started from the pile carries on.
+            if round == nil || round?.goal == .quick || round?.goal == .continue || round?.prompt == nil {
                 await model.startRound(view.id, .continue)
-            } else {
-                model.noteRoundInProgress(view.id)
             }
         }
         started = true
@@ -287,7 +272,7 @@ struct PlayView: View {
 }
 
 /// What you can do with one item of the pair, from a long press on its card or the More menu:
-/// skip it for this round, see its details, set its tier (not in a round within a tier, where that
+/// skip it for this session, see its details, set its tier (not in a round within a tier, where that
 /// would retire the question) or exclude it. Each action checks the item is still on screen.
 struct PairItemActions: View {
     var shelfID: String
@@ -300,7 +285,7 @@ struct PairItemActions: View {
     private var onScreen: Bool { prompt.map { $0.a == entity.key || $0.b == entity.key } ?? false }
 
     var body: some View {
-        Button("Skip for This Round", systemImage: "forward") {
+        Button("Skip for This Session", systemImage: "forward") {
             guard let prompt, onScreen else { return }
             model.dispatch(shelfID, .skipSide(key: entity.key, other: entity.key == prompt.a ? prompt.b : prompt.a))
         }

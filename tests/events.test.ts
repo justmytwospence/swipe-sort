@@ -165,18 +165,17 @@ describe("evidence events", () => {
     expect(judgments(after)).toBe(2);
   });
 
-  it("ends a round after ten prompts with a recap and starts a fresh one", async () => {
+  it("keeps a round going past ten prompts, counting them, until a fresh one starts", async () => {
     const shelf = await create();
-    for (let i = 0; i < 9; i++) await judgeCurrent(shelf, i % 2 ? "a" : "b");
+    for (let i = 0; i < 11; i++) await judgeCurrent(shelf, i % 2 ? "a" : "b");
     const s = await load(shelf);
     const p = s.round.prompt as Prompt;
     const skip = await post(shelf, { actionId: randomUUID(), revision: s.shelf.revision, action: { t: "skip", a: p.a, b: p.b } });
     expect(skip.status).toBe(200);
     const done = await load(shelf);
-    expect(done.round.count).toBe(10);
-    expect(done.round.prompt).toBeNull();
-    expect(done.round.recap).toMatchObject({ choices: 9, skips: 1 });
-    expect(typeof done.round.recap.moved).toBe("number");
+    expect(done.round).toMatchObject({ count: 12, choices: 11, skips: 1, recap: null });
+    expect(done.round.prompt).not.toBeNull();
+    expect(done.round.seen).toHaveLength(10);
     const fresh = await call("POST", `/api/shelves/${shelf}/round`, { session, body: { goal: "continue", fresh: true } });
     expect(fresh.status).toBe(200);
     expect(fresh.body.round).toMatchObject({ goal: "continue", count: 0, recap: null });
@@ -282,12 +281,11 @@ describe("winner continuity metadata", () => {
     expect(fresh.body.round.winnerSide ?? null).toBeNull();
   });
 
-  it("keeps the winner through a ten-prompt round only for decisive answers and clears it at the recap", async () => {
+  it("keeps the winner for decisive answers and clears it in a fresh round", async () => {
     const shelf = await create();
     for (let i = 0; i < 9; i++) await judgeCurrent(shelf, "a");
     expect((await current(shelf)).winnerSide).toBe("a");
-    const last = await judgeCurrent(shelf, "b");
-    expect(last.res.body.round.recap).not.toBeNull();
+    await judgeCurrent(shelf, "b");
     expect((await current(shelf)).winnerSide).toBe("b");
     const next = await call("POST", `/api/shelves/${shelf}/round`, { session, body: { goal: "continue", fresh: true } });
     expect(next.body.round.winnerSide ?? null).toBeNull();
@@ -296,7 +294,7 @@ describe("winner continuity metadata", () => {
 
 describe("round transitions (pure)", () => {
   const base = () => ({ ...newRound({ goal: "continue", focus: null, topN: 3, startOrder: [] }), prompt: { a: "x", b: "y" } });
-  const step = (r: Round, action: Action, seq = r.stack.length + 1) => afterAction(r, seq, action, { a: "p", b: "q" }, () => 0);
+  const step = (r: Round, action: Action, seq = r.stack.length + 1) => afterAction(r, seq, action, { a: "p", b: "q" });
 
   it("initialises winnerSide as null and snapshots it explicitly", () => {
     const r = base();

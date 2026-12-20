@@ -291,12 +291,12 @@ export class FakeServer {
       const needsPrompt = answersPrompt(stored) || stored.t === "exclude" || stored.t === "restore";
       let candidate: Prompt | null = null;
       if (needsPrompt) {
-        const provisional = afterAction(this.round, seq, stored, null, () => 0);
+        const provisional = afterAction(this.round, seq, stored, null);
         if (!provisional.recap && provisional.goal !== "quick" && provisional.prompt === null) {
           candidate = promptAllowed(provisional, nextPrompt, activeAfter) ? nextPrompt : this.anyPrompt(provisional, activeAfter);
         }
       }
-      this.round = afterAction(this.round, seq, stored, candidate, () => 0);
+      this.round = afterAction(this.round, seq, stored, candidate);
     }
     return event;
   }

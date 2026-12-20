@@ -38,7 +38,6 @@ function setup(snap = withCovers(makeSnapshot())) {
     onExclude: vi.fn(),
     onTier: vi.fn(),
     onUndo: vi.fn(),
-    onAnother: vi.fn(),
     onEdit: vi.fn(),
     onRestoreView: vi.fn(),
     onPalette: vi.fn(),
