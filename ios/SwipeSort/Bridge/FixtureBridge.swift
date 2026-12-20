@@ -16,10 +16,14 @@ final class FixtureBridge: Bridge {
     /// Where each pile is in its list of pairs.
     private var cursor: [String: Int] = [:]
     private var pairs: [String: [Prompt]] = [:]
+    /// A round within a tier: its pairs and how far through them it is.
+    private var scoped: [String: [Prompt]] = [:]
+    private var scopedCursor: [String: Int] = [:]
 
     init(signedIn: Bool = true) {
         self.signedIn = signedIn
         me = Self.load("me")
+        if let hand = LaunchOptions.current.hand.flatMap(Handedness.init(rawValue:)) { me?.account.handedness = hand }
         // "Synced 2 hours ago", whenever the fixtures run.
         me?.connections.hardcover.lastSyncedAt = ISO8601DateFormatter().string(from: .now.addingTimeInterval(-2 * 3600))
         summaries = Self.load("shelves") ?? []
@@ -53,6 +57,22 @@ final class FixtureBridge: Bridge {
             return .bool(apply(id, action))
         case "startRound":
             let goal = Round.Goal(rawValue: args["request"]?["goal"]?.string ?? "continue") ?? .continue
+            if let tier = args["request"]?["compareTier"]?.string.flatMap(Tier.init(rawValue:)) {
+                guard let view = views[id] else { return .null }
+                let members = (view.order + view.unplaced).filter { view.tiers[$0] == tier }
+                guard members.count >= 2 else { throw BridgeError(code: "invalid", message: "Assign at least two items to this tier to compare.") }
+                // Every pair of the tier's members, in a fixed order.
+                var list: [Prompt] = []
+                for i in members.indices { for j in members.indices where j > i { list.append(Prompt(a: members[i], b: members[j])) } }
+                scoped[id] = list
+                scopedCursor[id] = 0
+                mutate(id, record: false) { view in
+                    view.round = Round(goal: .continue, prompt: nil, count: 0, choices: 0, skips: 0, recap: nil, quick: [], quickIndex: 0, compareTier: tier)
+                    view.round?.prompt = self.nextPair(id)
+                }
+                return .null
+            }
+            scoped[id] = nil
             mutate(id, record: false) { view in
                 if goal == .quick {
                     let untiered = (view.unplaced + view.order).filter { view.tiers[$0] == nil }
@@ -229,6 +249,12 @@ final class FixtureBridge: Bridge {
     // MARK: Pairs
 
     private func nextPair(_ id: String) -> Prompt? {
+        if let list = scoped[id] {
+            // Within a tier: each pair once, then none (the round ends early).
+            let index = scopedCursor[id, default: 0]
+            scopedCursor[id] = index + 1
+            return index < list.count ? list[index] : nil
+        }
         guard let list = pairs[id], !list.isEmpty else { return nil }
         let index = cursor[id, default: 0]
         cursor[id] = index + 1

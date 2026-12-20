@@ -131,6 +131,8 @@ struct Round: Codable, Hashable, Sendable {
     var recap: Recap?
     var quick: [EntityKey]
     var quickIndex: Int
+    /// A Continue round within one tier; absent from older pages.
+    var compareTier: Tier?
 }
 
 struct ShelfView: Codable, Equatable, Sendable {
@@ -207,8 +209,12 @@ struct RoundRequest: Codable, Hashable, Sendable {
     var focus: EntityKey?
     var topN: Int?
     var fresh: Bool?
+    /// Continue only: compare just the items in this tier.
+    var compareTier: Tier?
 
     static let `continue` = RoundRequest(goal: .continue)
+    /// A fresh round of pairs from one tier.
+    static func within(_ tier: Tier) -> RoundRequest { RoundRequest(goal: .continue, fresh: true, compareTier: tier) }
     static let quick = RoundRequest(goal: .quick)
     static func top(_ n: Int) -> RoundRequest { RoundRequest(goal: .top, topN: n) }
     static func focus(_ key: EntityKey) -> RoundRequest { RoundRequest(goal: .focus, focus: key) }

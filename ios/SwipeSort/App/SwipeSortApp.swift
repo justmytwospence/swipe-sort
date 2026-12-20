@@ -46,6 +46,8 @@ struct LaunchOptions {
     var dragPreview: String?
     /// Opens straight into a screen ("pile", "tiers", "suggested", "play", "quick", "account").
     var screen: String?
+    /// The fixture account's dominant hand ("left" or "right").
+    var hand: String?
 
     static let current: LaunchOptions = {
         let args = ProcessInfo.processInfo.arguments
@@ -59,6 +61,7 @@ struct LaunchOptions {
         options.signedOut = args.contains("-uiSignedOut")
         options.dragPreview = value("-uiDragPreview")
         options.screen = value("-uiScreen")
+        options.hand = value("-uiHand")
         return options
     }()
 }

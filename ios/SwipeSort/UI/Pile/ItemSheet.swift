@@ -5,6 +5,8 @@ import SwiftUI
 struct ItemSheet: View {
     var shelfID: String
     var entity: Entity
+    /// Off in a round within a tier: changing the tier there would retire the question.
+    var allowsTierEditing = true
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -47,21 +49,23 @@ struct ItemSheet: View {
                         }
                         .buttonStyle(.glassProminent)
 
-                        Menu {
-                            ForEach(Tier.allCases) { option in
-                                Button(option.rawValue) {
-                                    Haptics.play("select")
-                                    model.dispatch(shelfID, .tier(keys: [entity.key], tier: option, before: nil))
+                        if allowsTierEditing {
+                            Menu {
+                                ForEach(Tier.allCases) { option in
+                                    Button(option.rawValue) {
+                                        Haptics.play("select")
+                                        model.dispatch(shelfID, .tier(keys: [entity.key], tier: option, before: nil))
+                                    }
                                 }
+                                if tier != nil {
+                                    Button("No Tier") { model.dispatch(shelfID, .tier(keys: [entity.key], tier: nil, before: nil)) }
+                                }
+                            } label: {
+                                Label("Tier", systemImage: "square.3.layers.3d")
+                                    .frame(maxWidth: .infinity)
                             }
-                            if tier != nil {
-                                Button("No Tier") { model.dispatch(shelfID, .tier(keys: [entity.key], tier: nil, before: nil)) }
-                            }
-                        } label: {
-                            Label("Tier", systemImage: "square.3.layers.3d")
-                                .frame(maxWidth: .infinity)
+                            .buttonStyle(.glass)
                         }
-                        .buttonStyle(.glass)
                     }
                     .controlSize(.large)
 

@@ -10,8 +10,15 @@ struct PlayView: View {
     @State private var details: Entity?
     @State private var started = false
     @State private var command: PlayCommand?
+    /// Why a round within a tier couldn't start.
+    @State private var startError: String?
 
     private var view: ShelfView? { model.views[session.shelfID] }
+
+    /// The tier a round within one tier compares.
+    private var scopeTier: Tier? {
+        if case let .within(tier) = session.mode { tier } else { nil }
+    }
 
     var body: some View {
         ZStack {
@@ -22,6 +29,15 @@ struct PlayView: View {
                     Text(error)
                 } actions: {
                     Button("Close") { dismiss() }
+                        .buttonStyle(.glass)
+                }
+            } else if let startError {
+                ContentUnavailableView {
+                    Label("Couldn't Compare This Tier", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(startError)
+                } actions: {
+                    Button("Back to Tiers") { dismiss() }
                         .buttonStyle(.glass)
                 }
             } else if let view, started {
@@ -38,7 +54,7 @@ struct PlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { PlayBackdrop(view: view) }
         .sheet(item: $details) { entity in
-            ItemSheet(shelfID: session.shelfID, entity: entity)
+            ItemSheet(shelfID: session.shelfID, entity: entity, allowsTierEditing: scopeTier == nil)
         }
         .task { await begin() }
         .onDisappear { model.close(session.shelfID) }
@@ -53,7 +69,7 @@ struct PlayView: View {
         VStack(spacing: 0) {
             topBar(progress: round.map { $0.recap == nil ? min($0.count + 1, view.roundLength) : view.roundLength } ?? 0, total: view.roundLength, fraction: round.map { $0.recap == nil ? Double($0.count) / Double(view.roundLength) : 1 } ?? 0)
             if let recap = round?.recap {
-                RecapView(view: view, recap: recap, baseline: model.roundStartOrder[view.id], onAnother: { Task { await model.startRound(view.id, .continue) } }, onDone: { dismiss() })
+                RecapView(view: view, recap: recap, baseline: model.roundStartOrder[view.id], onAnother: { Task { await model.startRound(view.id, scopeTier.map(RoundRequest.within) ?? .continue) } }, onDone: { dismiss() })
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 // Compact, so the cards get the room.
@@ -65,7 +81,12 @@ struct PlayView: View {
                         .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    if !typeSize.isAccessibilitySize {
+                    if let scopeTier {
+                        Text("Comparing tier \(scopeTier.rawValue)")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("play-scope")
+                    } else if !typeSize.isAccessibilitySize {
                         Text("Swipe toward your pick")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -77,7 +98,7 @@ struct PlayView: View {
                     if view.round?.prompt == nil && view.round?.recap == nil {
                         exhausted(view)
                     }
-                    CardPairView(view: view, command: command, onCommit: { prompt, outcome in record(prompt, outcome) }, onDetails: { details = $0 })
+                    CardPairView(view: view, command: command, scoped: scopeTier != nil, onCommit: { prompt, outcome in record(prompt, outcome) }, onDetails: { details = $0 })
                 }
                 .frame(maxHeight: .infinity)
                 controls(view)
@@ -204,13 +225,7 @@ struct PlayView: View {
                     ForEach([prompt.a, prompt.b], id: \.self) { key in
                         if let entity = entities[key] {
                             Section(entity.name) {
-                                Button("Skip for This Round", systemImage: "forward") {
-                                    model.dispatch(view.id, .skipSide(key: key, other: key == prompt.a ? prompt.b : prompt.a))
-                                }
-                                Button("Details", systemImage: "info.circle") { details = entity }
-                                Button("Exclude from Pile", systemImage: "eye.slash", role: .destructive) {
-                                    model.dispatch(view.id, .exclude(keys: [key]))
-                                }
+                                PairItemActions(shelfID: view.id, entity: entity, allowsTier: scopeTier == nil, onDetails: { details = $0 })
                             }
                         }
                     }
@@ -253,6 +268,12 @@ struct PlayView: View {
         switch session.mode {
         case .quick:
             await model.startRound(view.id, .quick)
+        case let .within(tier):
+            // Always fresh, so the previous round's pair never shows first.
+            if !(await model.startRound(view.id, .within(tier))) {
+                startError = model.notice ?? "Couldn't start comparing this tier."
+                model.notice = nil
+            }
         case .compare:
             // A finished, missing or quick round gets a fresh one; an unfinished one carries on.
             if round == nil || round?.recap != nil || round?.goal == .quick || round?.prompt == nil {
@@ -262,6 +283,52 @@ struct PlayView: View {
             }
         }
         started = true
+    }
+}
+
+/// What you can do with one item of the pair, from a long press on its card or the More menu:
+/// skip it for this round, see its details, set its tier (not in a round within a tier, where that
+/// would retire the question) or exclude it. Each action checks the item is still on screen.
+struct PairItemActions: View {
+    var shelfID: String
+    var entity: Entity
+    var allowsTier: Bool
+    var onDetails: (Entity) -> Void
+    @Environment(AppModel.self) private var model
+
+    private var prompt: Prompt? { model.views[shelfID]?.round?.prompt }
+    private var onScreen: Bool { prompt.map { $0.a == entity.key || $0.b == entity.key } ?? false }
+
+    var body: some View {
+        Button("Skip for This Round", systemImage: "forward") {
+            guard let prompt, onScreen else { return }
+            model.dispatch(shelfID, .skipSide(key: entity.key, other: entity.key == prompt.a ? prompt.b : prompt.a))
+        }
+        Button("Details", systemImage: "info.circle") { onDetails(entity) }
+        if allowsTier {
+            let current = model.views[shelfID]?.tiers[entity.key]
+            Menu("Set Tier", systemImage: "square.3.layers.3d") {
+                ForEach(Tier.allCases) { tier in
+                    Button {
+                        guard onScreen, tier != current else { return }
+                        Haptics.play("select")
+                        model.dispatch(shelfID, .tier(keys: [entity.key], tier: tier, before: nil))
+                    } label: {
+                        if tier == current { Label(tier.rawValue, systemImage: "checkmark") } else { Text(tier.rawValue) }
+                    }
+                }
+                if current != nil {
+                    Button("No Tier") {
+                        guard onScreen else { return }
+                        model.dispatch(shelfID, .tier(keys: [entity.key], tier: nil, before: nil))
+                    }
+                }
+            }
+        }
+        Button("Exclude from Pile", systemImage: "eye.slash", role: .destructive) {
+            guard onScreen else { return }
+            model.dispatch(shelfID, .exclude(keys: [entity.key]))
+        }
     }
 }
 

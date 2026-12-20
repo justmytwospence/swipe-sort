@@ -35,6 +35,19 @@ final class ScreenshotTests: FixtureTestCase {
         settle(3)
         shot("ax-05-suggested")
 
+        launch(screen: "tiers", largeText: true)
+        settle(3)
+        shot("ax-05b-tiers")
+
+        let searching = launch(screen: "pile", largeText: true)
+        settle(2)
+        let search = searching.searchFields.firstMatch.exists ? searching.searchFields.firstMatch : searching.buttons["Search"].firstMatch
+        if search.exists {
+            search.tap()
+            settle(1.5)
+        }
+        shot("ax-05c-search")
+
         let round = launch(screen: "play", largeText: true)
         let card = round.descendants(matching: .any)["card-a"].firstMatch
         for _ in 0..<7 {
@@ -67,7 +80,12 @@ final class ScreenshotTests: FixtureTestCase {
         if cover.waitForExistence(timeout: 2) {
             cover.tap()
             settle(1.5)
-            shot("\(appearance)-05-item-sheet")
+            shot("\(appearance)-05-tier-picker")
+            if tiers.buttons["Details"].waitForExistence(timeout: 2) {
+                tiers.buttons["Details"].tap()
+                settle(1.5)
+                shot("\(appearance)-05b-item-sheet")
+            }
         }
 
         launch(appearance: appearance, screen: "suggested")
