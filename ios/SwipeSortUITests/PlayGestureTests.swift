@@ -115,6 +115,24 @@ final class PlayGestureTests: FixtureTestCase {
     }
 
     /// Drives a session slowly, for the screen recording (`xcrun simctl io … recordVideo`).
+    /// Quick tier moves on as soon as a tier is tapped, and taps in a row land on successive items.
+    func testQuickTierAdvancesOnTap() {
+        let app = launch(screen: "quick")
+        let card = { app.descendants(matching: .any)["quick-card"].firstMatch }
+        XCTAssertTrue(card().waitForExistence(timeout: 5))
+        settle(1)
+        var before = card().label
+        app.buttons["tier-B"].firstMatch.tap()
+        settle(0.5)
+        XCTAssertNotEqual(card().label, before, "a tier tap advances")
+        for _ in 0..<2 {
+            before = card().label
+            app.buttons["tier-C"].firstMatch.tap()
+            settle(0.5)
+            XCTAssertNotEqual(card().label, before, "each tap lands on the next item")
+        }
+    }
+
     func testRecordRound() {
         let app = launch(screen: "play")
         XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))

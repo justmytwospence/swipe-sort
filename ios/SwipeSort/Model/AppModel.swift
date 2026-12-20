@@ -282,12 +282,18 @@ final class AppModel {
     }
 
     func dispatch(_ id: String, _ action: Action) {
-        Task {
-            await run {
-                let accepted = try await self.bridge.dispatch(id, action)
-                if !accepted { self.notice = "That change couldn't be saved." }
-            }
+        Task { await send(id, action) }
+    }
+
+    /// Like `dispatch`, but awaited: whether the page accepted the action.
+    @discardableResult
+    func send(_ id: String, _ action: Action) async -> Bool {
+        var accepted = false
+        await run {
+            accepted = try await self.bridge.dispatch(id, action)
+            if !accepted { self.notice = "That change couldn't be saved." }
         }
+        return accepted
     }
 
     /// Whether the round started; a failure is in `notice`.
@@ -296,8 +302,10 @@ final class AppModel {
         return await run { try await self.bridge.startRound(id, request) }
     }
 
-    func quickSkip(_ id: String) {
-        Task { await run { try await self.bridge.quickSkip(id) } }
+    /// Whether the page moved past the current item; a failure is in `notice`.
+    @discardableResult
+    func quickSkip(_ id: String) async -> Bool {
+        await run { try await self.bridge.quickSkip(id) }
     }
 
     func undo(_ id: String) {
