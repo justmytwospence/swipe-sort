@@ -81,10 +81,14 @@ beforeEach(() => {
   replies = () => null;
   route = () => null;
   localStorage.clear();
+  // A pile from an earlier test may still be saving: its late writes must not land on this test's server.
+  const firstId = n + 1;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
+      const earlier = /^\/api\/shelves\/pile-(\d+)\//.exec(url.pathname);
+      if (earlier && Number(earlier[1]) < firstId) return json(404, { error: "not_found", message: "Gone" });
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       sent.push({ url: url.pathname, method, body });
