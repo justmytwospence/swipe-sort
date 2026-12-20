@@ -9,6 +9,7 @@ struct AccountView: View {
     @State private var name = ""
     @State private var confirmSignOut = false
     @State private var web: WebDestination?
+    @State private var pendingHand: Handedness?
 
     var body: some View {
         NavigationStack {
@@ -51,6 +52,23 @@ struct AccountView: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
+                }
+
+                if model.me != nil {
+                    Section {
+                        Picker("Dominant Hand", selection: Binding(get: { pendingHand ?? model.handedness }, set: { hand in
+                            pendingHand = hand
+                            Task { await model.setHandedness(hand); pendingHand = nil }
+                        })) {
+                            ForEach(Handedness.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("handedness")
+                    } header: {
+                        Text("Dominant Hand")
+                    } footer: {
+                        Text("Puts the close button on that side in Compare and Quick Tier.")
+                    }
                 }
 
                 Section {

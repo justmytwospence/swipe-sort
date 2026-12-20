@@ -8,7 +8,7 @@
 
 import { useEffect } from "react";
 import { ApiError, get, OfflineError, patch, post } from "@/client/api";
-import { autoSync, currentMe, forgetMe, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
+import { autoSync, currentMe, forgetMe, handednessOf, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
 import { postNative } from "@/client/native";
 import { PasskeyError, runPasskey, type PasskeyPurpose } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
@@ -25,7 +25,7 @@ export const BRIDGE_VERSION = 1;
 
 export type WireConnection = { available: boolean; state: Connection["state"]; username: string | null; lastSyncedAt: string | null };
 export type WireMe = {
-  account: { id: string; username: string; displayName: string | null; recentAuth: boolean };
+  account: { id: string; username: string; displayName: string | null; handedness: "left" | "right"; recentAuth: boolean };
   connections: { hardcover: WireConnection; trakt: WireConnection };
   passkeys: { id: string; createdAt: string; lastUsedAt: string | null }[];
 };
@@ -87,7 +87,7 @@ const connection = (c: Connection | undefined): WireConnection => ({
 
 export function toMe(me: Me): WireMe {
   return {
-    account: { id: me.account.id, username: me.account.username, displayName: me.account.displayName ?? null, recentAuth: !!me.account.recentAuth },
+    account: { id: me.account.id, username: me.account.username, displayName: me.account.displayName ?? null, handedness: handednessOf(me), recentAuth: !!me.account.recentAuth },
     connections: { hardcover: connection(me.connections?.hardcover), trakt: connection(me.connections?.trakt) },
     passkeys: (me.passkeys ?? []).map((p) => ({ id: p.id, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt ?? null })),
   };
@@ -401,6 +401,13 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
     if (args.name !== null && typeof args.name !== "string") throw new BridgeError("bad_request", "name must be a string or null.");
     const displayName = typeof args.name === "string" ? args.name.trim() || null : null;
     await patch<{ displayName: string | null }>("/api/account", { displayName });
+    await loadMe(true);
+    return null;
+  },
+
+  async setHandedness(args) {
+    if (args.handedness !== "left" && args.handedness !== "right") throw new BridgeError("bad_request", "handedness must be \"left\" or \"right\".");
+    await patch<{ handedness: "left" | "right" }>("/api/account", { handedness: args.handedness });
     await loadMe(true);
     return null;
   },

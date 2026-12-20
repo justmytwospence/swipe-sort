@@ -128,6 +128,10 @@ extension Bridge {
     func setDisplayName(_ name: String?) async throws {
         _ = try await call("setDisplayName", ["name": name.map(JSON.string) ?? .null])
     }
+
+    func setHandedness(_ hand: Handedness) async throws {
+        _ = try await call("setHandedness", ["handedness": .string(hand.rawValue)])
+    }
 }
 
 // MARK: - Pushes

@@ -9,6 +9,7 @@ import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
+import { handednessOf, useMe } from "@/client/library";
 import { DRAG_INSTRUCTIONS, isDragActive, setDragActive } from "./dragState";
 import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
@@ -640,6 +641,7 @@ function Suggested(p: TiersProps) {
 // ------------------------------------------------------------------ Quick tier
 
 export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: ShelfSnapshot; onTier: (k: EntityKey, t: Tier) => void; onSkip: () => void; onUndo: () => void; onDone: () => void }) {
+  const hand = handednessOf(useMe());
   const r = snap.round!;
   const copy = useCopy(snap);
   const queue = r.quick.filter((k) => snap.entities.has(k) && !snap.state.excluded.has(k));
@@ -684,8 +686,8 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
 
   return (
     <div className="play quick">
-      <header className="play-top">
-        <button className="btn quiet icon" onClick={onDone} aria-label="Done (Escape)" title="Done (Esc)">
+      <header className="play-top handed" data-hand={hand}>
+        <button className="btn quiet icon play-close" onClick={onDone} aria-label="Done (Escape)" title="Done (Esc)">
           <X size={20} />
         </button>
         <div className="play-where">

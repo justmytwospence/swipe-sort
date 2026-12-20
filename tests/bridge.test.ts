@@ -95,6 +95,10 @@ beforeEach(() => {
       if (url.pathname === "/api/shelves" && method === "GET") return json(200, { shelves: [SUMMARY] });
       if (url.pathname === "/api/logout") return json(200, {});
       if (url.pathname === "/api/account" && method === "PATCH") {
+        if ("handedness" in body) {
+          me = makeMe({ handedness: body.handedness });
+          return json(200, { handedness: body.handedness });
+        }
         me = makeMe({ displayName: body.displayName });
         return json(200, { displayName: body.displayName });
       }
@@ -152,7 +156,7 @@ describe("the page", () => {
     expect(pushes("me")[0]).toEqual({
       type: "me",
       me: {
-        account: { id: ACCOUNT, username: "reader", displayName: null, recentAuth: true },
+        account: { id: ACCOUNT, username: "reader", displayName: null, handedness: "right", recentAuth: true },
         connections: {
           hardcover: { available: true, state: "connected", username: "reader", lastSyncedAt: SYNCED },
           trakt: { available: true, state: "none", username: null, lastSyncedAt: null },
@@ -204,6 +208,15 @@ describe("account calls", () => {
     await call("setDisplayName", { name: null });
     expect(sent.filter((s) => s.method === "PATCH").at(-1)?.body).toEqual({ displayName: null });
     await expect(call("setDisplayName", { name: 3 })).rejects.toMatchObject({ code: "bad_request" });
+  });
+
+  it("setHandedness: saves left or right and pushes it; anything else is a bad request", async () => {
+    await start();
+    expect(await call("setHandedness", { handedness: "left" })).toBeNull();
+    expect(sent.find((s) => s.method === "PATCH")?.body).toEqual({ handedness: "left" });
+    await vi.waitFor(() => expect((pushes("me").at(-1)?.me as { account: { handedness: string } }).account.handedness).toBe("left"));
+    await expect(call("setHandedness", { handedness: "up" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(call("setHandedness", {})).rejects.toMatchObject({ code: "bad_request" });
   });
 
   it("passkey: ok, cancelled or the error code, and the account reloads after a success", async () => {

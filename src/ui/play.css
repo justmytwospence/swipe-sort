@@ -26,6 +26,26 @@
 .play-top > :first-child {
   justify-self: start;
 }
+/* Compare and Quick tier: the close button sits in the corner of the hand that holds the phone,
+   the other controls in the opposite corner. */
+.play-top.handed > .play-close,
+.play-top.handed > .play-where,
+.play-top.handed > .play-top-r {
+  grid-row: 1;
+}
+.play-top.handed > .play-where {
+  grid-column: 2;
+}
+.play-top.handed[data-hand="left"] > .play-close,
+.play-top.handed[data-hand="right"] > .play-top-r {
+  grid-column: 1;
+  justify-self: start;
+}
+.play-top.handed[data-hand="right"] > .play-close,
+.play-top.handed[data-hand="left"] > .play-top-r {
+  grid-column: 3;
+  justify-self: end;
+}
 .play-top .wordmark {
   padding: 4px 8px;
 }
