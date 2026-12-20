@@ -90,6 +90,18 @@ export function reloadLibrary(): Promise<void> {
   return lib.loading;
 }
 
+export const booksSnapshot = () => lib.state;
+export const mediaSnapshot = (unit: MediaUnit, importId?: string | null) => media.states.get(mediaKeyFor(unit, importId)) ?? EMPTY_MEDIA;
+
+export function onLibraryChange(listener: () => void): () => void {
+  lib.listeners.add(listener);
+  media.listeners.add(listener);
+  return () => {
+    lib.listeners.delete(listener);
+    media.listeners.delete(listener);
+  };
+}
+
 export function useLibrary() {
   const state = useSyncExternalStore(
     (fn) => {

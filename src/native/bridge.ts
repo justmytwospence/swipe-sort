@@ -8,7 +8,7 @@
 
 import { useEffect } from "react";
 import { ApiError, get, OfflineError, patch, post } from "@/client/api";
-import { autoSync, currentMe, forgetMe, handednessOf, loadMe, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
+import { autoSync, currentMe, forgetMe, handednessOf, loadMe, onLibraryChange, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
 import { postNative } from "@/client/native";
 import { PasskeyError, runPasskey, type PasskeyPurpose } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
@@ -18,6 +18,7 @@ import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } fr
 import { onTraktSyncChange, runTraktSync, traktAutoSync, traktSyncState } from "@/client/trakt";
 import { Action, ROUND_LENGTH, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
 import { copyForUnit } from "@/ui/copy";
+import { libraryPage, libraryDetail, updateBooks } from "./library";
 
 export const BRIDGE_VERSION = 1;
 
@@ -335,6 +336,10 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
     return shelfStore(id).dispatch(parsed.data);
   },
 
+  libraryPage,
+  libraryDetail,
+  updateBooks,
+
   async startRound(args) {
     const id = idOf(args);
     const parsed = RoundRequest.safeParse(args.request);
@@ -438,7 +443,9 @@ export function installBridge(): () => void {
   const state: BridgeState = { open: new Map(), pushShelves: false, last: new Map(), account: null, syncing: false, teardown: [] };
   bridge = state;
 
+  let libraryRevision = 0;
   state.teardown.push(
+    onLibraryChange(() => push({ type: "libraryChanged", revision: ++libraryRevision }, "library")),
     onMeChange(() => {
       const me = currentMe();
       const id = me?.account.id ?? null;
