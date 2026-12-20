@@ -33,9 +33,12 @@ aac-touchid run \
   --env MATCH_PASSWORD=bw://ios-certificates \
   --agent "pi · ios" --reason "update match certificates" -- \
   bash -c 'f=$(mktemp); trap "rm -f $f" EXIT
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=fastlane GIT_AUTHOR_EMAIL=github@spencerboucher.com GIT_COMMITTER_NAME=fastlane GIT_COMMITTER_EMAIL=github@spencerboucher.com
     python3 -c "import base64,json,os,sys; json.dump({\"key_id\": os.environ[\"ASC_KEY_ID\"], \"issuer_id\": \"1f179d90-01fd-42a6-8768-8347b9094710\", \"key\": base64.b64decode(os.environ[\"ASC_KEY_P8\"]).decode()}, open(sys.argv[1], \"w\"))" "$f"
     bundle exec fastlane match appstore --api_key_path "$f" --app_identifier "<every bundle ID of every app>"'
 ```
+
+`GIT_CONFIG_GLOBAL=/dev/null` keeps your global git hooks (commit-message style, publish guard) off match's own commits to the certificates repo; with them, its commit fails and nothing reaches the repo even though Apple already made the certificate. Afterwards check that `git ls-remote git@github.com:justmytwospence/ios-certificates.git` shows a new commit.
 
 Pass every bundle ID of every app (swipe-sort's and firsttracks' Matchfiles together), since all apps share the one certificate. Never run `match nuke`: it revokes the certificate every app signs with.
 
