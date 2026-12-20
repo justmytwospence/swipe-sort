@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { replay, undoTarget, type ShelfState } from "@/domain/events";
-import { afterAction, answersPrompt, movedCount, promptAllowed, undoRound } from "@/domain/round";
+import { afterAction, answersPrompt, eligibleForRound, movedCount, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
 import type { Action, Entity, EntityKey, Projection, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
 import { place, placementTargets } from "@/engine/placement";
 import type { ShelfPayload } from "@/server/shelves";
@@ -178,7 +178,7 @@ class ShelfStore {
       seeds: Object.entries(this.payload.seeds),
       events: this.events,
       topN: r?.topN ?? this.projection?.topN ?? 10,
-      round: withPrompt && r ? { goal: r.goal, focus: r.focus, topN: r.topN, count: r.count, seen: r.seen, skippedSides: r.skippedSides, recent: r.recent, winnerSide: r.winnerSide ?? null, recap: r.recap } : null,
+      round: withPrompt && r ? { goal: r.goal, focus: r.focus, topN: r.topN, count: r.count, seen: r.seen, skippedSides: r.skippedSides, recent: r.recent, winnerSide: r.winnerSide ?? null, recap: r.recap, compareTier: r.compareTier ?? null } : null,
       warm: this.projection ? Object.values(this.projection.estimates).map((e) => [e.key, e.mean]) : null,
     };
     if (this.worker) this.worker.postMessage(req);
@@ -197,8 +197,8 @@ class ShelfStore {
       this.appliedCompute = res.id;
     }
     if (res.phase === "plan" && res.id === this.promptFor && this.round) {
-      const active = new Set(this.activeKeys());
-      this.round = { ...this.round, prompt: promptAllowed(this.round, res.prompt, active) ? res.prompt : null };
+      const eligible = eligibleForRound(this.round, this.activeKeys(), this.state.tiers);
+      this.round = { ...this.round, prompt: promptAllowed(this.round, res.prompt, eligible) ? res.prompt : null };
       this.thinking = false;
       const waiting = this.queue.find((q) => q.awaitingPrompt);
       if (waiting) {
@@ -232,7 +232,7 @@ class ShelfStore {
       action = { ...action, order, targets: placementTargets(order, action.keys, means) };
     }
     const seq = ++this.localSeq;
-    const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore";
+    const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore" || tierRetiresPrompt(this.round, action);
     const startOrder = this.round.startOrder;
     const endOrder = this.projection?.order ?? [];
     const next = afterAction(this.round, seq, action, null, () => movedCount(startOrder, endOrder));

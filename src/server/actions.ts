@@ -3,7 +3,7 @@ import { db, type Queryable } from "./db";
 import { HttpError } from "./http";
 import { defaultTopN, projection, projectContext, shelfContext, type ShelfContext } from "./shelves";
 import { undoTarget } from "@/domain/events";
-import { afterAction, answersPrompt, matchesPrompt, movedCount, newRound, promptAllowed, undoRound } from "@/domain/round";
+import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, movedCount, newRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
 import type { Action, ActionRequest, EntityKey, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
 import { project } from "@/engine/project";
 import { place, placementTargets } from "@/engine/placement";
@@ -29,6 +29,7 @@ export function serverPrompt(ctx: ShelfContext, round: Round): Prompt | null {
     topN: round.topN,
     round,
     seed: scheduleSeed(ctx.shelf.revision, round.count, ctx.shelf.id),
+    eligibleKeys: round.compareTier ? eligibleForRound(round, ctx.active, ctx.state.tiers) : undefined,
   });
 }
 
@@ -40,17 +41,36 @@ export async function startRound(owner: string, shelfId: string, req: RoundReque
       await saveRound(tx, owner, shelfId, round);
       return round;
     }
-    if (!req.fresh && ctx.round && ctx.round.goal === req.goal && (req.goal !== "focus" || ctx.round.focus === req.focus) && !ctx.round.recap) return ctx.round;
+    const compareTier = req.goal === "continue" ? req.compareTier ?? null : null;
+    if (!req.fresh && ctx.round && ctx.round.goal === req.goal && (req.goal !== "focus" || ctx.round.focus === req.focus) && (ctx.round.compareTier ?? null) === compareTier && !ctx.round.recap) return ctx.round;
     const active = new Set(ctx.active);
     if (req.goal === "focus" && (!req.focus || !active.has(req.focus))) throw new HttpError(422, "invalid", "That item is not available to compare in this pile.");
+    if (compareTier && eligibleForRound({ compareTier }, ctx.active, ctx.state.tiers).size < 2) throw new HttpError(422, "invalid", "Assign at least two items to this tier to compare.");
     const p = await projection(ctx, tx);
     const topN = Math.max(1, Math.min(req.topN ?? defaultTopN(ctx.shelf.config, ctx.active.length), Math.max(1, ctx.active.length - 1)));
     const untiered = [...p.order, ...p.unplaced].filter((k) => active.has(k) && !ctx.state.tiers.has(k));
     const tiered = [...p.order, ...p.unplaced].filter((k) => active.has(k) && ctx.state.tiers.has(k));
-    const round = newRound({ goal: req.goal, focus: req.goal === "focus" ? req.focus ?? null : null, topN, startOrder: p.order, quick: req.goal === "quick" ? [...untiered, ...tiered] : [] });
+    const round = newRound({ goal: req.goal, focus: req.goal === "focus" ? req.focus ?? null : null, topN, startOrder: p.order, quick: req.goal === "quick" ? [...untiered, ...tiered] : [], compareTier });
     round.prompt = serverPrompt(ctx, round);
     await saveRound(tx, owner, shelfId, round);
     return round;
+  });
+}
+
+/**
+ * A round within a tier whose current pair has left that tier (changed elsewhere since): replace
+ * the pair, under the round's lock, without counting a question.
+ */
+export async function repairScopedPrompt(owner: string, shelfId: string): Promise<Round | null> {
+  return db().transaction(async (tx) => {
+    const ctx = await shelfContext(owner, shelfId, tx, { lock: true });
+    const round = ctx.round;
+    if (!round?.compareTier || !round.prompt) return round;
+    if (promptAllowed(round, round.prompt, eligibleForRound(round, ctx.active, ctx.state.tiers))) return round;
+    const repaired: Round = { ...round, prompt: null };
+    repaired.prompt = serverPrompt(ctx, repaired);
+    await saveRound(tx, owner, shelfId, repaired);
+    return repaired;
   });
 }
 
@@ -118,18 +138,18 @@ export async function append(owner: string, shelfId: string, req: ActionRequest)
     const { replay } = await import("@/domain/events");
     after.state = replay(after.events);
     after.active = ctx.entities.map((e) => e.key).filter((k) => !after.state.excluded.has(k));
-    const activeAfter = new Set(after.active);
+    const eligibleAfter = (r: Round) => eligibleForRound(r, after.active, after.state.tiers);
 
     if (action.t === "undo") {
       round = undoRound(round, action.ref!);
-      if (round.prompt && !promptAllowed({ ...round, seen: round.seen }, round.prompt, activeAfter)) round = { ...round, prompt: serverPrompt(after, round) };
+      if (round.prompt && !promptAllowed(round, round.prompt, eligibleAfter(round))) round = { ...round, prompt: serverPrompt(after, round) };
     } else {
-      const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore";
+      const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore" || tierRetiresPrompt(round, action);
       let candidate: Prompt | null = null;
       if (needsPrompt) {
         const provisional = afterAction(round, seq, action, null, () => 0);
         if (!provisional.recap && provisional.goal !== "quick" && provisional.prompt === null) {
-          candidate = promptAllowed(provisional, req.nextPrompt ?? null, activeAfter) ? req.nextPrompt! : serverPrompt(after, provisional);
+          candidate = promptAllowed(provisional, req.nextPrompt ?? null, eligibleAfter(provisional)) ? req.nextPrompt! : serverPrompt(after, provisional);
         }
       }
       round = afterAction(round, seq, action, candidate, () => {

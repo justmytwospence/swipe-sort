@@ -251,6 +251,19 @@ describe("winner continuity", () => {
     expect(noRecent).not.toBeNull();
   });
 
+  it("within a tier: asks only eligible pairs, and drops a winner outside it", () => {
+    const eligibleKeys = new Set(["b:3", "b:4", "b:5"]);
+    for (let i = 0; i < 12; i++) {
+      const q = next(args({ seed: i, eligibleKeys }))!;
+      expect(eligibleKeys.has(q.a) && eligibleKeys.has(q.b)).toBe(true);
+    }
+    expect(next(args({ eligibleKeys: new Set(["b:3"]) }))).toBeNull();
+    const two = next(args({ eligibleKeys: new Set(["b:3", "b:4"]) }))!;
+    expect([two.a, two.b].sort()).toEqual(["b:3", "b:4"]);
+    expect(next(args({ eligibleKeys: new Set(["b:3", "b:4"]), round: { seen: [pairId("b:1", "b:2"), pairId("b:3", "b:4")] } }))).toBeNull();
+    expect(next(args({ eligibleKeys: new Set(["b:3", "b:4", "b:5"]), round: { skippedSides: ["b:3", "b:4"] } }))).toBeNull();
+  });
+
   it("only Continue retains a winner", () => {
     const top = next(args({ goal: "top" }))!;
     expect([top.a, top.b]).not.toContain("b:1");

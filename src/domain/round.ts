@@ -1,14 +1,15 @@
 // Session ("round") transitions shared by server and client. A round is ten prompts toward one goal.
 
 import { pairId } from "./events";
-import type { Action, EntityKey, Goal, Prompt, Round, RoundSnapshot } from "./types";
+import type { Action, EntityKey, Goal, Prompt, Round, RoundSnapshot, Tier } from "./types";
 import { ROUND_LENGTH } from "./types";
 
 const STACK_LIMIT = 100;
 
-export function newRound(args: { goal: Goal; focus: EntityKey | null; topN: number; startOrder: EntityKey[]; quick?: EntityKey[] }): Round {
+export function newRound(args: { goal: Goal; focus: EntityKey | null; topN: number; startOrder: EntityKey[]; quick?: EntityKey[]; compareTier?: Tier | null }): Round {
   return {
     goal: args.goal,
+    compareTier: args.goal === "continue" ? args.compareTier ?? null : null,
     focus: args.focus,
     topN: args.topN,
     prompt: null,
@@ -31,7 +32,17 @@ export function snapshot(r: Round): RoundSnapshot {
   return { prompt: r.prompt, count: r.count, choices: r.choices, skips: r.skips, seen: r.seen, skippedSides: r.skippedSides, recent: r.recent, winnerSide: r.winnerSide ?? null, quickIndex: r.quickIndex };
 }
 
-/** Whether `p` may be asked now: distinct, active, not skipped, not already asked this round. */
+/**
+ * The items this round may ask about: the active ones, and in a round within a tier only those you
+ * put in that tier (by hand, never a suggestion).
+ */
+export function eligibleForRound(r: Pick<Round, "compareTier">, active: Iterable<EntityKey>, tiers: ReadonlyMap<EntityKey, Tier>): Set<EntityKey> {
+  const out = new Set<EntityKey>();
+  for (const k of active) if (!r.compareTier || tiers.get(k) === r.compareTier) out.add(k);
+  return out;
+}
+
+/** Whether `p` may be asked now: distinct, eligible (`eligibleForRound`), not skipped, not already asked this round. */
 export function promptAllowed(r: Round, p: Prompt | null | undefined, active: Set<EntityKey>): p is Prompt {
   if (!p || p.a === p.b) return false;
   if (!active.has(p.a) || !active.has(p.b)) return false;
@@ -85,11 +96,19 @@ export function afterAction(r0: Round, seq: number, action: Action, nextPrompt: 
       break;
     case "tier":
       if (r0.goal === "quick" && action.keys.length === 1 && action.keys[0] === r0.quick[r0.quickIndex]) r.quickIndex = r0.quickIndex + 1;
+      // Within a tier, moving one of the pair out of it retires the question without counting it.
+      if (tierRetiresPrompt(r0, action)) r.prompt = nextPrompt;
       break;
     default:
       break;
   }
   return r;
+}
+
+/** Whether a tier change takes one of the current pair out of the round's tier. */
+export function tierRetiresPrompt(r: Round, action: Action): boolean {
+  if (action.t !== "tier" || !r.compareTier || !r.prompt || action.tier === r.compareTier) return false;
+  return action.keys.includes(r.prompt.a) || action.keys.includes(r.prompt.b);
 }
 
 /** Restore the round to before `seq` when that action is the latest one recorded in this round. */

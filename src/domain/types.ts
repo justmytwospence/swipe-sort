@@ -321,6 +321,8 @@ export type Round = {
   /** Ranking (keys) at round start, for the recap. */
   startOrder: EntityKey[];
   recap: { choices: number; skips: number; moved: number } | null;
+  /** Continue within one tier: only pairs of items you put in this tier. Absent in older rounds. */
+  compareTier?: Tier | null;
   /** Quick tier queue and cursor. */
   quick: EntityKey[];
   quickIndex: number;
@@ -338,8 +340,11 @@ export const RoundRequest = z
     fresh: z.boolean().optional(),
     /** Quick tier: advance the cursor (skip) without declaring a tier. */
     quickIndex: z.number().int().min(0).optional(),
+    /** Continue only: compare just the items in this tier (the rest of the pile still learns from it). */
+    compareTier: TierValue.optional(),
   })
-  .strict();
+  .strict()
+  .refine((r) => !r.compareTier || r.goal === "continue", { message: "compareTier needs the continue goal", path: ["compareTier"] });
 export type RoundRequest = z.infer<typeof RoundRequest>;
 
 export const ActionRequest = z

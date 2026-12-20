@@ -31,6 +31,8 @@ export type ScheduleArgs = {
   topN: number;
   round: { count: number; seen: string[]; skippedSides: EntityKey[]; recent: EntityKey[]; winnerSide?: "a" | "b" | null };
   seed: number;
+  /** Only these may be asked about (a round within one tier); the fit still spans every key. */
+  eligibleKeys?: ReadonlySet<EntityKey>;
 };
 
 const entropy = (p: [number, number, number]) => {
@@ -78,7 +80,8 @@ export function next(args: ScheduleArgs): Prompt | null {
   const { keys, fit, counts, round } = args;
   const rand = rng(args.seed);
   const skipped = new Set(round.skippedSides);
-  const eligible = keys.map((_, i) => i).filter((i) => !skipped.has(keys[i]));
+  const allowed = (i: number) => !skipped.has(keys[i]) && (!args.eligibleKeys || args.eligibleKeys.has(keys[i]));
+  const eligible = keys.map((_, i) => i).filter(allowed);
   if (eligible.length < 2) return null;
   const seen = new Set(round.seen);
   const ok = (i: number, j: number) => i !== j && !seen.has(pairId(keys[i], keys[j]));
@@ -89,7 +92,7 @@ export function next(args: ScheduleArgs): Prompt | null {
   let winnerIdx = -1;
   if (args.goal === "continue" && round.winnerSide && round.recent.length === 2) {
     const i = keys.indexOf(round.recent[round.winnerSide === "a" ? 0 : 1]);
-    if (i >= 0 && !skipped.has(keys[i])) winnerIdx = i;
+    if (i >= 0 && allowed(i)) winnerIdx = i;
   }
   const challengers: number[] = [];
   if (winnerIdx >= 0) {
