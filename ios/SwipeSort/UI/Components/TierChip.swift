@@ -59,13 +59,13 @@ struct FlowLayout: Layout {
     }
 }
 
-/// The two bars of the SwipeSort mark (src/app/icon.svg) and the name beside them.
+/// The ranked-list SwipeSort mark and the name beside it.
 struct Wordmark: View {
     var size: CGFloat = 28
 
     var body: some View {
         HStack(spacing: size * 0.32) {
-            BarsMark()
+            SortMark()
                 .frame(width: size * 0.95, height: size * 0.95)
             Text("SwipeSort")
                 .font(.system(size: size, weight: .bold))
@@ -77,16 +77,17 @@ struct Wordmark: View {
     }
 }
 
-struct BarsMark: View {
+struct SortMark: View {
     var body: some View {
-        GeometryReader { proxy in
-            let unit = proxy.size.width / 14
-            HStack(alignment: .bottom, spacing: unit * 3) {
-                RoundedRectangle(cornerRadius: unit).frame(width: unit * 5, height: unit * 14)
-                RoundedRectangle(cornerRadius: unit).frame(width: unit * 5, height: unit * 10)
+        Canvas { context, size in
+            let unit = min(size.width, size.height) / 100
+            for (y, width) in [(28.0, 49.0), (50, 34), (72, 19)] {
+                context.fill(Path(ellipseIn: CGRect(x: 16 * unit, y: (y - 6) * unit, width: 12 * unit, height: 12 * unit)), with: .foreground)
+                context.fill(Path(roundedRect: CGRect(x: 35 * unit, y: (y - 6) * unit, width: width * unit, height: 12 * unit), cornerRadius: 6 * unit), with: .foreground)
             }
-            .foregroundStyle(.tint)
         }
+        .foregroundStyle(.tint)
         .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 }

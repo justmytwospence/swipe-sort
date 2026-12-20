@@ -3,7 +3,7 @@
  * signed-in view, /api/* and /share/* can never be served from here, and a deploy can never leave a
  * stale app behind (navigations always go to the network; /_next assets are content-hashed and
  * left to the browser). Bump VERSION to drop the cache. */
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE = "swipesort-static-" + VERSION;
 const OFFLINE = "/offline.html";
 const PRECACHE = [OFFLINE, "/icons/icon-192.png", "/icons/icon-512.png"];
