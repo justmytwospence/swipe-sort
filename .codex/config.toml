@@ -1,0 +1,7 @@
+# MCP servers this project uses (Claude Code and Pi read .mcp.json).
+[mcp_servers.mobile]
+command = "npx"
+args = ["--prefix", "/tmp", "-y", "@mobilenext/mobile-mcp@1.0.21"]
+
+[mcp_servers.mobile.env]
+DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer"
