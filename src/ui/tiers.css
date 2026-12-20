@@ -106,6 +106,29 @@
 .tier-tab b {
   font: 700 28px/1 var(--sans);
 }
+button.tier-tab {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+button.tier-tab:disabled {
+  cursor: default;
+  opacity: 1;
+}
+@media (hover: hover) {
+  button.tier-tab:not(:disabled):hover {
+    filter: brightness(0.94);
+  }
+}
+.tier-tab-go {
+  opacity: 0.7;
+}
+.tiers-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 13px;
+}
 .tier-tab span {
   font-size: 12px;
   font-weight: 600;

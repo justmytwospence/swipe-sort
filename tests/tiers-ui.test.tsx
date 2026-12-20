@@ -267,4 +267,28 @@ describe("My tiers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Quick tier" }));
     expect(props.onQuick).toHaveBeenCalled();
   });
+
+  it("a letter compares its tier once it holds two items", () => {
+    const { props } = setup({ onCompareTier: vi.fn() }, [place(["b:1", "b:2"], "A"), place(["b:3"], "B")]);
+    fireEvent.click(screen.getByRole("button", { name: "Compare within A" }));
+    expect(props.onCompareTier).toHaveBeenCalledWith("A");
+    expect((screen.getByRole("button", { name: "Compare within B" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("on a phone, tapping a cover offers its tier, and Details from there", () => {
+    setViewport(PHONE);
+    const { props } = setup({}, [place(["b:1"], "A")]);
+    expect(screen.getByText(/Tap a cover to move it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Book 4, Author 4" }));
+    expect(props.onInspect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "C" }));
+    expect(props.onTier).toHaveBeenCalledWith(["b:4"], "C");
+    fireEvent.click(screen.getByRole("button", { name: "Book 1, Author 1" }));
+    expect(screen.getByRole("button", { name: "A" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
+    expect(props.onTier).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Book 1, Author 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(props.onInspect).toHaveBeenCalledWith("b:1");
+  });
 });

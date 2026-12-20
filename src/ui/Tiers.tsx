@@ -1,6 +1,6 @@
 "use client";
 import { DndContext, DragOverlay, type Announcements, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
-import { Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
@@ -11,7 +11,8 @@ import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
 import { DRAG_INSTRUCTIONS, isDragActive, setDragActive } from "./dragState";
-import { Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
+import { Dialog, Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
+import { useSizeClass } from "./adaptive";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
 import "./tiers.css";
@@ -26,6 +27,8 @@ export type TiersProps = {
   onAccept: (groups: { tier: Tier; keys: EntityKey[] }[]) => void;
   onInspect: (k: EntityKey) => void;
   onQuick: () => void;
+  /** Compare just the items in one tier (a round of pairs from that row). */
+  onCompareTier?: (tier: Tier) => void;
   reviewPaused?: boolean;
 };
 
@@ -109,7 +112,7 @@ export function Tiers(p: TiersProps) {
 // ------------------------------------------------------------------ My tiers
 
 /** Mode switch and Quick tier, then whatever the active mode puts beside them. Rendered once per mode. */
-function TierToolbar({ p, children }: { p: TiersProps; children?: React.ReactNode }) {
+function TierToolbar({ p, children, hint }: { p: TiersProps; children?: React.ReactNode; hint?: string }) {
   const switchMode = (m: "mine" | "suggested") => {
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -128,11 +131,12 @@ function TierToolbar({ p, children }: { p: TiersProps; children?: React.ReactNod
         </button>
       </div>
       {p.mode === "mine" ? (
-        <button className="btn small" onClick={p.onQuick} disabled={!p.snap.active.length}>
+        <button className="btn small primary" onClick={p.onQuick} disabled={!p.snap.active.length}>
           Quick tier
         </button>
       ) : null}
       {children ? <div className="tiers-tools">{children}</div> : null}
+      {hint ? <p className="tiers-hint faint">{hint}</p> : null}
     </div>
   );
 }
@@ -182,6 +186,9 @@ function Board(p: TiersProps) {
   const copy = useCopy(snap);
   const [expanded, setExpanded] = useState(false);
   const [ghostW, setGhostW] = useState(48);
+  const compact = useSizeClass() === "compact";
+  /** The cover a tap on a phone is giving a tier. */
+  const [placing, setPlacing] = useState<EntityKey | null>(null);
   const hint = useId();
   const active = useMemo(() => new Set(snap.active), [snap.active]);
   const rows = useMemo(() => {
@@ -280,12 +287,20 @@ function Board(p: TiersProps) {
   });
   const tileClick = (k: EntityKey, shift: boolean) => {
     if (shift || p.selected.length) p.setSelected(p.selected.includes(k) ? p.selected.filter((x) => x !== k) : [...p.selected, k]);
+    else if (compact) setPlacing(k);
     else p.onInspect(k);
   };
+  const place = (k: EntityKey, t: Tier | null) => {
+    setPlacing(null);
+    if ((snap.state.tiers.get(k) ?? null) === t) return;
+    haptic("select");
+    p.onTier([k], t);
+  };
+  const placingEntity = placing ? snap.entities.get(placing) : undefined;
 
   return (
     <DndContext sensors={sensors} collisionDetection={tileFirst} accessibility={{ announcements, screenReaderInstructions: DRAG_INSTRUCTIONS }} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={onCancel}>
-      <TierToolbar p={p}>
+      <TierToolbar p={p} hint={compact ? "Tap a cover to move it. Tap a letter to compare that tier." : p.onCompareTier ? "Select a letter to compare that tier." : undefined}>
         {p.selected.length > 0 ? (
           <div className="sel-tools" role="group" aria-label="Selection">
             <b className="num">{p.selected.length} selected</b>
@@ -319,12 +334,37 @@ function Board(p: TiersProps) {
         </p>
         <div className="board" role="list" aria-label="My tiers" aria-describedby={hint}>
           {TIERS.map((t) => (
-            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} menu={itemMenu.bind} />
+            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} menu={itemMenu.bind} onCompare={p.onCompareTier} />
           ))}
         </div>
         <UnplacedTray keys={untiered} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} onTile={tileClick} menu={itemMenu.bind} />
       </div>
       {itemMenu.element}
+      {placing && placingEntity && (
+        <Dialog open onClose={() => setPlacing(null)} label={`Tier for ${placingEntity.name}`}>
+          <h2 className="tier-pick-title">{placingEntity.name}</h2>
+          <div className="tier-pick" role="group" aria-label="Tier">
+            {TIERS.map((t) => (
+              <button key={t} type="button" className={`tier-pick-key t-${t}`} aria-pressed={snap.state.tiers.get(placing) === t} onClick={() => place(placing, t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="dialog-actions">
+            {snap.state.tiers.has(placing) && (
+              <button className="btn" onClick={() => place(placing, null)}>
+                No tier
+              </button>
+            )}
+            <button className="btn" onClick={() => (setPlacing(null), p.onInspect(placing))}>
+              Details
+            </button>
+            <button className="btn" onClick={() => setPlacing(null)}>
+              Cancel
+            </button>
+          </div>
+        </Dialog>
+      )}
       <DragOverlay dropAnimation={null}>
         {dragging && snap.entities.get(dragging) ? (
           <div style={{ width: ghostW }} className="tile-ghost">
@@ -339,16 +379,24 @@ function Board(p: TiersProps) {
 
 type LaneProps = { snap: ShelfSnapshot; selected: EntityKey[]; dragging: EntityKey | null; onTile: (k: EntityKey, shift: boolean) => void; menu: (k: EntityKey) => ItemMenuHandlers; /** "books", "movies"… */ noun: string };
 
-function TierRow({ tier, keys, snap, selected, dragging, large, onTile, menu, noun }: LaneProps & { tier: Tier; keys: EntityKey[]; large: boolean }) {
+function TierRow({ tier, keys, snap, selected, dragging, large, onTile, menu, noun, onCompare }: LaneProps & { tier: Tier; keys: EntityKey[]; large: boolean; onCompare?: (t: Tier) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `row:${tier}` });
   const [tiles, over] = useOverflow<HTMLDivElement>(`${keys.length}:${large}`);
   const scroll = over ? ({ role: "region", tabIndex: 0, "aria-label": `${tier} tier covers, scrollable` } as const) : {};
   return (
     <div className={`tier-row ${isOver ? "over" : ""}`} ref={setNodeRef} role="listitem" aria-label={`${tier} tier, ${keys.length} ${noun}`}>
-      <div className={`tier-tab t-${tier}`} aria-hidden>
-        <b>{tier}</b>
-        <span className="num">{keys.length}</span>
-      </div>
+      {onCompare ? (
+        <button type="button" className={`tier-tab t-${tier}`} onClick={() => onCompare(tier)} disabled={keys.length < 2} aria-label={`Compare within ${tier}`} title={keys.length < 2 ? `Put at least two ${noun} in ${tier} to compare them` : `Compare within ${tier}`}>
+          <b>{tier}</b>
+          <span className="num">{keys.length}</span>
+          {keys.length >= 2 && <ArrowLeftRight size={12} aria-hidden className="tier-tab-go" />}
+        </button>
+      ) : (
+        <div className={`tier-tab t-${tier}`} aria-hidden>
+          <b>{tier}</b>
+          <span className="num">{keys.length}</span>
+        </div>
+      )}
       <div className="tier-tiles" ref={tiles} {...scroll}>
         {keys.map((k) => (
           <Tile key={k} entity={snap.entities.get(k)!} selected={selected.includes(k)} dimmed={dragging === k} onClick={(s) => onTile(k, s)} menu={menu(k)} />
