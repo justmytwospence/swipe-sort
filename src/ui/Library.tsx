@@ -17,6 +17,9 @@ import "./library.css";
 
 // ---------------------------------------------------------------- virtual cover wall
 
+/** Caption height under a cover on a phone: two lines of title and one of detail (`.lb-cap` in library.css). */
+const PHONE_CAPTION = 62;
+
 /** A virtualized grid of covers: rows are sized from the container width, only visible rows are mounted. */
 export function CoverWall<T>({
   items,
@@ -779,7 +782,7 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
           minCell={phone ? 100 : 140}
           gap={phone ? 12 : 20}
           pad={gutter}
-          caption={48}
+          caption={phone ? PHONE_CAPTION : 48}
           resetKey={filterKey}
           empty={
             <div className="lb-empty">
@@ -1102,7 +1105,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
           minCell={phone ? 100 : 140}
           gap={phone ? 12 : 20}
           pad={gutter}
-          caption={48}
+          caption={phone ? PHONE_CAPTION : 48}
           resetKey={filterKey}
           empty={
             <div className="lb-empty">
