@@ -11,6 +11,7 @@ struct PileView: View {
     @State private var details: Entity?
     @State private var web: WebDestination?
     @State private var editMode: EditMode = .inactive
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Section: String, CaseIterable, Identifiable {
         case ranking = "Ranking", tiers = "Tiers", insights = "Insights"
@@ -22,6 +23,8 @@ struct PileView: View {
 
     var body: some View {
         content
+            // Below the navigation bar, not in it, so the search button never sits on top of it.
+            .safeAreaInset(edge: .top, spacing: 0) { sectionPicker }
             .navigationTitle(view?.name ?? summary?.name ?? "")
             .navigationBarTitleDisplayMode(.large)
             .environment(\.editMode, $editMode)
@@ -30,14 +33,6 @@ struct PileView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done", role: .confirm) { withAnimation { editMode = .inactive } }
                     }
-                }
-                ToolbarItem(placement: .principal) {
-                    Picker("View", selection: $section) {
-                        ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 270)
-                    .accessibilityIdentifier("pile-section")
                 }
                 ToolbarItem(placement: .bottomBar) {
                     moreMenu
@@ -78,6 +73,30 @@ struct PileView: View {
     }
 
     @Namespace private var fallback
+
+    /// Ranking, Tiers or Insights: segments across the width, or a menu at the largest text sizes.
+    private var sectionPicker: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                Picker("View", selection: $section) {
+                    ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Picker("View", selection: $section) {
+                    ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .accessibilityIdentifier("pile-section")
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(.bar, ignoresSafeAreaEdges: [])
+    }
 
     @ViewBuilder
     private var content: some View {
