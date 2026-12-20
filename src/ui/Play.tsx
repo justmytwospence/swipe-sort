@@ -1,14 +1,15 @@
 "use client";
 import { ArrowLeft, ArrowRight, MoreHorizontal, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Entity, EntityKey, Prompt } from "@/domain/types";
+import type { Entity, EntityKey, Prompt, Tier } from "@/domain/types";
+import { TIERS } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
 import { attachSwipe } from "./controls";
 import { EntityCover } from "./Cover";
 import { isGroup, useCopy, type UiCopy } from "./copy";
-import { Dialog, Menu, shortcutAllowed, useToast } from "./primitives";
+import { Dialog, Menu, shortcutAllowed, useItemMenu, useToast, type ItemMenuHandlers, type MenuItem } from "./primitives";
 import "./play.css";
 
 export type PlayProps = {
@@ -20,6 +21,8 @@ export type PlayProps = {
   onSkip: () => void;
   onSkipSide: (key: EntityKey, other: EntityKey) => void;
   onExclude: (key: EntityKey) => void;
+  /** Set (or clear) one item's tier without answering the matchup. */
+  onTier: (key: EntityKey, tier: Tier | null) => void;
   onUndo: () => void;
   onAnother: () => void;
   onEdit: () => void;
@@ -48,7 +51,9 @@ export function Play(p: PlayProps) {
   const [lean, setLean] = useState<{ dx: number; progress: number } | null>(null);
   const [leaving, setLeaving] = useState<{ prompt: Prompt; pick: "a" | "b" | "tie" | "skip" } | null>(null);
   const [excludeMode, setExcludeMode] = useState(false);
-  const [details, setDetails] = useState(false);
+  /** The pair's details, or one item's. */
+  const [details, setDetails] = useState<"pair" | EntityKey | null>(null);
+  const [tiering, setTiering] = useState<EntityKey | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const swipe = useRef<ReturnType<typeof attachSwipe> | null>(null);
   const shown = prompt ?? leaving?.prompt ?? null;
@@ -82,24 +87,55 @@ export function Play(p: PlayProps) {
     animateOut("skip");
     p.onSkip();
   }, [prompt, leaving, animateOut, p]);
-  const skipSide = useCallback(
-    (side: "a" | "b") => {
-      if (!prompt || leaving) return;
+  // Item actions name the item, not a side, so a menu opened over one pair can't act on the next.
+  const inPrompt = useCallback((key: EntityKey) => !!prompt && (prompt.a === key || prompt.b === key), [prompt]);
+  const skipItem = useCallback(
+    (key: EntityKey) => {
+      if (!prompt || leaving || !inPrompt(key)) return;
       animateOut("skip");
-      p.onSkipSide(side === "a" ? prompt.a : prompt.b, side === "a" ? prompt.b : prompt.a);
-      toast(`Skipping ${snap.entities.get(side === "a" ? prompt.a : prompt.b)?.name} for this round`);
+      p.onSkipSide(key, key === prompt.a ? prompt.b : prompt.a);
+      toast(`Skipping ${snap.entities.get(key)?.name} for this round`);
     },
-    [prompt, leaving, animateOut, p, toast, snap.entities],
+    [prompt, leaving, inPrompt, animateOut, p, toast, snap.entities],
   );
-  const exclude = useCallback(
-    (side: "a" | "b") => {
-      if (!prompt) return;
-      const key = side === "a" ? prompt.a : prompt.b;
+  const excludeItem = useCallback(
+    (key: EntityKey) => {
+      if (!inPrompt(key)) return;
       p.onExclude(key);
       toast(`Excluded ${snap.entities.get(key)?.name}`, { label: "Undo", run: p.onUndo });
     },
-    [prompt, p, toast, snap.entities],
+    [inPrompt, p, toast, snap.entities],
   );
+  const skipSide = useCallback((side: "a" | "b") => prompt && skipItem(side === "a" ? prompt.a : prompt.b), [prompt, skipItem]);
+  const exclude = useCallback((side: "a" | "b") => prompt && excludeItem(side === "a" ? prompt.a : prompt.b), [prompt, excludeItem]);
+  const setTier = useCallback(
+    (key: EntityKey, tier: Tier | null) => {
+      setTiering(null);
+      if (!snap.entities.has(key) || (snap.state.tiers.get(key) ?? null) === tier) return;
+      haptic("select");
+      p.onTier(key, tier);
+      toast(tier ? `${snap.entities.get(key)?.name} is in tier ${tier}` : `${snap.entities.get(key)?.name} has no tier`, { label: "Undo", run: p.onUndo });
+    },
+    [snap.entities, snap.state.tiers, p, toast],
+  );
+  const scoped = !!round.compareTier;
+  const itemActions = (key: EntityKey): MenuItem[] => {
+    const side = prompt?.a === key ? "a" : "b";
+    return [
+      { label: `Skip this ${copy.singular} for this round`, hint: side === "a" ? "⇧←" : "⇧→", onSelect: () => skipItem(key) },
+      { label: "Details", hint: "I", onSelect: () => setDetails(key) },
+      ...(scoped ? [] : [{ label: "Set tier…", onSelect: () => inPrompt(key) && setTiering(key) }]),
+      "sep" as const,
+      { label: "Exclude from this pile", hint: "E", onSelect: () => excludeItem(key), danger: true },
+    ];
+  };
+  const itemMenu = useItemMenu<EntityKey>(itemActions, {
+    longPress: true,
+    onOpen: () => {
+      swipe.current?.abort();
+      setLean(null);
+    },
+  });
 
   // Swipe surface. Attached once per mount of the surface: re-attaching on every render (the handlers
   // change whenever the parent re-renders, e.g. a save finishing) would drop a gesture in progress.
@@ -173,7 +209,7 @@ export function Play(p: PlayProps) {
           break;
         case "i":
         case "I":
-          if (prompt) setDetails((d) => !d);
+          if (prompt) setDetails((d) => (d ? null : "pair"));
           break;
         case "e":
         case "E":
@@ -243,8 +279,8 @@ export function Play(p: PlayProps) {
           <div className={`play-surface ${lean ? "leaning" : ""}`} ref={surface}>
             {a && b && shown ? (
               <>
-                <Candidate key={`a:${a.key}`} copy={copy} entity={a} side="a" style={style("a")} onPick={() => !swipe.current?.consumedClick() && choose("a")} onSkip={() => skipSide("a")} onExclude={() => exclude("a")} onDetails={() => setDetails(true)} highlight={leanSide === "a" ? lean!.progress : 0} excludeMode={excludeMode} />
-                <Candidate key={`b:${b.key}`} copy={copy} entity={b} side="b" style={style("b")} onPick={() => !swipe.current?.consumedClick() && choose("b")} onSkip={() => skipSide("b")} onExclude={() => exclude("b")} onDetails={() => setDetails(true)} highlight={leanSide === "b" ? lean!.progress : 0} excludeMode={excludeMode} />
+                <Candidate key={`a:${a.key}`} copy={copy} entity={a} side="a" style={style("a")} onPick={() => !swipe.current?.consumedClick() && choose("a")} items={itemActions(a.key)} menu={itemMenu.bind(a.key)} highlight={leanSide === "a" ? lean!.progress : 0} excludeMode={excludeMode} />
+                <Candidate key={`b:${b.key}`} copy={copy} entity={b} side="b" style={style("b")} onPick={() => !swipe.current?.consumedClick() && choose("b")} items={itemActions(b.key)} menu={itemMenu.bind(b.key)} highlight={leanSide === "b" ? lean!.progress : 0} excludeMode={excludeMode} />
               </>
             ) : (
               <div className="play-wait faint">Choosing the next pair…</div>
@@ -265,10 +301,34 @@ export function Play(p: PlayProps) {
           )}
         </>
       )}
+      {itemMenu.element}
+      {tiering && snap.entities.get(tiering) && (
+        <Dialog open onClose={() => setTiering(null)} label={`Tier for ${snap.entities.get(tiering)!.name}`}>
+          <h2 className="tier-pick-title">{snap.entities.get(tiering)!.name}</h2>
+          <p className="faint">Sets its tier without answering this matchup.</p>
+          <div className="tier-pick" role="group" aria-label="Tier">
+            {TIERS.map((t) => (
+              <button key={t} type="button" className={`tier-pick-key t-${t}`} aria-pressed={snap.state.tiers.get(tiering) === t} onClick={() => setTier(tiering, t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="dialog-actions">
+            {snap.state.tiers.has(tiering) && (
+              <button className="btn" onClick={() => setTier(tiering, null)}>
+                No tier
+              </button>
+            )}
+            <button className="btn" onClick={() => setTiering(null)}>
+              Cancel
+            </button>
+          </div>
+        </Dialog>
+      )}
       {details && a && b && (
-        <Dialog open onClose={() => setDetails(false)} label={`About these ${copy.plural}`} wide>
+        <Dialog open onClose={() => setDetails(null)} label={details === "pair" ? `About these ${copy.plural}` : `About ${snap.entities.get(details)?.name ?? copy.aOne}`} wide={details === "pair"}>
           <div className="pair-details">
-            {[a, b].map((e) => (
+            {(details === "pair" ? [a, b] : [a, b].filter((e) => e.key === details)).map((e) => (
               <div key={e.key}>
                 <EntityCover entity={e} width={90} />
                 <h3>{e.name}</h3>
@@ -279,7 +339,7 @@ export function Play(p: PlayProps) {
           </div>
           <p className="faint">Ranks stay hidden while you choose.</p>
           <div className="dialog-actions">
-            <button className="btn" onClick={() => setDetails(false)}>
+            <button className="btn" onClick={() => setDetails(null)}>
               Back to choosing
             </button>
           </div>
@@ -289,12 +349,12 @@ export function Play(p: PlayProps) {
   );
 }
 
-function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CSSProperties; onPick: () => void; onSkip: () => void; onExclude: () => void; onDetails: () => void; highlight: number; excludeMode: boolean }) {
+function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CSSProperties; onPick: () => void; items: MenuItem[]; menu: ItemMenuHandlers; highlight: number; excludeMode: boolean }) {
   const e = p.entity;
   return (
     <div className={`cand ${p.side} ${p.excludeMode ? "excluding" : ""} ${p.highlight > 0.15 ? "lean" : ""}`} style={p.style}>
       <div className="cand-box">
-        <button className="cand-pick" onClick={p.onPick} aria-keyshortcuts={p.side === "a" ? "ArrowLeft" : "ArrowRight"} aria-label={`${e.name}${byLine(e, p.copy)}${isGroup(e) ? `, ${e.bookIds.length} books` : ""}`}>
+        <button className="cand-pick" {...p.menu} onClick={p.onPick} aria-keyshortcuts={p.side === "a" ? "ArrowLeft" : "ArrowRight"} aria-label={`${e.name}${byLine(e, p.copy)}${isGroup(e) ? `, ${e.bookIds.length} books` : ""}`}>
           <span className="cand-art">
             <span className="cand-cover">
               <EntityCover key={e.key} entity={e} eager />
@@ -319,12 +379,7 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
                 <MoreHorizontal size={18} />
               </button>
             )}
-            items={[
-              { label: `Skip this ${p.copy.singular} for this round`, hint: p.side === "a" ? "⇧←" : "⇧→", onSelect: p.onSkip },
-              { label: "Details", hint: "I", onSelect: p.onDetails },
-              "sep",
-              { label: "Exclude from this pile", hint: "E", onSelect: p.onExclude, danger: true },
-            ]}
+            items={p.items}
           />
         </div>
       </div>

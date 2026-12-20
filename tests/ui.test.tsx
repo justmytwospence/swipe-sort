@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
@@ -54,6 +54,7 @@ function setupPlay(over: Partial<PlayProps> = {}, snapOpts: Parameters<typeof ma
     onSkip: vi.fn(),
     onSkipSide: vi.fn(),
     onExclude: vi.fn(),
+    onTier: vi.fn(),
     onUndo: vi.fn(),
     onAnother: vi.fn(),
     onEdit: vi.fn(),
@@ -303,6 +304,41 @@ describe("Play controls", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Exclude from this pile/ }));
     expect(props.onExclude).toHaveBeenCalledWith("b:2");
     expect(props.onChoose).not.toHaveBeenCalled();
+  });
+
+  it("a long press on a card opens that item's actions without voting, and a tier from there keeps the matchup", () => {
+    vi.useFakeTimers();
+    try {
+      const { props, container } = setupPlay();
+      const card = container.querySelector<HTMLElement>(".cand.b .cand-pick")!;
+      fireEvent.pointerDown(card, { pointerId: 1, pointerType: "touch", clientX: 300, clientY: 100, button: 0 });
+      act(() => void vi.advanceTimersByTime(520));
+      fireEvent.pointerUp(card, { pointerId: 1, pointerType: "touch" });
+      fireEvent.click(card);
+      expect(props.onChoose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("menuitem", { name: /Set tier/ }));
+      expect(screen.getByRole("heading", { name: "Book 2" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "A" }));
+      expect(props.onTier).toHaveBeenCalledWith("b:2", "A");
+      expect(props.onChoose).not.toHaveBeenCalled();
+      expect(props.onSkip).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a card's Details shows just that item", () => {
+    setupPlay();
+    fireEvent.click(screen.getByRole("button", { name: "More for Book 2" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Details/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Book 2");
+    expect(dialog.textContent).not.toContain("Book 1");
+  });
+
+  it("puts the close button on the dominant hand's side", () => {
+    const { container } = setupPlay();
+    expect(container.querySelector(".play-top")?.getAttribute("data-hand")).toBe("right");
   });
 
   it("Escape closes a menu and returns focus to its button without leaving Play", () => {

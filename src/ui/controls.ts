@@ -12,7 +12,7 @@ export type SwipeHandlers = {
  * Attach to an element. Horizontal intent (≥10px, mostly horizontal) captures the pointer; vertical
  * intent, a second pointer, pointercancel or `cancel()` abort. Returns a disposer and a cancel hook.
  */
-export function attachSwipe(el: HTMLElement, h: SwipeHandlers): { dispose: () => void; cancel: () => boolean; consumedClick: () => boolean } {
+export function attachSwipe(el: HTMLElement, h: SwipeHandlers): { dispose: () => void; abort: () => void; cancel: () => boolean; consumedClick: () => boolean } {
   let id: number | null = null;
   let x0 = 0, y0 = 0, dx = 0;
   let horizontal = false;
@@ -80,6 +80,14 @@ export function attachSwipe(el: HTMLElement, h: SwipeHandlers): { dispose: () =>
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancelEv);
+    },
+    /** Drop the gesture in progress, armed or not (a long press opened a menu over it). */
+    abort: () => {
+      const was = horizontal;
+      reset();
+      if (!was) return;
+      suppressUntil = performance.now() + 400;
+      h.onCancel();
     },
     cancel: () => {
       if (!horizontal) return false;

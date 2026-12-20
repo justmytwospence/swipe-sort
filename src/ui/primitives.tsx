@@ -400,7 +400,7 @@ export type ItemMenuHandlers = {
  * the item with `bind(key)` and render `element` once. On compact touch it is an action sheet, like
  * every menu. This is how a list offers the non-drag way to move an item ("Move to…").
  */
-export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?: boolean } = {}) {
+export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?: boolean; onOpen?: () => void } = {}) {
   const [at, setAt] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -424,7 +424,17 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
     if (press.current) clearTimeout(press.current.timer);
     press.current = null;
   };
+  useEffect(
+    () => () => {
+      if (press.current) clearTimeout(press.current.timer);
+      if (swallowTimer.current) clearTimeout(swallowTimer.current);
+    },
+    [],
+  );
+  const onOpenRef = useRef(opts.onOpen);
+  onOpenRef.current = opts.onOpen;
   const openAt = (key: K, x: number, y: number, el: HTMLElement) => {
+    onOpenRef.current?.();
     opener.current = el;
     setAt({ x, y, items: buildRef.current(key) });
   };
@@ -444,6 +454,7 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
       swallow.current = false;
       settle();
       if (!opts.longPress || e.pointerType !== "touch") return;
+      if (press.current) return stop(); // a second finger: a pinch or a scroll, not a press
       stop();
       const [x, y, el] = [e.clientX, e.clientY, e.currentTarget];
       press.current = {

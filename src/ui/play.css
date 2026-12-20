@@ -153,6 +153,9 @@
   text-align: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* A long press opens the item's menu, not the browser's image callout or a text selection. */
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .cand-art {
   display: contents;
@@ -444,4 +447,28 @@
     left: 14px;
     right: auto;
   }
+}
+
+/* Set tier, from a card's menu: six keys in a row. */
+.tier-pick-title {
+  margin: 0;
+  font-size: 18px;
+}
+.tier-pick {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(44px, 1fr));
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.tier-pick-key {
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--tier-ink);
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tier-pick-key[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 3px var(--tier-selected);
 }
