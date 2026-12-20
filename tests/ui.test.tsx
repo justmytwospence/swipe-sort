@@ -384,6 +384,29 @@ describe("QuickTier", () => {
     expect(screen.getByText("3 of 3")).toBeTruthy();
   });
 
+  it("preloads the next three covers", () => {
+    const made: { src: string }[] = [];
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        referrerPolicy = "";
+        decoding = "";
+        constructor() {
+          made.push(this);
+        }
+      },
+    );
+    try {
+      const snap = makeSnapshot({ round: { goal: "quick", prompt: null, quick: ["b:1", "b:2", "b:3", "b:4", "b:5"], quickIndex: 0 } });
+      for (const [i, k] of ["b:1", "b:2", "b:3", "b:4", "b:5"].entries()) snap.entities.set(k, { ...snap.entities.get(k)!, covers: [{ url: `/art/preload-${i + 1}.jpg`, color: null, width: null, height: null }] });
+      render(<QuickTier snap={snap} onTier={vi.fn()} onSkip={vi.fn()} onUndo={vi.fn()} onDone={vi.fn()} />);
+      expect(made.map((i) => i.src)).toEqual(["/art/preload-2.jpg", "/art/preload-3.jpg", "/art/preload-4.jpg"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the completion state once the cursor is past the end", () => {
     const p = setup(3);
     expect(screen.getByText("Quick tier complete")).toBeTruthy();

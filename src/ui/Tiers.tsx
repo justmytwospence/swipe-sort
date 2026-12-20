@@ -6,7 +6,7 @@ import type { Entity, EntityKey, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { TIER_THRESHOLDS } from "@/engine/model";
 import type { ShelfSnapshot } from "@/client/store";
-import { EntityCover } from "./Cover";
+import { EntityCover, preloadCover } from "./Cover";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
@@ -697,6 +697,17 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
   const key = r.quick.slice(idx).find((k) => snap.entities.has(k) && !snap.state.excluded.has(k)) ?? null;
   const e = key ? snap.entities.get(key)! : null;
   const current = key ? snap.state.tiers.get(key) ?? null : null;
+  // The next few covers start loading now, so each card arrives with its art.
+  const upcoming = r.quick
+    .slice(idx)
+    .filter((k) => snap.entities.has(k) && !snap.state.excluded.has(k))
+    .slice(1, 4)
+    .map((k) => snap.entities.get(k)!.covers[0]?.url ?? "")
+    .filter(Boolean)
+    .join("\n");
+  useEffect(() => {
+    for (const url of upcoming.split("\n")) preloadCover(url);
+  }, [upcoming]);
   const [flash, setFlash] = useState<Tier | null>(null);
   const undo = useCallback(() => {
     haptic("impact");
