@@ -71,20 +71,30 @@ final class PlayGestureTests: FixtureTestCase {
         XCTAssertLessThan(left.buttons["play-close"].firstMatch.frame.midX, left.frame.midX, "left-handed: close on the left")
     }
 
-    /// Tiers: Quick Tier is on the board, a tap on a cover gives it a tier, a letter starts a round
+    /// Tiers: Quick Tier is on the board, every tier and the untiered tray are on screen together, a
+    /// tap on a cover then on a tier gives it that tier and picks up the next untiered one, a letter starts a round
     /// within that tier, and closing it comes back to the board. On a pile, search never covers the
     /// Ranking / Tiers / Insights switch.
     func testTierRoundAndSearch() {
         let app = launch(screen: "tiers")
         XCTAssertTrue(app.buttons["quick-tier"].waitForExistence(timeout: 5))
         settle(1)
-        let cover = app.descendants(matching: .any).matching(identifier: "tier-tile").firstMatch
-        XCTAssertTrue(cover.exists)
-        cover.tap()
-        XCTAssertTrue(app.buttons["Tier S"].waitForExistence(timeout: 3))
-        app.buttons["Tier S"].tap()
+        let untiered = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'tier-tile' AND label ENDSWITH 'no tier'"))
+        let first = untiered.firstMatch
+        XCTAssertTrue(first.isHittable, "the tray is on screen")
+        XCTAssertTrue(app.buttons["compare-tier-F"].isHittable, "every tier is on screen with the tray")
+        XCTAssertLessThan(app.buttons["compare-tier-F"].frame.maxY, first.frame.minY)
+        let name = first.label.components(separatedBy: ",").first ?? ""
+        first.tap()
+        XCTAssertTrue(app.buttons["tier-S"].waitForExistence(timeout: 3))
+        app.buttons["tier-S"].tap()
         settle(1)
-        XCTAssertFalse(app.buttons["Tier S"].exists, "choosing a tier closes the picker")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "\(name), tier S")).firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "\(name), no tier")).firstMatch.exists, "it left the tray")
+        XCTAssertTrue(app.buttons["tier-S"].exists, "the next untiered cover is picked up")
+        untiered.element(matching: NSPredicate(format: "selected == true")).tap()
+        settle(0.5)
+        XCTAssertFalse(app.buttons["tier-S"].exists, "a second tap puts it down")
 
         let letter = app.buttons["compare-tier-A"]
         XCTAssertTrue(letter.waitForExistence(timeout: 3))

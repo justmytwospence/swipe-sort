@@ -40,7 +40,10 @@ final class ScreenshotTests: FixtureTestCase {
         for _ in 0..<15 where !last.isHittable { small.swipeUp() }
         XCTAssertTrue(last.isHittable)
         small.swipeUp()
-        if small.tabBars.firstMatch.exists { XCTAssertLessThanOrEqual(last.frame.maxY, small.tabBars.firstMatch.frame.minY) }
+        // The tab bar keeps its full size while scrolling.
+        XCTAssertTrue(small.tabBars.buttons["Library"].isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY, small.tabBars.firstMatch.frame.minY)
+        shot("light-native-library-scrolled")
 
         let large = launch(screen: "library", largeText: true)
         XCTAssertTrue(large.buttons["library-item-1"].waitForExistence(timeout: 10))
@@ -126,11 +129,12 @@ final class ScreenshotTests: FixtureTestCase {
         let tiers = launch(appearance: appearance, screen: "tiers")
         settle(3)
         shot("\(appearance)-04-tiers")
-        let cover = tiers.descendants(matching: .any).matching(identifier: "tier-tile").firstMatch
+        let cover = tiers.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'tier-tile' AND label ENDSWITH 'no tier'")).firstMatch
         if cover.waitForExistence(timeout: 2) {
             cover.tap()
-            settle(1.5)
-            shot("\(appearance)-05-tier-picker")
+            settle(1)
+            shot("\(appearance)-05-tier-held")
+            cover.press(forDuration: 1)
             if tiers.buttons["Details"].waitForExistence(timeout: 2) {
                 tiers.buttons["Details"].tap()
                 settle(1.5)
