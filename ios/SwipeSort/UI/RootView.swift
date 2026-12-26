@@ -72,7 +72,8 @@ struct RootView: View {
                 AccountView()
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // Both bars stay full size while scrolling, like a podcast app's mini player over its tabs.
+        .tabBarMinimizeBehavior(.never)
         // Not over a pile, which has its own Compare.
         .modifier(ContinueAccessoryModifier(enabled: model.recentShelf != nil && !model.editorPresented && (tab != .piles || model.pilesPath.isEmpty) && (tab != .library || !model.libraryHidesContinue)))
     }

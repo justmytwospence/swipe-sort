@@ -295,14 +295,9 @@ final class LiveTests: XCTestCase {
         proceed.tap()
     }
 
-    /// Taps a tab, first scrolling back up if the tab bar has minimized (it does on scrolling down).
+    /// Taps a tab (the tab bar never minimizes, so it is always there to tap).
     private func openTab(_ name: String) {
         let tab = app.tabBars.buttons[name].firstMatch
-        if !tab.waitForExistence(timeout: 3) || !tab.isHittable {
-            let collapsed = app.tabBars.buttons.matching(NSPredicate(format: "value == %@", "Collapsed")).firstMatch
-            if collapsed.exists { collapsed.tap() }
-            else { app.swipeDown(velocity: .fast) }
-        }
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "no \(name) tab")
         if !tab.isSelected { tab.tap() }
     }
