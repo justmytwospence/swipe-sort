@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Tiers S to F, by hand (Mine) or as the ranking suggests (Suggested). Mine: drag covers between
-/// rows, or long-press for "Move to Tier". Suggested: step through the differences and accept a
-/// suggestion or pick a tier (the web's review, src/ui/tierReview.ts).
+/// Tiers S to F, by hand (Mine) or as the ranking suggests (Suggested). Mine: one scrolling row per
+/// tier, so the whole board fits on a phone, over a tray of the items with no tier. Tap a cover, then
+/// a tier; or drag covers between rows; or long-press for "Move to Tier". Suggested: step through
+/// the differences and accept a suggestion or pick a tier (the web's review, src/ui/tierReview.ts).
 struct TiersView: View {
     enum Mode: String, CaseIterable, Identifiable {
         case mine = "Mine", suggested = "Suggested"
@@ -15,9 +16,8 @@ struct TiersView: View {
     @Environment(AppModel.self) private var model
     @State private var review = Review(keys: [], index: 0)
     @State private var reviewStarted = false
-    /// The cover a tap is giving a tier, and Details asked for from there (shown once it closes).
-    @State private var placing: Entity?
-    @State private var detailsAfterPlacing: Entity?
+    /// The cover a tap picked up; the next tap on a tier (or the tray) puts it there.
+    @State private var selected: EntityKey?
 
     private var byKey: [EntityKey: Entity] {
         Dictionary(view.entities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -25,7 +25,7 @@ struct TiersView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            VStack(spacing: mode == .mine ? 6 : 10) {
                 Picker("Tiers", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -34,28 +34,21 @@ struct TiersView: View {
                 .accessibilityIdentifier("tier-mode")
 
                 if mode == .mine {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button {
-                            model.startPlay(view.id, mode: .quick, from: "compare-\(view.id)")
-                        } label: {
-                            Label("Quick Tier", systemImage: "square.grid.3x2")
-                                .font(.headline)
-                                .foregroundStyle(Color.onAccent)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
-                        .disabled(view.entities.isEmpty)
-                        .accessibilityIdentifier("quick-tier")
-                        Text("Tap a cover to move it. Tap a letter to compare that tier.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    Button {
+                        model.startPlay(view.id, mode: .quick, from: "compare-\(view.id)")
+                    } label: {
+                        Label("Quick Tier", systemImage: "square.grid.3x2")
+                            .font(.headline)
+                            .foregroundStyle(Color.onAccent)
+                            .frame(maxWidth: .infinity)
                     }
-                    .padding(.bottom, 4)
+                    .buttonStyle(.glassProminent)
+                    .disabled(view.entities.isEmpty)
+                    .padding(.bottom, 2)
+                    .accessibilityIdentifier("quick-tier")
                     ForEach(Tier.allCases) { tier in
-                        TierRow(tier: tier, entities: mine(tier), view: view, details: $details, onTap: { placing = $0 }, onCompare: compare)
+                        TierRow(tier: tier, entities: mine(tier), view: view, details: $details, compact: true, current: selected, onTap: tap, onCompare: compare, onPlace: placer)
                     }
-                    TierRow(tier: nil, entities: mine(nil), view: view, details: $details, onTap: { placing = $0 })
                 } else {
                     if suggestedKeys.isEmpty {
                         ContentUnavailableView("No Suggestions Yet", systemImage: "wand.and.sparkles", description: Text("Compare \(view.copy.plural) and the ranking will suggest tiers."))
@@ -71,36 +64,84 @@ struct TiersView: View {
         }
         .background(Color(.systemGroupedBackground))
         .safeAreaBar(edge: .bottom) {
-            if mode == .suggested, !suggestedKeys.isEmpty {
+            if mode == .mine, !mine(nil).isEmpty || selected != nil {
+                tray
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if mode == .suggested, !suggestedKeys.isEmpty {
                 ReviewBar(view: view, entity: currentKey.flatMap { byKey[$0] }, review: $review, differences: differences)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .sheet(item: $placing, onDismiss: {
-            if let entity = detailsAfterPlacing {
-                detailsAfterPlacing = nil
-                details = entity
-            }
-        }) { entity in
-            TierPicker(view: view, entity: entity) {
-                detailsAfterPlacing = entity
-                placing = nil
-            }
-            .presentationDetents([.height(240), .medium])
-        }
         .animation(.smooth, value: mode)
+        .animation(.snappy, value: selected)
+        .sensoryFeedback(.selection, trigger: selected)
         .onChange(of: mode, initial: true) { _, mode in
             if mode == .suggested, !reviewStarted {
                 review = Review(keys: differences, index: 0)
                 reviewStarted = true
             }
         }
+        .onChange(of: mode) { _, _ in selected = nil }
         .onChange(of: view.tiers) { _, _ in
             // Keep the review on its course as tiers change; decided items stay in the list.
             review.keys = review.keys.filter { view.estimates[$0]?.suggested != nil }
         }
+        .onChange(of: view.entities.map(\.key)) { _, keys in
+            if let selected, !keys.contains(selected) { self.selected = nil }
+        }
+    }
+
+    /// The items with no tier, pinned under the board so both are on screen at once. With a cover
+    /// picked up from a tier, a tap here takes its tier away. A held cover is ringed and the rows
+    /// that can take it outlined, so no hint takes room from the board.
+    private var tray: some View {
+        TierRow(tier: nil, entities: mine(nil), view: view, details: $details, compact: true, current: selected, onTap: tap, onPlace: trayPlacer)
+            // A bar is offered the whole height; the row takes only its own.
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            .background(Color(.systemGroupedBackground))
+    }
+
+    // MARK: Placing
+
+    /// What a tap on a tier does while a cover is held.
+    private var placer: ((Tier?) -> Void)? {
+        guard selected != nil else { return nil }
+        return { place($0) }
+    }
+
+    /// The tray only takes a cover that has a tier to lose.
+    private var trayPlacer: ((Tier?) -> Void)? {
+        guard let selected, view.tiers[selected] != nil else { return nil }
+        return { place($0) }
+    }
+
+    /// A cover tap: pick it up, put it down, or, holding another cover, put that one in this row.
+    private func tap(_ entity: Entity) {
+        guard let held = selected else { selected = entity.key; return }
+        if held == entity.key { selected = nil }
+        else if view.tiers[held] != view.tiers[entity.key] { place(view.tiers[entity.key]) }
+        else { selected = entity.key }
+    }
+
+    /// Puts the held cover in `tier`. From the tray, the next item there is picked up, so a run of
+    /// taps on tiers works through the tray.
+    private func place(_ tier: Tier?) {
+        guard let held = selected else { return }
+        let tray = mine(nil)
+        var next: EntityKey?
+        if view.tiers[held] == nil, tier != nil, let i = tray.firstIndex(where: { $0.key == held }) {
+            next = tray.indices.contains(i + 1) ? tray[i + 1].key : i > 0 ? tray[i - 1].key : nil
+        }
+        if view.tiers[held] != tier {
+            Haptics.play("select")
+            model.dispatch(view.id, .tier(keys: [held], tier: tier, before: nil))
+        }
+        selected = next
     }
 
     /// A round of pairs from one tier, over the pile.
@@ -152,48 +193,68 @@ struct Review: Equatable {
 
 // MARK: - Rows
 
-/// One tier: its letter on the tier colour, then the covers in it, wrapping. A drop target.
+/// One tier: its letter on the tier colour, then the covers in it, wrapping or (compact) in one
+/// scrolling line. A drop target.
 struct TierRow: View {
     var tier: Tier?
     var entities: [Entity]
     var view: ShelfView
     @Binding var details: Entity?
+    var compact = false
     var showsDifference = false
     var current: EntityKey?
-    /// A tap on a cover (My tiers: pick its tier); details otherwise.
+    /// A tap on a cover (My tiers: pick it up); details otherwise.
     var onTap: ((Entity) -> Void)?
     /// A tap on the letter: compare within this tier, once it holds two items.
     var onCompare: ((Tier) -> Void)?
+    /// While a cover is picked up: a tap on the row puts it in this tier.
+    var onPlace: ((Tier?) -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var targeted = false
 
-    private var coverWidth: CGFloat { typeSize.isAccessibilitySize ? 64 : 50 }
+    private var coverWidth: CGFloat {
+        compact ? (typeSize.isAccessibilitySize ? 52 : 36) : (typeSize.isAccessibilitySize ? 64 : 50)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             label
             Group {
                 if entities.isEmpty {
-                    Text(showsDifference ? "None" : tier == nil ? "Everything has a tier" : "Drop \(view.copy.plural) here")
+                    Text(emptyText)
                         .font(.subheadline)
                         .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, minHeight: coverWidth * 1.5, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, minHeight: coverWidth * 1.5 + 12, alignment: .leading)
+                } else if compact {
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 6) {
+                            ForEach(entities) { entity in
+                                tile(entity)
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(height: coverWidth * 1.5 + 12)
                 } else {
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(entities) { entity in
                             tile(entity)
                         }
                     }
+                    .padding(8)
                 }
             }
-            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture { onPlace?(tier) }
         }
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(Color.accentColor, lineWidth: targeted ? 2 : 0)
+                .strokeBorder(Color.accentColor.opacity(targeted ? 1 : 0.45), lineWidth: targeted || onPlace != nil ? 2 : 0)
         }
         .clipShape(.rect(cornerRadius: 14))
         .dropDestination(for: String.self) { keys, _ in
@@ -207,9 +268,20 @@ struct TierRow: View {
         .accessibilityLabel(tier.map { "Tier \($0.rawValue), \(entities.count)" } ?? "No tier, \(entities.count)")
     }
 
+    private var emptyText: String {
+        if showsDifference { return "None" }
+        if tier == nil { return onPlace != nil ? "No tier" : "Everything has a tier" }
+        return compact ? "Tap a cover, then here" : "Drop \(view.copy.plural) here"
+    }
+
     @ViewBuilder
     private var label: some View {
-        if let tier, let onCompare, !showsDifference {
+        if let onPlace {
+            Button { onPlace(tier) } label: { letter(comparable: false) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tier.map { "Move to tier \($0.rawValue)" } ?? "No tier")
+                .accessibilityIdentifier("tier-\(tier?.rawValue ?? "none")")
+        } else if let tier, let onCompare, !showsDifference {
             Button { onCompare(tier) } label: { letter(comparable: entities.count >= 2) }
                 .buttonStyle(.plain)
                 .disabled(entities.count < 2)
@@ -263,9 +335,10 @@ struct TierRow: View {
                 if current == entity.key {
                     RoundedRectangle(cornerRadius: 5)
                         .strokeBorder(Color.accentColor, lineWidth: 2.5)
-                        .padding(-3)
+                        .padding(compact ? -2 : -3)
                 }
             }
+            .scaleEffect(compact && current == entity.key ? 1.06 : 1)
             .opacity(showsDifference && !differs ? 0.55 : 1)
             .contentShape(.rect)
             .onTapGesture {
@@ -281,7 +354,7 @@ struct TierRow: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(entity.name), \(mine.map { "tier \($0.rawValue)" } ?? "no tier")\(showsDifference ? ", suggested \(suggestion?.rawValue ?? "none")" : "")")
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(current == entity.key ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("tier-tile")
             .accessibilityActions {
                 ForEach(Tier.allCases) { option in
@@ -290,53 +363,6 @@ struct TierRow: View {
                     }
                 }
             }
-    }
-}
-
-/// A cover's tier from a tap: six keys, No Tier when it has one, and Details.
-private struct TierPicker: View {
-    var view: ShelfView
-    var entity: Entity
-    var onDetails: () -> Void
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let current = model.views[view.id]?.tiers[entity.key]
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    CoverView(entity: entity, cornerRadius: 4)
-                        .frame(width: 40)
-                    Text(entity.name)
-                        .font(.headline)
-                        .fontDesign(.serif)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                GlassTierKeys(current: current) { tier in
-                    if tier != current {
-                        Haptics.play("select")
-                        model.dispatch(view.id, .tier(keys: [entity.key], tier: tier, before: nil))
-                    }
-                    dismiss()
-                }
-                HStack {
-                    if current != nil {
-                        Button("No Tier") {
-                            model.dispatch(view.id, .tier(keys: [entity.key], tier: nil, before: nil))
-                            dismiss()
-                        }
-                    }
-                    Spacer()
-                    Button("Details", systemImage: "info.circle", action: onDetails)
-                }
-                .buttonStyle(.glass)
-            }
-            .padding(20)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
