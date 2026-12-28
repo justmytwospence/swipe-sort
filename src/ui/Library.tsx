@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me } from "@/client/library";
@@ -14,7 +14,7 @@ import { collectionLabel, collectionUnits, CONNECTION_IDS, PROVIDER_IDS, sourceO
 import { copyForUnit, goneFrom, WATCH_STATUS_LABEL } from "./copy";
 import { Cover } from "./Cover";
 import { useSizeClass } from "./adaptive";
-import { Dialog, useToast } from "./primitives";
+import { Dialog, Sheet, useToast } from "./primitives";
 import "./library.css";
 
 // ---------------------------------------------------------------- virtual cover wall
@@ -130,12 +130,16 @@ const errText = (e: unknown) => (e instanceof ApiError ? e.message : "That didn'
 
 type Opt<K> = { key: K; label: string; count?: number };
 
+/** Set inside the Filters sheet, where each filter lists its options in place instead of behind a chip. */
+const InSheet = createContext(false);
+
 function FilterChip<K extends string | number>({ label, options, selected, onChange, search }: { label: string; options: Opt<K>[]; selected: K[]; onChange: (v: K[]) => void; search?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxHeight: number }>({ top: 0, left: 0, maxHeight: 360 });
   const [q, setQ] = useState("");
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLSpanElement>(null);
+  const inline = useContext(InSheet);
   useEffect(() => {
     if (!open) return;
     const down = (e: globalThis.MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
@@ -147,7 +151,7 @@ function FilterChip<K extends string | number>({ label, options, selected, onCha
       }
     };
     const close = () => setOpen(false);
-    // The chip row scrolls sideways on phones: the popover is fixed, so close it rather than leave it detached.
+    // The chip row scrolls sideways when it overflows: the popover is fixed, so close it rather than leave it detached.
     const row = wrap.current?.closest(".lb-chips") ?? null;
     document.addEventListener("mousedown", down);
     document.addEventListener("keydown", key, true);
@@ -174,6 +178,26 @@ function FilterChip<K extends string | number>({ label, options, selected, onCha
     setOpen((o) => !o);
   };
   const shown = q.trim() ? options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase())) : options;
+  const list = (
+    <>
+      {search && (
+        <input className="input" autoFocus={!inline} placeholder={`Find ${label.toLowerCase()}`} aria-label={`Find ${label.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
+      <div className="lb-pop-list">
+        {shown.map((o) => (
+          <Option key={String(o.key)} on={selected.includes(o.key)} label={o.label} count={o.count} onToggle={() => onChange(selected.includes(o.key) ? selected.filter((k) => k !== o.key) : [...selected, o.key])} />
+        ))}
+        {shown.length === 0 && <p className="faint lb-pop-none">Nothing matches.</p>}
+      </div>
+    </>
+  );
+  if (inline)
+    return (
+      <fieldset className="lb-group">
+        <legend>{label}</legend>
+        {list}
+      </fieldset>
+    );
   return (
     <span ref={wrap} className="lb-chipwrap">
       <button ref={btn} type="button" className="lb-chip" data-on={selected.length > 0} aria-expanded={open} aria-haspopup="true" onClick={toggle}>
@@ -183,25 +207,7 @@ function FilterChip<K extends string | number>({ label, options, selected, onCha
       </button>
       {open && (
         <div className="lb-pop" style={{ top: pos.top, bottom: pos.bottom, left: pos.left, maxHeight: pos.maxHeight }}>
-          {search && (
-            <input className="input" autoFocus placeholder={`Find ${label.toLowerCase()}`} aria-label={`Find ${label.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} />
-          )}
-          <div className="lb-pop-list">
-            {shown.map((o) => {
-              const on = selected.includes(o.key);
-              return (
-                <label key={String(o.key)} className="lb-opt">
-                  <input type="checkbox" checked={on} onChange={() => onChange(on ? selected.filter((k) => k !== o.key) : [...selected, o.key])} />
-                  <span className="lb-box" aria-hidden>
-                    {on && <Check size={12} />}
-                  </span>
-                  <span className="lb-opt-label">{o.label}</span>
-                  {o.count != null && <em className="num">{o.count}</em>}
-                </label>
-              );
-            })}
-            {shown.length === 0 && <p className="faint lb-pop-none">Nothing matches.</p>}
-          </div>
+          {list}
           {selected.length > 0 && (
             <button type="button" className="btn small quiet" onClick={() => onChange([])}>
               Clear {label.toLowerCase()}
@@ -210,6 +216,77 @@ function FilterChip<K extends string | number>({ label, options, selected, onCha
         </div>
       )}
     </span>
+  );
+}
+
+function Option({ on, label, count, onToggle }: { on: boolean; label: string; count?: number; onToggle: () => void }) {
+  return (
+    <label className="lb-opt">
+      <input type="checkbox" checked={on} onChange={onToggle} />
+      <span className="lb-box" aria-hidden>
+        {on && <Check size={12} />}
+      </span>
+      <span className="lb-opt-label">{label}</span>
+      {count != null && <em className="num">{count}</em>}
+    </label>
+  );
+}
+
+/** A yes-or-no filter: a chip that stays pressed, or a checkbox in the Filters sheet. */
+function FilterToggle({ label, count, on, onChange }: { label: string; count?: number; on: boolean; onChange: (v: boolean) => void }) {
+  if (useContext(InSheet)) return <Option on={on} label={label} count={count} onToggle={() => onChange(!on)} />;
+  return (
+    <button type="button" className="lb-chip" data-on={on} aria-pressed={on} onClick={() => onChange(!on)}>
+      {label}
+      {count != null && <b className="num">{count}</b>}
+    </button>
+  );
+}
+
+/**
+ * A library's filters: a row of chips from medium up. On compact, one button that counts what is on
+ * and opens them all in a sheet. `filtered` also covers the search box, which `onClear` empties too.
+ */
+function Filters({ active, filtered, onClear, children }: { active: number; filtered: boolean; onClear: () => void; children: ReactNode }) {
+  const compact = useSizeClass() === "compact";
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => {
+    if (!compact) setOpen(false);
+  }, [compact]);
+  if (!compact)
+    return (
+      <div className="lb-chips" role="group" aria-label="Filters">
+        {children}
+        {filtered && (
+          <button type="button" className="lb-chip clear" onClick={onClear}>
+            Clear all
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div className="lb-filterbar">
+      <button type="button" className="lb-chip" data-on={active > 0} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        {active > 0 ? `Filters (${active})` : "Filters"}
+      </button>
+      <Sheet open={open} onClose={close} label="Filters">
+        <h2>Filters</h2>
+        <div className="lb-filters">
+          <InSheet.Provider value={true}>{children}</InSheet.Provider>
+        </div>
+        <div className="dialog-actions">
+          {active > 0 && (
+            <button type="button" className="btn quiet" onClick={onClear}>
+              Clear all
+            </button>
+          )}
+          <button type="button" className="btn primary" onClick={close}>
+            Done
+          </button>
+        </div>
+      </Sheet>
+    </div>
   );
 }
 
@@ -648,6 +725,7 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
   };
   const filtered = status.length + forms.length + classes.length + genres.length > 0 || unknownForm || showRemoved || dq.trim() !== "";
   const clearFilters = () => (setStatus([]), setForms([]), setClasses([]), setGenres([]), setUnknownForm(false), setShowRemoved(false), setQ(""));
+  const activeFilters = status.length + forms.length + classes.length + genres.length + Number(unknownForm) + Number(showRemoved);
   const total = books.filter((b) => !b.removed).length;
 
   return (
@@ -679,25 +757,14 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
           </div>
         </div>
         {switcher}
-        <div className="lb-chips" role="group" aria-label="Filters">
+        <Filters active={activeFilters} filtered={filtered} onClear={clearFilters}>
           <FilterChip label="Status" selected={status} onChange={setStatus} options={Object.entries(STATUS_LABEL).map(([k, v]) => ({ key: Number(k), label: v, count: books.filter((b) => !b.removed && b.status === Number(k)).length }))} />
           <FilterChip label="Form" selected={forms} onChange={setForms} options={FORMS.map((f) => ({ key: f as string, label: FORM_LABEL[f], count: books.filter((b) => !b.removed && b.form === f).length }))} />
           <FilterChip label="Fiction / Nonfiction" selected={classes} onChange={setClasses} options={CLASSIFICATIONS.map((f) => ({ key: f as string, label: CLASSIFICATION_LABEL[f], count: books.filter((b) => !b.removed && b.classification === f).length }))} />
           <FilterChip label="Genre" selected={genres} onChange={setGenres} options={genreOpts} search />
-          <button type="button" className="lb-chip" data-on={unknownForm} aria-pressed={unknownForm} onClick={() => setUnknownForm((v) => !v)}>
-            Unknown form
-          </button>
-          {removedCount > 0 && (
-            <button type="button" className="lb-chip" data-on={showRemoved} aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-              Removed from Hardcover <b className="num">{removedCount}</b>
-            </button>
-          )}
-          {filtered && (
-            <button type="button" className="lb-chip clear" onClick={clearFilters}>
-              Clear all
-            </button>
-          )}
-        </div>
+          <FilterToggle label="Unknown form" on={unknownForm} onChange={setUnknownForm} />
+          {removedCount > 0 && <FilterToggle label="Removed from Hardcover" count={removedCount} on={showRemoved} onChange={setShowRemoved} />}
+        </Filters>
       </header>
 
       {!loaded ? (
@@ -939,6 +1006,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
   };
   const filtered = statuses.length + genres.length > 0 || showRemoved || dq.trim() !== "";
   const clearFilters = () => (setStatuses([]), setGenres([]), setShowRemoved(false), setQ(""));
+  const activeFilters = statuses.length + genres.length + Number(showRemoved);
   const total = live.length;
   const source = unit === "item" ? "your file" : sourceSpec(sourceOf(unit)).label;
 
@@ -972,20 +1040,11 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
         </div>
         {switcher}
         {screen && (
-          <div className="lb-chips" role="group" aria-label="Filters">
+          <Filters active={activeFilters} filtered={filtered} onClear={clearFilters}>
             {statusOpts.length > 0 && <FilterChip<WatchStatus> label="Watch status" selected={statuses} onChange={setStatuses} options={statusOpts} />}
             {genreOpts.length > 0 && <FilterChip label="Genre" selected={genres} onChange={setGenres} options={genreOpts} search />}
-            {removedCount > 0 && (
-              <button type="button" className="lb-chip" data-on={showRemoved} aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-                No longer on {source} <b className="num">{removedCount}</b>
-              </button>
-            )}
-            {filtered && (
-              <button type="button" className="lb-chip clear" onClick={clearFilters}>
-                Clear all
-              </button>
-            )}
-          </div>
+            {removedCount > 0 && <FilterToggle label={`No longer on ${source}`} count={removedCount} on={showRemoved} onChange={setShowRemoved} />}
+          </Filters>
         )}
       </header>
 

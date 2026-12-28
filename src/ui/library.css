@@ -476,6 +476,47 @@
   border-style: solid;
 }
 
+/* ---------------------------------------------------------------- filters sheet (compact) */
+.lb-filterbar {
+  display: flex;
+}
+.lb-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.lb-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lb-group legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.lb-group .input {
+  width: 100%;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+/* Lists run in full and the sheet scrolls, except the searchable one (genres), which is long enough
+   to scroll by itself; it hands the swipe to the sheet at its end. */
+.lb-filters .lb-pop-list {
+  overflow: visible;
+}
+.lb-filters .input + .lb-pop-list {
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: auto;
+}
+.lb-filters .lb-opt {
+  min-height: 44px;
+}
+
 /* ---------------------------------------------------------------- phone */
 /* Compact: one column, tighter padding. Touch targets are in the coarse-pointer block after it. */
 @media (max-width: 599px) {
