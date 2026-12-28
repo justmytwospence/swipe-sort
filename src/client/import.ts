@@ -60,19 +60,19 @@ async function bytesOf(file: Blob): Promise<Uint8Array> {
   });
 }
 
-/** Read a chosen file into a sheet, or throw an `ImportFileError` that says what to do. */
-export async function readImportFile(file: Blob & { name: string }): Promise<Sheet> {
+/** Read a chosen file into a sheet, or throw an `ImportFileError` that says what to do. Logs that are rolled up before importing may raise the limits. */
+export async function readImportFile(file: Blob & { name: string }, { maxBytes = IMPORT_MAX_FILE_BYTES, maxRows = IMPORT_MAX_ROWS } = {}): Promise<Sheet> {
   const kind = fileKind(file.name);
   if (kind === "xls") throw new ImportFileError("Old .xls workbooks can't be read. Open it in your spreadsheet app, save it as .xlsx, and choose that file.");
   if (!kind) throw new ImportFileError("Choose a .csv, .tsv or .xlsx file.");
-  if (file.size > IMPORT_MAX_FILE_BYTES) throw new ImportFileError(`This file is larger than ${MB(IMPORT_MAX_FILE_BYTES)}. Keep only the columns and rows you want to rank, then try again.`);
+  if (file.size > maxBytes) throw new ImportFileError(`This file is larger than ${MB(maxBytes)}. Keep only the columns and rows you want to rank, then try again.`);
   const bytes = await bytesOf(file);
   const raw = kind === "xlsx" ? await parseXlsx(bytes) : await parseDelimited(bytes, kind);
-  return toSheet(raw);
+  return toSheet(raw, maxRows);
 }
 
 /** Drop fully blank rows, check the size limits, and square nothing up: short rows stay short. */
-export function toSheet(raw: string[][]): Sheet {
+export function toSheet(raw: string[][], maxRows = IMPORT_MAX_ROWS): Sheet {
   const rows: string[][] = [];
   const lines: number[] = [];
   let width = 0;
@@ -87,7 +87,10 @@ export function toSheet(raw: string[][]): Sheet {
   });
   if (!rows.length) throw new ImportFileError("This file has no rows.");
   if (width > IMPORT_MAX_COLUMNS) throw new ImportFileError(`This file has ${width} columns. Files can have at most ${IMPORT_MAX_COLUMNS}; remove the ones you don't need.`);
-  if (rows.length > IMPORT_MAX_ROWS + 1) throw new ImportFileError(`This file has more than ${IMPORT_MAX_ROWS.toLocaleString()} rows. A pile can hold at most ${IMPORT_MAX_ROWS.toLocaleString()} items.`);
+  if (rows.length > maxRows + 1) {
+    const advice = maxRows === IMPORT_MAX_ROWS ? `A pile can hold at most ${IMPORT_MAX_ROWS.toLocaleString()} items.` : "Split it, or remove rows you don't need.";
+    throw new ImportFileError(`This file has more than ${maxRows.toLocaleString()} rows. ${advice}`);
+  }
   return { rows, lines, width };
 }
 
