@@ -62,6 +62,7 @@ jobs:
             -only-testing:SwipeSortUITests/PlayGestureTests/testSwipesCommitAndShortDragsSpringBack \
             -only-testing:SwipeSortUITests/PlayGestureTests/testItemActionsAndHandedness \
             -only-testing:SwipeSortUITests/PlayGestureTests/testTierRoundAndSearch \
+            -only-testing:SwipeSortUITests/PlayGestureTests/testQuickTierAdvancesOnTap \
             -only-testing:SwipeSortUITests/ScreenshotTests \
             CODE_SIGNING_ALLOWED=NO
       - name: Export screenshots

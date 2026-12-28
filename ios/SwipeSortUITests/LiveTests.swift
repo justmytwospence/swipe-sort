@@ -12,6 +12,9 @@ import XCTest
 ///       xcodebuild test -project ios/SwipeSort.xcodeproj -scheme SwipeSort \
 ///       -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:SwipeSortUITests/LiveTests
 ///
+/// If something else has port 3111, use another one for both: `TEST_RUNNER_SWIPESORT_ORIGIN=http://localhost:3112`
+/// in the environment and `SWIPESORT_ORIGIN=http://localhost:3112` as an xcodebuild setting.
+///
 /// `SWIPESORT_SERVER_PID` (the pid test:app prints) lets the offline test take the app server down
 /// (SIGUSR1) and bring it back (SIGUSR2); without it that test is skipped.
 @MainActor
@@ -264,6 +267,27 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(web.buttons["Close"].waitForExistence(timeout: 10) || web.buttons["Done"].exists)
     }
 
+    /// The pile's Share opens the site's share dialog, and nothing of the web's pile behind it.
+    func test7ShareOpensTheDialog() async throws {
+        app.launch()
+        if app.buttons["Continue with Hardcover"].waitForExistence(timeout: 3) { try signIn(.hardcover) }
+        let pile = try waitForPile("All read", timeout: 60)
+        pile.tap()
+        let more = app.buttons["pile-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20))
+        more.tap()
+        app.buttons["Share"].firstMatch.tap()
+        let web = app.webViews["web-screen"]
+        XCTAssertTrue(web.staticTexts["Exact preview"].waitForExistence(timeout: 30), "the share dialog never opened")
+        await settle(1)
+        snapshot("live-17-share")
+        web.buttons["Close"].firstMatch.tap()
+        let reopen = web.buttons["Open sharing"]
+        XCTAssertTrue(reopen.waitForExistence(timeout: 10))
+        reopen.tap()
+        XCTAssertTrue(web.staticTexts["Exact preview"].waitForExistence(timeout: 10))
+    }
+
     // MARK: Steps
 
     private enum Provider: String { case hardcover = "Hardcover", trakt = "Trakt" }
@@ -351,7 +375,7 @@ final class LiveTests: XCTestCase {
 /// A session of its own on the test server, signed in through the stub Hardcover, which always
 /// answers with the same reader, so it is the app's account.
 private struct Server {
-    static let origin = URL(string: "http://localhost:3111")!
+    static let origin = URL(string: ProcessInfo.processInfo.environment["SWIPESORT_ORIGIN"] ?? "http://localhost:3111")!
     let session: URLSession
 
     struct Shelf {
