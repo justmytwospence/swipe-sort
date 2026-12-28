@@ -312,6 +312,24 @@ describe("My tiers", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("on a phone on its side, taps pick a tier and menus are action sheets", () => {
+    setViewport({ width: 844, height: 390, coarse: true, hover: false });
+    const { props } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Book 4, Author 4" }));
+    expect(props.onInspect).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Tier for Book 4" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Book 4, Author 4" }), { key: "ContextMenu" });
+    expect(document.querySelector(".action-sheet")).not.toBeNull();
+  });
+
+  it("a short desktop window keeps the desktop behaviour", () => {
+    setViewport({ width: 844, height: 390 });
+    const { props } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Book 4, Author 4" }));
+    expect(props.onInspect).toHaveBeenCalledWith("b:4");
+  });
+
   it("ignores the contextmenu event Android raises during a touch long press, but not a mouse right-click after it", () => {
     setup();
     const tile = screen.getByRole("button", { name: "Book 4, Author 4" });

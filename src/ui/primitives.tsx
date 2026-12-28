@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useInput, useSizeClass } from "./adaptive";
+import { useHeightCompact, useInput, useSizeClass } from "./adaptive";
 import { isDragActive } from "./dragState";
 
 // ------------------------------------------------------------------ scroll lock
@@ -228,14 +228,16 @@ type Anchor = { top: number; bottom: number; left: number; right: number };
 /**
  * The open menu. A popover next to its anchor (rendered in a body portal with fixed positioning, so
  * no scroll container clips it; it flips above the anchor when there is more room there and scrolls
- * when it is taller than the space available), or, on compact with a coarse pointer, an action sheet
- * at the bottom of the screen with a Cancel button. Same items and keyboard behaviour either way.
+ * when it is taller than the space available), or, on compact (or a phone on its side) with a coarse
+ * pointer, an action sheet at the bottom of the screen with a Cancel button. Same items and keyboard
+ * behaviour either way.
  * Mounted only while open.
  */
 function MenuSurface({ items, anchor, align, onClose, ignore }: { items: MenuItem[]; anchor: () => Anchor | null; align: "left" | "right"; onClose: (refocus: boolean) => void; ignore?: RefObject<Element | null> }) {
   const size = useSizeClass();
   const { coarse } = useInput();
-  const sheet = size === "compact" && coarse;
+  const short = useHeightCompact();
+  const sheet = coarse && (size === "compact" || short);
   const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);

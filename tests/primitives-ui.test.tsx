@@ -189,6 +189,16 @@ describe("Menu", () => {
     expect(document.body.style.overflow).toBe("hidden");
   });
 
+  it("is an action sheet on a phone on its side, but not in a short desktop window", () => {
+    setViewport({ width: 844, height: 390, coarse: true, hover: false });
+    render(<Menu trigger={(t) => <button {...t}>More</button>} items={[{ label: "One", onSelect: () => {} }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(document.querySelector(".action-sheet")).not.toBeNull();
+    setViewport({ coarse: false, hover: true });
+    expect(document.querySelector(".action-sheet")).toBeNull();
+    expect(document.querySelector(".menu-pop")).not.toBeNull();
+  });
+
   it("Cancel, the scrim and Escape close the action sheet; the page is unlocked again", () => {
     setViewport(PHONE);
     render(ui());
