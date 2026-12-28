@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { Insights } from "@/ui/Insights";
 import { NATIVE_COMMAND_EVENT, nativeEditorSelection, useNativeControls } from "@/ui/useNativeControls";
+import { installDomPolyfills, KEYS, makeSnapshot, resetViewport, setViewport } from "./ui-support";
 
-afterEach(() => { cleanup(); Reflect.deleteProperty(window, "webkit"); });
+installDomPolyfills();
+
+afterEach(() => { cleanup(); resetViewport(); Reflect.deleteProperty(window, "webkit"); });
 
 const mount = (callback = vi.fn()) => {
   function Host({ count }: { count: number }) {
@@ -64,4 +68,43 @@ it("accepts only valid IDs from the one-shot native selection", async () => {
   });
   expect(await nativeEditorSelection()).toEqual([1, 3]);
   expect(await nativeEditorSelection()).toEqual([]);
+});
+
+it("tells the app its chart controls are blocked while a chart is focused or a sheet or table is open", async () => {
+  let message: { id?: number; revision?: number; state?: { chart: string; modal: boolean } } = {};
+  handler((m) => {
+    if (m.type === "nativeControls") message = m;
+    return true;
+  });
+  const onChartChange = vi.fn();
+  const snap = makeSnapshot({ actions: KEYS.slice(0, -1).map((a, i) => ({ t: "judge", a, b: KEYS[i + 1], r: "a" })) });
+  render(<Insights snap={snap} chart="uncertainty" onChartChange={onChartChange} onInspect={vi.fn()} onCompare={vi.fn()} onStart={vi.fn()} />);
+  const modal = (value: boolean) => waitFor(() => expect(message.state).toEqual({ surface: "insights", chart: "uncertainty", modal: value }));
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  let sequence = 0;
+  const next = async () => {
+    await act(async () => {});
+    act(() => void window.dispatchEvent(new CustomEvent(NATIVE_COMMAND_EVENT, { detail: { id: message.id, revision: message.revision, sequence: ++sequence, command: "next" } })));
+  };
+  await modal(false);
+
+  click("Focus chart");
+  await modal(true);
+  await next();
+  expect(onChartChange).not.toHaveBeenCalled();
+  click("Close");
+  await modal(false);
+
+  click("Show as table");
+  await modal(true);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+  await modal(false);
+
+  setViewport({ width: 844, height: 390 });
+  click("Details");
+  await modal(true);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+  await modal(false);
+  await next();
+  expect(onChartChange).toHaveBeenCalledExactlyOnceWith("top");
 });

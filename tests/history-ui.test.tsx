@@ -6,7 +6,7 @@ import type { Action } from "@/domain/types";
 import { rankHistory, type HistoryInput } from "@/engine/history";
 import { Insights } from "@/ui/Insights";
 import { RankHistory } from "@/ui/RankHistory";
-import { FakeServer, installDomPolyfills, KEYS, makeSnapshot } from "./ui-support";
+import { FakeServer, installDomPolyfills, KEYS, makeSnapshot, resetViewport, setViewport } from "./ui-support";
 
 // jsdom has no layout, so the virtualizer would render no rows: render them all.
 vi.mock("@tanstack/react-virtual", () => ({
@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetViewport();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -74,9 +75,10 @@ function setup(actions: Action[] = chain()) {
 }
 
 const tracked = () => within(screen.getByRole("list", { name: "Tracked books at this decision" })).getAllByRole("listitem");
-/** On a narrow pane the tracked titles, pin search and decision count sit in the Details sheet. */
+/** In a landscape phone the tracked titles, pin search and decision count sit in the Details sheet. */
 const openDetails = () => fireEvent.click(screen.getByRole("button", { name: "Details" }));
-const openTable = () => fireEvent.click(screen.getByRole("button", { name: "Table" }));
+const landscapePhone = () => setViewport({ width: 844, height: 390, coarse: true, hover: false });
+const openTable = () => fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
 
 describe("RankHistory worker states", () => {
   it("sends the stable inputs to a module worker and shows loading", () => {
@@ -137,7 +139,6 @@ describe("RankHistory worker states", () => {
     expect(screen.getByText("Loading rank history…")).toBeTruthy();
     const current = MockWorker.all[1];
     current.answer();
-    openDetails();
     expect(screen.getByText("5 decisions")).toBeTruthy();
     unmount();
     expect(current.terminated).toBe(true);
@@ -152,13 +153,9 @@ describe("RankHistory worker states", () => {
 });
 
 describe("RankHistory chart", () => {
-  it("tracks the current top three on a narrow pane, starting at the latest decision", () => {
+  it("tracks the current top three on a narrow plot, starting at the latest decision", () => {
     setup();
     MockWorker.all[0].answer();
-    // Narrow: the current decision stays on screen; the tracked titles move into Details.
-    expect(screen.queryByRole("list", { name: "Tracked books at this decision" })).toBeNull();
-    openDetails();
-    expect(screen.getByRole("dialog", { name: "Rank history details" })).toBeTruthy();
     const items = tracked();
     expect(items).toHaveLength(3);
     expect(items[0].textContent).toContain("Book 1");
@@ -169,21 +166,34 @@ describe("RankHistory chart", () => {
     expect(screen.getByText("Book 5 beat Book 6")).toBeTruthy();
   });
 
-  it("tracks the top five in a panel beside the chart on a wide pane", () => {
+  it("tracks the top five in a panel beside the chart on a wide plot", () => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 800 });
     setup();
     MockWorker.all[0].answer();
     expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
-    const side = screen.getByRole("complementary", { name: "Decision details" });
+    const side = screen.getByRole("complementary", { name: "Chart controls" });
     expect(within(side).getByText("Decision 5")).toBeTruthy();
     expect(within(side).getByLabelText("Pin a book")).toBeTruthy();
     expect(tracked()).toHaveLength(5);
   });
 
+  it("keeps the scrubber and its readout on screen in a landscape phone, the rest in Details", () => {
+    landscapePhone();
+    setup();
+    MockWorker.all[0].answer();
+    expect(screen.queryByRole("list", { name: "Tracked books at this decision" })).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getByText("Decision 5")).toBeTruthy();
+    expect(screen.getByText("Book 5 beat Book 6")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scrub through decisions"), { target: { value: "0" } });
+    expect(screen.getByText("Decision 1")).toBeTruthy();
+    openDetails();
+    expect(within(screen.getByRole("dialog", { name: "Rank history details" })).getByRole("list", { name: "Tracked books at this decision" })).toBeTruthy();
+  });
+
   it("scrubs with the range input and reports new and unranked books and movement", () => {
     setup();
     MockWorker.all[0].answer();
-    openDetails();
     const slider = screen.getByLabelText("Scrub through decisions");
     fireEvent.change(slider, { target: { value: "0" } });
     expect(screen.getByText("Decision 1")).toBeTruthy();
@@ -201,7 +211,7 @@ describe("RankHistory chart", () => {
   it("snaps to the nearest checkpoint on pointer hover", () => {
     const { container } = setup();
     MockWorker.all[0].answer();
-    const svg = container.querySelector("svg")!;
+    const svg = container.querySelector(".rh-chart svg")!;
     svg.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 280, width: 400, height: 280, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerMove(svg, { clientX: 0 });
     expect(screen.getByText("Decision 1")).toBeTruthy();
@@ -213,7 +223,6 @@ describe("RankHistory chart", () => {
   it("pins a searched book with a thicker cobalt line and a marker, and unpins it", () => {
     const { container } = setup();
     MockWorker.all[0].answer();
-    openDetails();
     expect(tracked().some((li) => li.textContent?.includes("Book 5"))).toBe(false);
     fireEvent.change(screen.getByLabelText("Pin a book"), { target: { value: "book 5" } });
     fireEvent.click(within(screen.getByRole("list", { name: "Matching books" })).getByRole("button", { name: "Book 5" }));
@@ -235,7 +244,6 @@ describe("RankHistory chart", () => {
   it("explains an empty search", () => {
     setup();
     MockWorker.all[0].answer();
-    openDetails();
     fireEvent.change(screen.getByLabelText("Pin a book"), { target: { value: "zzz" } });
     expect(screen.getByText("No ranked book matches.")).toBeTruthy();
   });
@@ -245,7 +253,7 @@ describe("RankHistory chart", () => {
     MockWorker.all[0].answer();
     expect(screen.queryByRole("table")).toBeNull();
     openTable();
-    const dialog = screen.getByRole("dialog", { name: "Table of displayed ranks" });
+    const dialog = screen.getByRole("dialog", { name: "Rank history table" });
     const region = within(dialog).getByRole("region", { name: "Rank history table" });
     expect(region.getAttribute("tabindex")).toBe("0");
     const table = within(region).getByRole("table");
@@ -262,16 +270,15 @@ describe("RankHistory chart", () => {
     const actions: Action[] = Array.from({ length: 40 }, (_, i) => win(members[i % 6], members[(i + 1) % 6]));
     setup(actions);
     MockWorker.all[0].answer();
-    openDetails();
     expect(screen.getByText(/32 of 40 decisions/)).toBeTruthy();
     expect(screen.getByText(/Movement spans sampled intervals/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     openTable();
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(1 + 32);
     expect(screen.getByLabelText("Scrub through decisions").getAttribute("aria-valuetext")).toBe("Decision 40 of 40");
   });
 
   it("opens the existing inspector from a title and closes the Details sheet", () => {
+    landscapePhone();
     const { onInspect } = setup();
     MockWorker.all[0].answer();
     openDetails();
@@ -286,7 +293,6 @@ describe("RankHistory chart", () => {
     const live = { ...snap, projection: { ...snap.projection!, order: ["b:3", "b:1", "b:2", ...snap.projection!.order.slice(3)] } };
     render(<RankHistory snap={live} onInspect={onInspect} />);
     MockWorker.all[0].answer();
-    openDetails();
     const items = tracked();
     expect(items.map((li) => li.querySelector(".rh-title")!.textContent)).toEqual(["Book 3", "Book 1", "Book 2"]);
     expect(items[0].textContent).toContain("#1");
@@ -328,7 +334,7 @@ describe("Insights shell", () => {
   it("opens the uncertainty table in a dialog", () => {
     render(<Insights snap={makeSnapshot({ actions: chain() })} chart="uncertainty" {...props()} />);
     expect(screen.queryByRole("table")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    openTable();
     const dialog = screen.getByRole("dialog", { name: "Rank uncertainty table" });
     expect(within(dialog).getAllByRole("row")).toHaveLength(1 + 6);
     fireEvent.click(within(dialog).getByRole("button", { name: "Book 4" }));

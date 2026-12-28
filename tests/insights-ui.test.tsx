@@ -10,7 +10,7 @@ import { setStoreAccount, type ShelfSnapshot } from "@/client/store";
 import { CHART_IDS, Insights, parseChart, type ChartId } from "@/ui/Insights";
 import { THEME_KEY } from "@/ui/appearance";
 import { ThemePicker, ThemeProvider } from "@/ui/Theme";
-import { FakeServer, installDomPolyfills, KEYS, makeSnapshot } from "./ui-support";
+import { FakeServer, installDomPolyfills, KEYS, makeSnapshot, PHONE, resetViewport, setViewport } from "./ui-support";
 
 // ------------------------------------------------------------------ navigation stand-in
 // An in-memory browser history behind next/navigation, so deep links and back/forward can be driven.
@@ -154,6 +154,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetViewport();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   nav.push.mockClear();
@@ -171,6 +172,8 @@ function Harness(p: { actions?: Action[]; chart?: ChartId; onInspect?: () => voi
 }
 
 const plot = () => screen.getByTestId("ins-plot");
+const controls = () => screen.getByRole("complementary", { name: "Chart controls" });
+const landscapePhone = () => setViewport({ width: 844, height: 390, coarse: true, hover: false });
 const svgSize = (svg: Element) => [Number(svg.getAttribute("width")), Number(svg.getAttribute("height"))];
 const pagerText = (label: string) => within(screen.getByRole("navigation", { name: label })).getByText(/of/).textContent;
 
@@ -223,19 +226,20 @@ describe("Insights layout", () => {
 });
 
 describe("Chart sizing and pagination", () => {
-  it("history: the graph takes the measured plot and the panel moves into Details when the pane narrows", () => {
+  it("history: the graph takes the measured plot; its panel moves into Details in a landscape phone", () => {
     pane(1000, 700, { plot: { width: 640, height: 420 } });
     const { container } = render(<Harness />);
     MockWorker.all[0].answer();
     const svg = container.querySelector(".rh-chart svg")!;
     expect(svgSize(svg)).toEqual([640, 420]);
-    expect(screen.getByRole("complementary", { name: "Decision details" })).toBeTruthy();
+    expect(controls()).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
 
     // The inspector opens: the pane narrows and the chart redraws to fit.
     resize(600, 500, { plot: { width: 552, height: 260 } });
     expect(svgSize(container.querySelector(".rh-chart svg")!)).toEqual([552, 260]);
-    expect(screen.queryByRole("complementary", { name: "Decision details" })).toBeNull();
+    landscapePhone();
+    expect(screen.queryByRole("complementary", { name: "Chart controls" })).toBeNull();
     expect(screen.getByText("Decision 5")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(within(screen.getByRole("dialog", { name: "Rank history details" })).getByRole("list", { name: "Tracked books at this decision" })).toBeTruthy();
@@ -250,10 +254,11 @@ describe("Chart sizing and pagination", () => {
     const svg = () => within(plot()).getByRole("img");
     expect(svgSize(svg())).toEqual([900, 480]);
     expect(container.querySelector(".ins-legend")).toBeTruthy();
+    landscapePhone();
     resize(1000, 380, { plot: { width: 900, height: 200 } });
     expect(svgSize(svg())).toEqual([900, 200]);
-    // Short pane: the legend moves into Details.
-    expect(container.querySelector(".ins-tools .ins-legend")).toBeNull();
+    // A landscape phone: the legend moves into Details.
+    expect(container.querySelector(".ins-legend")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(within(screen.getByRole("dialog", { name: "Rank uncertainty details" })).getByText("Little evidence")).toBeTruthy();
   });
@@ -314,18 +319,19 @@ describe("Chart sizing and pagination", () => {
     const ring = () => screen.getByTestId("ins-ring");
     expect(ring().style.width).toBe("400px");
     expect(screen.getByText("Loop 1 of 2")).toBeTruthy();
-    // Wide plot: the loop's story sits beside the ring.
-    expect(within(plot()).getByRole("list")).toBeTruthy();
+    // The loop's story sits with the controls, not over the ring.
+    expect(within(controls()).getAllByRole("listitem")).toHaveLength(3);
     const first = within(ring()).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Loop 2 of 2")).toBeTruthy();
     expect(within(ring()).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).not.toEqual(first);
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Narrow: the ring fills the smaller side and the story moves into Details.
+    // The ring fills the smaller side; in a landscape phone the story moves into Details.
+    landscapePhone();
     resize(500, 700, { plot: { width: 452, height: 300 } });
     expect(ring().style.width).toBe("300px");
-    expect(within(plot()).queryByRole("list")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(within(screen.getByRole("dialog", { name: "Comparison loops details" })).getAllByRole("listitem")).toHaveLength(3);
   });
@@ -411,6 +417,157 @@ describe("Insights theme", () => {
       delete document.documentElement.dataset.theme;
       delete document.documentElement.dataset.preference;
     }
+  });
+});
+
+// ------------------------------------------------------------------ the chart frame
+
+const press = (key: string, o: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...o });
+const button = (name: string) => screen.getByRole("button", { name });
+const focusDialog = (name: string) => screen.queryByRole("dialog", { name });
+const TITLES: Record<ChartId, string> = { history: "Rank history", uncertainty: "Rank uncertainty", top: "Top 3 chances", loops: "Comparison loops", ranges: "Rank ranges" };
+
+describe("Focus mode", () => {
+  it.each(CHART_IDS)("%s: fills the window as a modal dialog and gives focus back on Escape and Close", (chart) => {
+    const { container } = render(<Harness chart={chart} actions={loops()} />);
+    if (chart === "history") MockWorker.all[0].answer();
+    const stage = container.querySelector(".ins-stage")!;
+    const enter = button("Focus chart");
+    // In the chart, not in the header the iOS app hides.
+    expect(stage.contains(enter)).toBe(true);
+    enter.focus();
+
+    fireEvent.click(enter);
+    const dialog = focusDialog(TITLES[chart])!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.classList.contains("scrim")).toBe(true);
+    expect(dialog.parentElement!.parentElement).toBe(document.body);
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close" }));
+
+    press("Escape");
+    expect(focusDialog(TITLES[chart])).toBeNull();
+    expect(stage.contains(button("Focus chart"))).toBe(true);
+    expect(document.activeElement).toBe(button("Focus chart"));
+    expect(document.body.style.overflow).toBe("");
+
+    fireEvent.click(button("Focus chart"));
+    fireEvent.click(button("Close"));
+    expect(focusDialog(TITLES[chart])).toBeNull();
+    expect(document.activeElement).toBe(button("Focus chart"));
+  });
+
+  it("keeps the chart's state, re-measures it on resize and keeps Tab inside", () => {
+    pane(1000, 700, { plot: { width: 900, height: 44 + 3 * 44 } });
+    render(<Harness chart="top" />);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Top N pages" })).getByRole("button", { name: "Next" }));
+    fireEvent.click(button("Focus chart"));
+    const dialog = focusDialog("Top 3 chances")!;
+    expect(pagerText("Top N pages")).toBe("4–6 of 6");
+    resize(1000, 900, { plot: { width: 900, height: 600 } });
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(6);
+
+    const all = [...dialog.querySelectorAll<HTMLElement>("button:not([disabled]), input")];
+    all.at(-1)!.focus();
+    press("Tab");
+    expect(document.activeElement).toBe(all[0]);
+    press("Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(all.at(-1));
+  });
+
+  it("lets a dialog opened from it take Escape first", () => {
+    render(<Harness chart="uncertainty" />);
+    fireEvent.click(button("Focus chart"));
+    button("Show as table").focus();
+    fireEvent.click(button("Show as table"));
+    expect(focusDialog("Rank uncertainty table")).toBeTruthy();
+    press("Escape");
+    expect(focusDialog("Rank uncertainty table")).toBeNull();
+    expect(focusDialog("Rank uncertainty")).toBeTruthy();
+    expect(document.activeElement).toBe(button("Show as table"));
+    expect(document.body.style.overflow).toBe("hidden");
+    press("Escape");
+    expect(focusDialog("Rank uncertainty")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("leaves nothing behind when the chart goes away", () => {
+    const view = render(<Harness chart="ranges" />);
+    fireEvent.click(button("Focus chart"));
+    view.unmount();
+    expect(document.body.querySelector(".cf, .cf-host")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("steps aside for the inspector column on large, and stays under its sheet below that", () => {
+    const onInspect = vi.fn();
+    render(<Harness chart="ranges" onInspect={onInspect} />);
+    const inspect = () => fireEvent.click(plot().querySelector("button.ins-rib-row")!);
+    fireEvent.click(button("Focus chart"));
+    inspect();
+    expect(focusDialog("Rank ranges")).toBeNull();
+    setViewport({ width: 1000 });
+    fireEvent.click(button("Focus chart"));
+    inspect();
+    expect(focusDialog("Rank ranges")).toBeTruthy();
+    expect(onInspect).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Tooltip and Escape", () => {
+  it("dismisses the pinned scatter card before leaving focus mode", () => {
+    pane(1000, 700, { plot: { width: 900, height: 480 } });
+    render(<Harness chart="uncertainty" />);
+    setViewport(PHONE);
+    fireEvent.click(button("Focus chart"));
+    const svg = within(plot()).getByRole("img");
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, right: 900, bottom: 480, width: 900, height: 480, x: 0, y: 0, toJSON: () => ({}) });
+    const dot = svg.querySelector("circle.ins-dot")!;
+    const tap = new MouseEvent("pointerdown", { bubbles: true, clientX: Number(dot.getAttribute("cx")), clientY: Number(dot.getAttribute("cy")) });
+    Object.defineProperty(tap, "pointerType", { value: "touch" });
+    fireEvent(screen.getByTestId("ins-hit"), tap);
+    const card = () => screen.queryByRole("group", { name: /details$/ });
+    expect(card()).toBeTruthy();
+    press("Escape");
+    expect(card()).toBeNull();
+    expect(focusDialog("Rank uncertainty")).toBeTruthy();
+    press("Escape");
+    expect(focusDialog("Rank uncertainty")).toBeNull();
+  });
+});
+
+describe("Controls placement", () => {
+  const frame = () => document.querySelector(".cf")!.getAttribute("data-layout");
+
+  it("puts them beside the chart from expanded and under it below", () => {
+    setViewport({ width: 840 });
+    render(<Harness chart="ranges" />);
+    expect(frame()).toBe("side");
+    expect(within(controls()).getByRole("searchbox", { name: "Find a book" })).toBeTruthy();
+    setViewport({ width: 839 });
+    expect(frame()).toBe("under");
+    expect(within(controls()).getByRole("searchbox", { name: "Find a book" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+  });
+
+  it("gives a landscape phone's room to the chart, with icon actions and the controls in a sheet", () => {
+    render(<Harness chart="top" />);
+    landscapePhone();
+    expect(frame()).toBe("low");
+    expect(screen.queryByRole("complementary", { name: "Chart controls" })).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByText(/all but certain/)).toBeNull();
+    for (const name of ["Details", "Focus chart", "About this chart"]) {
+      expect(button(name).textContent).toBe("");
+    }
+    fireEvent.click(button("Details"));
+    const sheet = screen.getByRole("dialog", { name: "Top 3 chances details" });
+    expect(within(sheet).getByRole("searchbox", { name: "Find a book" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Settle my top 3" })).toBeTruthy();
+    // Turned upright, the sheet closes and the controls are back on the page.
+    setViewport({ width: 390, height: 844 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(controls()).getByRole("searchbox")).toBeTruthy();
   });
 });
 
