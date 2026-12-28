@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 import * as oauth from "oauth4webapi";
 import { z } from "zod";
 import { db, type Queryable } from "./db";
-import { availability, getConfig, redirectUri, SCOPES, type Config } from "./config";
+import { getConfig, redirectUri, SCOPES, type Config } from "./config";
 import { randomToken, seal, sha256, unseal } from "./crypto";
 import { graphql, ME_QUERY, parseMe, ProviderError } from "./hardcover";
 import { assertSameOrigin, body, clientIp, cookieName, cookies, HttpError, json, notFound, rateLimit, setCookie, unauthorized } from "./http";
+import { serverSources, type ConnectionSummary } from "./sources";
 import { traktProvider } from "./trakt-auth";
-import { isProvider, PROVIDER_IDS, sourceSpec, type ProviderId } from "@/domain/registry";
+import { CONNECTION_IDS, isProvider, PROVIDER_IDS, sourceSpec, type ConnectionId, type ProviderId } from "@/domain/registry";
 
 const SESSION_DAYS = 30;
 const ATTEMPT_MINUTES = 10;
@@ -558,50 +559,35 @@ export async function unlinkProvider(req: Request, account: Account, providerId:
 // Account summary
 // ---------------------------------------------------------------------------
 
-export type ConnectionState = "connected" | "reconnect" | "disconnected" | "none";
-export type ConnectionSummary = { available: boolean; state: ConnectionState; connected: boolean; username: string | null; lastSyncedAt: string | null };
 export type PasskeySummary = { id: string; createdAt: string; lastUsedAt: string | null };
 
 /** An opaque, stable handle for a passkey: never the credential id itself. */
 export const passkeyHandle = (credentialId: string) => sha256(`passkey:${credentialId}`).slice(0, 24);
 
-const stateOf = (linked: boolean, disconnected: boolean, lost: boolean): ConnectionState => (!linked ? "none" : disconnected ? "disconnected" : lost ? "reconnect" : "connected");
-
 /** GET /api/me (without publishing): identity, connections and passkeys. Never exposes grants. */
 export async function describeAccount(account: Account) {
-  const avail = availability();
-  const { rows: hcRows } = await db().query<{ username: string | null; display_name: string | null; handedness: Handedness | null; linked: boolean; disconnected: boolean; grant_lost: boolean; last_synced_at: string | null }>(
-    `SELECT hardcover_username AS username, display_name, handedness, hardcover_user_id IS NOT NULL AS linked, hardcover_disconnected_at IS NOT NULL AS disconnected, grant_lost, last_synced_at
-       FROM accounts WHERE id = $1`,
-    [account.id],
-  );
-  const h = hcRows[0];
-  const { rows: trRows } = await db().query<{ username: string; disconnected: boolean; grant_lost: boolean; last_synced_at: string | null }>(
-    "SELECT username, disconnected_at IS NOT NULL AS disconnected, grant_lost, last_synced_at FROM trakt_connections WHERE account_id = $1",
-    [account.id],
-  );
-  const t = trRows[0];
+  const { rows } = await db().query<{ display_name: string | null; handedness: Handedness | null }>("SELECT display_name, handedness FROM accounts WHERE id = $1", [account.id]);
+  const connections = {} as Record<ProviderId, ConnectionSummary> & Partial<Record<ConnectionId, ConnectionSummary>>;
+  for (const id of CONNECTION_IDS) {
+    const connection = await serverSources[id]?.connection?.(account.id);
+    if (connection) connections[id] = connection;
+  }
   const { rows: pk } = await db().query<{ credential_id: string; created_at: string; last_used_at: string | null }>(
     "SELECT credential_id, created_at, last_used_at FROM passkeys WHERE account_id = $1 ORDER BY created_at",
     [account.id],
   );
-  const hState = stateOf(!!h?.linked, !!h?.disconnected, !!h?.grant_lost);
-  const tState = stateOf(!!t, !!t?.disconnected, !!t?.grant_lost);
   return {
     account: {
       id: account.id,
       username: account.username,
-      displayName: h?.display_name ?? null,
-      handedness: h?.handedness ?? "right",
-      grantLost: hState === "reconnect",
+      displayName: rows[0]?.display_name ?? null,
+      handedness: rows[0]?.handedness ?? "right",
+      grantLost: connections.hardcover.state === "reconnect",
       lastSyncedAt: account.last_synced_at,
       libraryRevision: account.library_revision,
       recentAuth: account.recent_auth,
     },
-    connections: {
-      hardcover: { available: avail.hardcover, state: hState, connected: hState === "connected" || hState === "reconnect", username: h?.linked ? h.username : null, lastSyncedAt: h?.linked ? h.last_synced_at : null },
-      trakt: { available: avail.trakt, state: tState, connected: tState === "connected" || tState === "reconnect", username: t ? t.username : null, lastSyncedAt: t ? t.last_synced_at : null },
-    } satisfies Record<ProviderId, ConnectionSummary>,
+    connections,
     passkeys: pk.map((r) => ({ id: passkeyHandle(r.credential_id), createdAt: r.created_at, lastUsedAt: r.last_used_at })) satisfies PasskeySummary[],
   };
 }

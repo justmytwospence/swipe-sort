@@ -8,13 +8,12 @@ import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
 import { createImport } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
-import { startSync, syncPage, syncStatus } from "./sync";
-import { startTraktSync, traktConnection, traktSyncPage, traktSyncStatus } from "./trakt-sync";
-import { TraktReconnectError } from "./trakt-auth";
+import { serverSources } from "./sources";
 import { serveArtwork } from "./trakt-images";
 import { ActionRequest, CLASSIFICATIONS, FORMS, RoundRequest, ShareOptions, ShelfConfig, ShelfInput } from "@/domain/types";
 import { IMPORT_MAX_BODY_BYTES, ImportRequest } from "@/domain/import";
 import { MEDIA_UNITS } from "@/domain/media";
+import type { SourceId } from "@/domain/registry";
 
 type Ctx = { req: Request; params: string[]; account: Account };
 type Handler = (c: Ctx) => Promise<Response>;
@@ -72,31 +71,21 @@ add("PATCH", "account", async ({ req, account }) => {
 add("GET", "me", async ({ account }) => json({ ...(await describeAccount(account)), publishing: publishingEnabled() }));
 
 // --- sync & library -------------------------------------------------------
-/** Hardcover sync for an account without a Hardcover connection: a clean, empty status. */
-const notConnected = (account: Account) => ({ run: null, done: true, lastSyncedAt: account.last_synced_at, connected: false });
-add("GET", "sync", async ({ account }) => json(account.hardcover_connected ? await syncStatus(account.id) : notConnected(account)));
-add("POST", "sync", async ({ req, account }) => {
-  const { action } = await body(req, z.object({ action: z.enum(["start", "continue"]) }).strict());
-  if (!account.hardcover_connected || account.hardcover_user_id == null) return json(notConnected(account));
-  await rateLimit("sync", account.id);
-  if (action === "start") await startSync(account.id);
-  return json(await syncPage(account.id, account.hardcover_user_id));
-});
-/** Trakt sync mirrors `/sync`; it never runs before Trakt is explicitly connected. */
-const traktNotConnected = (lastSyncedAt: string | null) => ({ run: null, done: true, lastSyncedAt, connected: false });
-add("GET", "sync/trakt", async ({ account }) => {
-  const c = await traktConnection(account.id);
-  return json(c?.connected ? await traktSyncStatus(account.id) : traktNotConnected(c?.lastSyncedAt ?? null));
-});
-add("POST", "sync/trakt", async ({ req, account }) => {
-  const { action } = await body(req, z.object({ action: z.enum(["start", "continue"]) }).strict());
-  const c = await traktConnection(account.id);
-  if (!c?.connected) return json(traktNotConnected(c?.lastSyncedAt ?? null));
-  if (c.lost) throw new TraktReconnectError();
-  await rateLimit("sync", `trakt:${account.id}`);
-  if (action === "start") await startTraktSync(account.id);
-  return json(await traktSyncPage(account.id));
-});
+/** One sync protocol for every source; Hardcover's predates the others and keeps its bare path. */
+const SyncAction = z.object({ action: z.enum(["start", "continue"]) }).strict();
+const syncOf = (source: string) => {
+  const sync = Object.hasOwn(serverSources, source) ? serverSources[source as SourceId]?.sync : null;
+  if (!sync) throw notFound();
+  return sync;
+};
+for (const path of ["sync", "sync/:source"]) {
+  add("GET", path, async ({ account, params }) => json(await syncOf(params[0] ?? "hardcover").status(account)));
+  add("POST", path, async ({ req, account, params }) => {
+    const sync = syncOf(params[0] ?? "hardcover");
+    const { action } = await body(req, SyncAction);
+    return json(await sync.step(account, action));
+  });
+}
 /** Owner-only cached Trakt artwork for one media row; never accepts a URL. 404 means "use the typeset cover". */
 add("GET", "artwork/:id", ({ account, params }) => serveArtwork(account.id, params[0]));
 const LibraryQuery = z
