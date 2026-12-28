@@ -1,4 +1,6 @@
 import type { Clause, Grouping, RuleGroup, Unit } from "@/domain/types";
+import { mediaCopy } from "@/domain/media";
+import { unitSpec } from "@/domain/registry";
 import type { Lookup } from "./Rules";
 
 const MAX_NAME = 80;
@@ -22,7 +24,6 @@ function collect(rule: RuleGroup, fields: Map<Clause["field"], Clause | null>) {
   }
 }
 
-const NOUN: Record<Unit, string> = { book: "Books", movie: "Movies", show: "TV Shows", season: "TV Seasons", episode: "TV Episodes", item: "Items" };
 const FORMS: Record<string, string> = { novel: "Novels", novella: "Novellas", short_story: "Short Stories", collection: "Collections", graphic_novel: "Graphic Novels", poetry: "Poetry" };
 const WATCH: Record<string, [string, string]> = {
   watched: ["Watched", ""], unwatched: ["Unwatched", ""], rated: ["Rated", ""],
@@ -51,7 +52,8 @@ export function suggestPileName(unit: Unit, rule: RuleGroup, grouping: Grouping,
     return typeof id === "number" ? clean(map?.get(id) ?? "") : "";
   };
 
-  let noun = NOUN[unit];
+  const copy = mediaCopy(unit);
+  let noun = copy.pile;
   if (unit === "book") {
     const forms = words("form");
     noun = grouping.series === "group" ? "Book Series"
@@ -60,9 +62,9 @@ export function suggestPileName(unit: Unit, rule: RuleGroup, grouping: Grouping,
   }
   const genres = words("genre");
   const genre = genres.length <= 2 ? genres.map(titleWords).join(" & ") : "";
-  const show = unit === "season" || unit === "episode" ? lookupName("showId", lookup.shows) : "";
+  const show = unitSpec(unit).parent ? lookupName("showId", lookup.shows) : "";
   const classification = unit === "book" ? only(words("classification")) : undefined;
-  const subject = show ? withNoun(show, unit === "season" ? "Seasons" : "Episodes") : noun;
+  const subject = show ? withNoun(show, copy.label) : noun;
   let described = genre ? withNoun(genre, subject) : subject;
   if (!genres.length && !show) {
     if (classification === "fiction" || classification === "nonfiction") described = withNoun(titleWords(classification), noun);

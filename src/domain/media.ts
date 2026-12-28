@@ -2,59 +2,38 @@
 // Books keep their Hardcover shape (`Book`); everything else is a `MediaItem` with a local numeric id.
 
 import { z } from "zod";
-import { DEFAULT_QUESTION, UNITS, WATCH_STATUSES, type Book, type CoverImage, type ShelfConfig, type Unit, type WatchStatus } from "./types";
+import type { sources, units, UnitSpec } from "./registry-data";
+import { unitSpec, type SourceId } from "./registry";
+import { UNITS, WATCH_STATUSES, type Book, type CoverImage, type ShelfConfig, type Unit, type WatchStatus } from "./types";
 
 export { UNITS, WATCH_STATUSES };
 export type { Unit, WatchStatus };
 
-export const MEDIA_UNITS = ["movie", "show", "season", "episode", "item"] as const;
-export type MediaUnit = (typeof MEDIA_UNITS)[number];
-export const TV_UNITS = ["show", "season", "episode"] as const;
-export type TvUnit = (typeof TV_UNITS)[number];
-/** Units that come from a provider (Trakt) rather than a file. */
+/** Units kept in `media_items`: everything but books. */
+export type MediaUnit = { [K in Unit]: (typeof units)[K]["storage"] extends "media" ? K : never }[Unit];
+export const isMediaUnit = (u: Unit): u is MediaUnit => unitSpec(u).storage === "media";
+export const MEDIA_UNITS = UNITS.filter(isMediaUnit);
+export type TvUnit = { [K in Unit]: (typeof units)[K]["collection"]["id"] extends "tv" ? K : never }[Unit];
+/** Units that come from a provider rather than a file. */
 export type ScreenUnit = Exclude<MediaUnit, "item">;
 
-export type MediaSource = "trakt" | "import";
+/** Sources whose items are media rather than Hardcover books. */
+export type MediaSource = { [K in SourceId]: (typeof sources)[K]["units"][number] extends MediaUnit ? K : never }[SourceId];
 
 /** The unit a pile compares. Piles saved before SwipeSort have no unit and are books. */
 export function unitOf(config: Pick<ShelfConfig, "unit"> | { unit?: Unit | null } | null | undefined): Unit {
   return config?.unit ?? "book";
 }
 
-export const isMediaUnit = (u: Unit): u is MediaUnit => u !== "book";
-export const isTvUnit = (u: Unit): u is TvUnit => u === "show" || u === "season" || u === "episode";
-export const isScreenUnit = (u: Unit): u is ScreenUnit => u === "movie" || isTvUnit(u);
+export const isTvUnit = (u: Unit): u is TvUnit => unitSpec(u).collection.id === "tv";
 
 // ---------------------------------------------------------------------------
 // Copy
 // ---------------------------------------------------------------------------
 
-export type MediaCopy = {
-  /** "book", "movie", "show", "season", "episode", "item". */
-  singular: string;
-  plural: string;
-  /** Past participle for having finished one: read, watched, seen. */
-  finished: string;
-  /** Default comparison question for a new pile of this unit. */
-  question: string;
-  /** Visible pile type; the three TV units share "TV". */
-  type: "Books" | "Movies" | "TV" | "Imported list";
-  /** Capitalized plural for pickers and headings ("Books", "Movies", "Shows", "Seasons", "Episodes", "Items"). */
-  label: string;
-};
+export type MediaCopy = UnitSpec["copy"];
 
-const COPY: Record<Unit, MediaCopy> = {
-  book: { singular: "book", plural: "books", finished: "read", question: DEFAULT_QUESTION, type: "Books", label: "Books" },
-  movie: { singular: "movie", plural: "movies", finished: "watched", question: "Which movie did you like more?", type: "Movies", label: "Movies" },
-  show: { singular: "show", plural: "shows", finished: "watched", question: "Which show did you like more?", type: "TV", label: "Shows" },
-  season: { singular: "season", plural: "seasons", finished: "watched", question: "Which season did you like more?", type: "TV", label: "Seasons" },
-  episode: { singular: "episode", plural: "episodes", finished: "watched", question: "Which episode did you like more?", type: "TV", label: "Episodes" },
-  item: { singular: "item", plural: "items", finished: "seen", question: "Which do you prefer?", type: "Imported list", label: "Items" },
-};
-
-export function mediaCopy(unit: Unit | null | undefined): MediaCopy {
-  return COPY[unit ?? "book"] ?? COPY.book;
-}
+export const mediaCopy = (unit: Unit | null | undefined): MediaCopy => unitSpec(unit).copy;
 
 /** "1 movie", "3 movies". */
 export const countOf = (unit: Unit, n: number) => `${n} ${n === 1 ? mediaCopy(unit).singular : mediaCopy(unit).plural}`;
@@ -156,12 +135,8 @@ export function normalizedRating(item: LibraryItem): number | null {
 // Watch status
 // ---------------------------------------------------------------------------
 
-/** Statuses a rule may ask for, per unit. Progress needs an episode denominator (shows and seasons only). */
-export function watchStatusesFor(unit: Unit): readonly WatchStatus[] {
-  if (unit === "show" || unit === "season") return WATCH_STATUSES;
-  if (unit === "movie" || unit === "episode") return ["watched", "unwatched", "watchlist", "rated"];
-  return [];
-}
+/** Statuses a rule may ask for, per unit. */
+export const watchStatusesFor = (unit: Unit): readonly WatchStatus[] => unitSpec(unit).watchStatuses;
 
 export function hasWatchStatus(item: MediaItem, status: WatchStatus): boolean {
   switch (status) {

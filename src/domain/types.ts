@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UNITS, unitSpec, type Unit } from "./registry";
 
 // ---------------------------------------------------------------------------
 // Library
@@ -86,8 +87,7 @@ export type ListRef = { id: number; name: string; booksCount: number };
 // ---------------------------------------------------------------------------
 
 /** What one pile compares. Absent `config.unit` means book (every pile saved before SwipeSort). */
-export const UNITS = ["book", "movie", "show", "season", "episode", "item"] as const;
-export type Unit = (typeof UNITS)[number];
+export { UNITS, type Unit };
 
 /**
  * Observed watch facts a rule can ask for. Watchlist and Rated are independent of plays; In progress and
@@ -200,7 +200,7 @@ export const ShelfInput = z
   .strict();
 export type ShelfInput = z.infer<typeof ShelfInput>;
 
-export const DEFAULT_QUESTION = "Which book did you like more?";
+export const DEFAULT_QUESTION = unitSpec("book").copy.question;
 
 export function emptyRule(): RuleGroup {
   return { kind: "group", mode: "all", children: [] };

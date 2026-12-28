@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Book, ListRef } from "@/domain/types";
 import type { MediaItem, MediaUnit } from "@/domain/media";
+import type { ConnectionId, ProviderId } from "@/domain/registry";
 import { ApiError, get, OfflineError, post } from "./api";
 import { bindAccount, boundAccount, migrateLegacyPending } from "./pending";
 import { resetShelves } from "./shelves";
 import { setIdentityLoader, setStoreAccount } from "./store";
 
-export type ProviderId = "hardcover" | "trakt";
+export type { ConnectionId, ProviderId };
 /** connected: grant works; reconnect: grant lost; disconnected: unlinked by the owner, identity kept; none: never linked. */
 export type ConnectionState = "connected" | "reconnect" | "disconnected" | "none";
 export type Connection = { available: boolean; state: ConnectionState; connected: boolean; username: string | null; lastSyncedAt: string | null };
@@ -34,7 +35,8 @@ export type Me = {
     /** Signed in within the last 10 minutes: may change sign-in methods. */
     recentAuth: boolean;
   };
-  connections: Record<ProviderId, Connection>;
+  /** Services that aren't sign-in methods may be missing: an older server or cache doesn't know them. */
+  connections: Record<ProviderId, Connection> & Partial<Record<ConnectionId, Connection>>;
   passkeys: PasskeyInfo[];
   publishing: boolean;
 };
