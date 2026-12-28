@@ -1,9 +1,20 @@
 "use client";
 // Unacknowledged actions survive reloads in IndexedDB, scoped by account and shelf.
 
-import type { Action, Prompt } from "@/domain/types";
+import type { Action, Prompt, Tier } from "@/domain/types";
 
-export type Pending = { actionId: string; action: Action; nextPrompt: Prompt | null; at: number };
+export type Pending = {
+  actionId: string;
+  action: Action;
+  nextPrompt: Prompt | null;
+  at: number;
+  /** The tier session it was done in. */
+  within?: Tier;
+  /** A comparison the server refused because the pile changed: kept until you save or discard it. */
+  aside?: true;
+  /** Set aside, then kept: sent as evidence, not as the answer to the current pair. */
+  reviewed?: true;
+};
 
 const DB = "bookswipe";
 const STORE = "pending";

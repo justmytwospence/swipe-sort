@@ -20,7 +20,9 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | `dispatch` | `{id, action}` | `true` when accepted locally, `false` otherwise |
 | `startRound` | `{id, request}` | `null`; request is `RoundRequest` (`{goal:"continue"\|"top"\|"focus"\|"quick", focus?, topN?, fresh?, compareTier?}`; `compareTier` (a tier letter, Continue only) asks only pairs of items in that tier, and fails with `invalid` when it holds fewer than two) |
 | `quickSkip` | `{id}` | `null` |
-| `undo` | `{id}` | `true` if something was undone |
+| `undo` | `{id, within?}` | `true` if something was undone. `within` (a tier) is the session within a tier on screen: undo then stops where that session began |
+| `keepAside` | `{id}` | `null`; saves the comparisons a conflict set aside whose two items can still be compared (`keepable` of them), drops the rest |
+| `discardAside` | `{id}` | `null`; drops them all |
 | `reloadShelf` | `{id}` | `null` |
 | `sync` | `{provider:"hardcover"\|"trakt", start:boolean}` | `null` |
 | `signIn` | `{provider}` | `"signedIn"` \| `"cancelled"` \| `"failed"` |
@@ -87,7 +89,7 @@ type ShelfView = {
   copy: { singular: string; plural: string };            // "book"/"books", "movie"/"movies", …
   status: "loading" | "saved" | "saving" | "offline" | "conflict" | "error";
   message: string | null; loadError: string | null; staleCount: number;
-  thinking: boolean; canUndo: boolean;
+  thinking: boolean; canUndo: boolean; canUndoSession: boolean; keepable: number;
   entities: Entity[];                                    // every active competitor
   order: string[];                                       // projection.order (ranked)
   unplaced: string[];                                    // projection.unplaced

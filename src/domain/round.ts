@@ -1,16 +1,17 @@
 // Session ("round") transitions shared by server and client. A round is one sitting of prompts toward
 // one goal: it runs until you leave, counting what you answered.
 
-import { pairId } from "./events";
-import type { Action, EntityKey, Goal, Prompt, Round, RoundSnapshot, Tier } from "./types";
+import { pairId, undoTarget } from "./events";
+import type { Action, EntityKey, Goal, Prompt, Round, RoundSnapshot, StoredEvent, Tier } from "./types";
 const STACK_LIMIT = 100;
 /** A pair is not asked again until this many other pairs have been. */
 const SEEN_WINDOW = 10;
 
-export function newRound(args: { goal: Goal; focus: EntityKey | null; topN: number; startOrder: EntityKey[]; quick?: EntityKey[]; compareTier?: Tier | null }): Round {
+export function newRound(args: { goal: Goal; focus: EntityKey | null; topN: number; startOrder: EntityKey[]; quick?: EntityKey[]; compareTier?: Tier | null; startSeq?: number }): Round {
   return {
     goal: args.goal,
     compareTier: args.goal === "continue" ? args.compareTier ?? null : null,
+    ...(args.startSeq == null ? {} : { startSeq: args.startSeq }),
     focus: args.focus,
     topN: args.topN,
     prompt: null,
@@ -51,6 +52,20 @@ export function promptAllowed(r: Round, p: Prompt | null | undefined, active: Se
   if (r.seen.includes(pairId(p.a, p.b))) return false;
   if (r.goal === "focus" && r.focus && p.a !== r.focus && p.b !== r.focus) return false;
   return true;
+}
+
+/**
+ * Whether the round's current pair may stay on screen. Within a tier both items must still be in it,
+ * whatever changed since (an undo, an exclusion, another device); outside one there is nothing to check.
+ */
+export function validScopedPair(r: Round, active: Iterable<EntityKey>, tiers: ReadonlyMap<EntityKey, Tier>): boolean {
+  return !r.compareTier || !r.prompt || promptAllowed(r, r.prompt, eligibleForRound(r, active, tiers));
+}
+
+/** What Undo cancels inside a tier session: only what was done since it began, never the placements before it. */
+export function sessionUndoTarget(events: StoredEvent[], r: Round): number | null {
+  const ref = undoTarget(events);
+  return ref != null && ref >= (r.startSeq ?? r.stack[0]?.seq ?? Infinity) ? ref : null;
 }
 
 /** Whether the action consumes the current prompt (and must match it exactly). */

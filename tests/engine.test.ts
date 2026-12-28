@@ -6,6 +6,7 @@ import { project } from "@/engine/project";
 import { next, informationGain, preferRetention, MIN_RETAINED_GAIN_RATIO } from "@/engine/schedule";
 import type { Fit } from "@/engine/posterior";
 import { pairId } from "@/domain/events";
+import { afterAction, eligibleForRound, newRound, sessionUndoTarget, validScopedPair } from "@/domain/round";
 import { findLoops, majorityEdges, directCounts } from "@/engine/insights";
 import { place, placementTargets } from "@/engine/placement";
 
@@ -350,5 +351,29 @@ describe("loops", () => {
     expect(all).toHaveLength(1);
     expect(all[0].keys).toEqual(["a", "b", "c", "d"]);
     expect(findLoops(majorityEdges(s.judgments, new Set(["a", "b", "c"])))).toHaveLength(0);
+  });
+});
+
+describe("a large tier", () => {
+  it("only ever asks about its own items over a long session", () => {
+    const all = Array.from({ length: 400 }, (_, i) => `m:${i + 1}`);
+    const inA = new Set(all.filter((_, i) => i % 2 === 0));
+    const events: StoredEvent[] = [{ seq: 1, actionId: "t", at: "", action: { t: "tier", keys: [...inA], tier: "A", before: null } }];
+    let round = newRound({ goal: "continue", focus: null, topN: 10, startOrder: [], compareTier: "A", startSeq: 2 });
+    for (let i = 0; i < 25; i++) {
+      const state = replay(events);
+      const p = project({ active: all, seeds: new Map(), state, topN: 10, revision: i, draws: 16 });
+      const eligible = eligibleForRound(round, all, state.tiers);
+      const prompt = next({ keys: p.built.keys, fit: p.fit, counts: p.built.counts, goal: "continue", focus: null, topN: 10, round, seed: i, eligibleKeys: eligible });
+      expect(prompt).not.toBeNull();
+      round = { ...round, prompt };
+      expect(validScopedPair(round, all, state.tiers)).toBe(true);
+      expect(inA.has(prompt!.a) && inA.has(prompt!.b)).toBe(true);
+      const action = { t: "judge", a: prompt!.a, b: prompt!.b, r: "a", scoped: true } as const;
+      events.push({ seq: i + 2, actionId: String(i), at: "", action });
+      round = afterAction(round, i + 2, action, null);
+    }
+    expect(sessionUndoTarget(events, round)).toBe(26);
+    expect(sessionUndoTarget(events.slice(0, 1), round)).toBeNull();
   });
 });

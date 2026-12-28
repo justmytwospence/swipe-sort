@@ -3,8 +3,8 @@
 
 import { act } from "@testing-library/react";
 import { pairId, replay, undoTarget } from "@/domain/events";
-import { afterAction, answersPrompt, matchesPrompt, newRound, promptAllowed, undoRound } from "@/domain/round";
-import { defaultConfig, type Action, type Entity, type EntityKey, type Prompt, type Round, type StoredEvent, type Unit } from "@/domain/types";
+import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, newRound, promptAllowed, sessionUndoTarget, tierRetiresPrompt, undoRound } from "@/domain/round";
+import { defaultConfig, type Action, type Entity, type EntityKey, type Prompt, type Round, type RoundRequest, type StoredEvent, type Tier, type Unit } from "@/domain/types";
 import { mediaCopy, type MediaItem, type MediaUnit } from "@/domain/media";
 import { project } from "@/engine/project";
 import type { ShelfSnapshot } from "@/client/store";
@@ -208,16 +208,18 @@ export function makeSnapshot(o: { actions?: Action[]; round?: Partial<Round>; th
     status: o.status ?? "saved",
     message: null,
     staleCount: 0,
+    aside: [],
     entities: new Map(payload.entities.map((e) => [e.key, e])),
     active: activeFor(events, unit),
     canUndo: undoTarget(events) != null,
+    canUndoSession: sessionUndoTarget(events, payload.round) != null,
     loadError: null,
   };
 }
 
 // ---------------------------------------------------------------- fake server
 
-type Posted = { actionId: string; revision: number; action: Action; nextPrompt: Prompt | null };
+type Posted = { actionId: string; revision: number; action: Action; nextPrompt: Prompt | null; within?: Tier; reviewed?: true };
 
 export class FakeServer {
   events: StoredEvent[] = [];
@@ -227,6 +229,8 @@ export class FakeServer {
   /** Every action POST that reached the server (even ones answered with 409). */
   posts: Posted[] = [];
   gets = 0;
+  /** Every session start that reached the server. */
+  rounds: RoundRequest[] = [];
   /** Serve the next GET as if no event had happened yet (a response lost on the wire). */
   hideEventsOnNextGet = false;
   private nextSeq = 1;
@@ -252,19 +256,43 @@ export class FakeServer {
       }
       return json(200, makePayload({ events: this.events, revision: this.revision, round: this.round, unit: this.unit }));
     }
-    if (/\/round$/.test(path) && method === "POST") return json(200, { round: this.round });
+    if (/\/round$/.test(path) && method === "POST") {
+      const req = JSON.parse(String(init?.body)) as RoundRequest;
+      this.rounds.push(req);
+      if (req.goal === "continue") this.startRound(req.compareTier ?? null);
+      return json(200, { round: this.round });
+    }
     if (/\/actions$/.test(path) && method === "POST") {
-      const body = JSON.parse(String(init?.body)) as { actionId: string; revision: number; action: Action; nextPrompt?: Prompt | null };
-      this.posts.push({ actionId: body.actionId, revision: body.revision, action: body.action, nextPrompt: body.nextPrompt ?? null });
+      const body = JSON.parse(String(init?.body)) as { actionId: string; revision: number; action: Action; nextPrompt?: Prompt | null; within?: Tier; reviewed?: true };
+      this.posts.push({ actionId: body.actionId, revision: body.revision, action: body.action, nextPrompt: body.nextPrompt ?? null, ...(body.within ? { within: body.within } : {}), ...(body.reviewed ? { reviewed: true } : {}) });
       const dup = this.byActionId.get(body.actionId);
       if (dup) return json(200, { revision: this.revision, event: dup, round: this.round, duplicate: true });
       if (body.revision !== this.revision) return json(409, { error: "conflict", message: "This shelf changed on another device.", revision: this.revision });
+      const elsewhere = !!body.within && this.round.compareTier !== body.within;
+      if (body.reviewed && (elsewhere || !matchesPrompt(this.round, body.action))) {
+        const round = this.round;
+        const event = this.append(body.actionId, body.action, null);
+        this.round = round;
+        return json(200, { revision: this.revision, event, round });
+      }
+      if (elsewhere) return json(409, { error: "stale_scope", message: "Another session has started in this pile.", round: this.round });
       if (answersPrompt(body.action) && !matchesPrompt(this.round, body.action)) return json(409, { error: "stale_prompt", message: "That comparison is no longer the current one.", round: this.round });
       const event = this.append(body.actionId, body.action, body.nextPrompt ?? null);
       return json(200, { revision: this.revision, event, round: this.round });
     }
     return json(404, { error: "not_found" });
   };
+
+  /** A new Continue session, within a tier or not: what this client asked for, or another device. */
+  startRound(compareTier: Tier | null) {
+    const round = { ...makeRound({}, this.unit), compareTier, startSeq: this.nextSeq, prompt: null };
+    this.round = { ...round, prompt: this.anyPrompt(round, this.eligible(round)) };
+  }
+
+  private eligible(round: Round) {
+    const { tiers } = replay(this.events);
+    return eligibleForRound(round, activeFor(this.events, this.unit), tiers);
+  }
 
   /** What another device does: an event lands without this client knowing, bumping the revision. */
   externalAction(action: Action): StoredEvent {
@@ -280,15 +308,16 @@ export class FakeServer {
     const seq = this.nextSeq++;
     let stored = action;
     if (action.t === "undo") stored = { t: "undo", ref: undoTarget(this.events) ?? undefined };
+    if (action.t === "judge" && this.round.compareTier) stored = { ...action, scoped: true };
     const event: StoredEvent = { seq, actionId, action: stored, at: new Date().toISOString() };
     this.events = [...this.events, event];
     this.byActionId.set(actionId, event);
     this.revision++;
-    const activeAfter = new Set(activeFor(this.events, this.unit));
+    const activeAfter = this.eligible(this.round);
     if (stored.t === "undo") {
       if (stored.ref != null) this.round = undoRound(this.round, stored.ref);
     } else {
-      const needsPrompt = answersPrompt(stored) || stored.t === "exclude" || stored.t === "restore";
+      const needsPrompt = answersPrompt(stored) || stored.t === "exclude" || stored.t === "restore" || tierRetiresPrompt(this.round, stored);
       let candidate: Prompt | null = null;
       if (needsPrompt) {
         const provisional = afterAction(this.round, seq, stored, null);

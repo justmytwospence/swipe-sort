@@ -5,7 +5,7 @@ import { loadBooks, loadLists, loadMedia, removeImportIfUnused } from "./library
 import { HttpError, notFound } from "./http";
 import { group, mediaEntities } from "@/domain/entities";
 import { replay, type ShelfState } from "@/domain/events";
-import { eligibleForRound, newRound, promptAllowed } from "@/domain/round";
+import { newRound, validScopedPair } from "@/domain/round";
 import { resolve, resolveMedia, validateConfig, validateRule } from "@/domain/rules";
 import { isMedia, mediaIdOf, normalizedRating, unitOf, type LibraryItem, type MediaItem } from "@/domain/media";
 import { DEFAULT_QUESTION, defaultConfig, ShelfConfig, type Book, type Entity, type EntityKey, type ListRef, type Projection, type Round, type ShelfInput, type StoredEvent, type Unit } from "@/domain/types";
@@ -367,7 +367,7 @@ export async function loadShelf(owner: string, id: string): Promise<ShelfPayload
   if (!round) {
     const { startRound } = await import("./actions");
     round = await startRound(owner, id, { goal: "continue" });
-  } else if (round.compareTier && round.prompt && !promptAllowed(round, round.prompt, eligibleForRound(round, ctx.active, ctx.state.tiers))) {
+  } else if (!validScopedPair(round, ctx.active, ctx.state.tiers)) {
     const { repairScopedPrompt } = await import("./actions");
     round = (await repairScopedPrompt(owner, id)) ?? round;
   }

@@ -13,7 +13,7 @@ export type ShelfState = {
   judgments: Judgment[];
   /** Latest soft placement target per competitor. */
   targets: Map<EntityKey, number>;
-  /** Display order from the latest placement, until new judgment evidence arrives. */
+  /** Display order from the latest placement, until new judgment evidence arrives (within a tier doesn't count). */
   manualOrder: EntityKey[] | null;
   /** Effective undoable event seqs, oldest first. */
   undoable: number[];
@@ -67,7 +67,7 @@ export function applyAction(s: ShelfState, seq: number, a: Action): void {
   switch (a.t) {
     case "judge":
       s.judgments.push({ seq, a: a.a, b: a.b, r: a.r });
-      s.manualOrder = null;
+      if (!a.scoped) s.manualOrder = null;
       break;
     case "exclude":
       a.keys.forEach((k) => s.excluded.add(k));

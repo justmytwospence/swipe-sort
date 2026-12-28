@@ -249,8 +249,12 @@ export type Tier = (typeof TIERS)[number];
 export const TierValue = z.enum(TIERS);
 
 export const Action = z.discriminatedUnion("t", [
-  /** A decisive or tied preference between two competitors, as shown left (a) and right (b). */
-  z.object({ t: z.literal("judge"), a: EntityKey, b: EntityKey, r: z.enum(["a", "b", "tie"]) }).strict(),
+  /**
+   * A decisive or tied preference between two competitors, as shown left (a) and right (b).
+   * `scoped` (set by the server) marks one made while sorting within a tier: it is ordinary evidence
+   * but leaves an order you arranged by hand alone.
+   */
+  z.object({ t: z.literal("judge"), a: EntityKey, b: EntityKey, r: z.enum(["a", "b", "tie"]), scoped: z.literal(true).optional() }).strict(),
   /** Skip a pair: no evidence; suppresses this pair for the round. */
   z.object({ t: z.literal("skip"), a: EntityKey, b: EntityKey }).strict(),
   /** Skip one side (e.g. "haven't read / don't remember"): suppresses that competitor for the round. */
@@ -324,6 +328,8 @@ export type Round = {
   recap: { choices: number; skips: number; moved: number } | null;
   /** Continue within one tier: only pairs of items you put in this tier. Absent in older rounds. */
   compareTier?: Tier | null;
+  /** The pile's next event seq when the round began: Undo within a tier stops here. Absent in older rounds. */
+  startSeq?: number;
   /** Quick tier queue and cursor. */
   quick: EntityKey[];
   quickIndex: number;
@@ -352,6 +358,10 @@ export const ActionRequest = z
     revision: z.number().int().min(0),
     action: Action,
     nextPrompt: z.object({ a: EntityKey, b: EntityKey }).strict().nullable().optional(),
+    /** The tier session this was done in: refused when the pile's round is no longer that session. */
+    within: TierValue.optional(),
+    /** A comparison set aside by a conflict that you chose to keep: it need not be the current pair. */
+    reviewed: z.literal(true).optional(),
   })
   .strict();
 export type ActionRequest = z.infer<typeof ActionRequest>;

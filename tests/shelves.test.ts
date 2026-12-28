@@ -144,6 +144,54 @@ describe("shelves API", () => {
     expect(plain.body.round.compareTier ?? null).toBeNull();
   });
 
+  it("a session within a tier refuses answers from another one, undoes only its own, and keeps a hand-made order", async () => {
+    const pile = await create("Scoped", fictionRule);
+    const get = async () => (await call("GET", `/api/shelves/${pile}`, { session })).body;
+    const post = async (body: Record<string, unknown>) => call("POST", `/api/shelves/${pile}/actions`, { session, body: { actionId: randomUUID(), revision: (await get()).shelf.revision, ...body } });
+    const start = async (body: Record<string, unknown>) => (await call("POST", `/api/shelves/${pile}/round`, { session, body: { goal: "continue", fresh: true, ...body } })).body.round;
+    const all = (await get()).entities.map((e: { key: string }) => e.key) as string[];
+    const inA = all.slice(0, 2);
+    await post({ action: { t: "tier", keys: inA, tier: "A", before: null } });
+    await post({ action: { t: "place", keys: [all[4]], position: 1 } });
+    await judgeCurrent(pile, 1);
+    await post({ action: { t: "place", keys: [all[3]], position: 1 } });
+    const manual = (await get()).projection;
+    expect(manual.manualOrder).toBe(true);
+
+    const { prompt } = await start({ compareTier: "A" });
+    const undoBefore = await post({ action: { t: "undo" }, within: "A" });
+    expect(undoBefore.status).toBe(422);
+    const judge = { t: "judge", a: prompt.a, b: prompt.b, r: "a" };
+    // A client can't claim the mark for itself, and gets it anyway inside the tier.
+    const judged = await post({ action: judge, within: "A" });
+    expect(judged.status).toBe(200);
+    expect(judged.body.event.action).toEqual({ ...judge, scoped: true });
+    // Two items: one pair, then nothing left to ask.
+    expect(judged.body.round.prompt).toBeNull();
+    expect((await get()).projection.manualOrder).toBe(true);
+    const undone = await post({ action: { t: "undo" }, within: "A" });
+    expect(undone.body.round.prompt).toEqual(prompt);
+    expect((await post({ action: { t: "undo" }, within: "A" })).status).toBe(422);
+
+    // Another device starts over: the late answer is refused, then saved on request as evidence.
+    const plain = await start({});
+    const late = await post({ action: judge, within: "A" });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe("stale_scope");
+    const kept = await post({ action: judge, within: "A", reviewed: true });
+    expect(kept.status).toBe(200);
+    expect(kept.body.event.action.scoped).toBe(true);
+    expect(kept.body.round.prompt).toEqual(plain.prompt);
+    expect(kept.body.round.count).toBe(0);
+    await post({ action: { t: "tier", keys: [inA[0]], tier: "B", before: null } });
+    expect((await post({ action: judge, within: "A", reviewed: true })).status).toBe(422);
+    // Outside a tier a comparison still replaces the hand-made order, marked or not.
+    const p = (await get()).round.prompt;
+    const plainJudge = await post({ action: { t: "judge", a: p.a, b: p.b, r: "a", scoped: true } });
+    expect(plainJudge.body.event.action.scoped).toBeUndefined();
+    expect((await get()).projection.manualOrder).toBe(false);
+  });
+
   it("creates All read once", async () => {
     const { db } = await import("@/server/db");
     await ensureAllRead(db(), owner);
