@@ -17,6 +17,7 @@ import { Play } from "./Play";
 import { QuickTier, Tiers } from "./Tiers";
 import { Insights, parseChart, type ChartId } from "./Insights";
 import { ShareDialog } from "./Share";
+import { MakeTemplateDialog } from "./MakeTemplate";
 import { EntityCover } from "./Cover";
 import { UnitCredit } from "./UnitCredit";
 import { useCopy, type UiCopy } from "./copy";
@@ -64,6 +65,7 @@ function Workspace({ id, view, within, chart, shareRequested, clearShare }: { id
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   /** The tier just sorted: the board shows what the comparisons say about its order. */
   const [sorted, setSorted] = useState<Tier | null>(null);
@@ -331,6 +333,7 @@ function Workspace({ id, view, within, chart, shareRequested, clearShare }: { id
               { label: "Quick tier", onSelect: () => void quick(), disabled: !s.active.length },
               ...(est.unplaced.length ? [{ label: `Place new ${copy.plural} (${est.unplaced.length})`, onSelect: () => void compare(est.unplaced[0]) }] : []),
               "sep" as const,
+              { label: "Make template…", onSelect: () => setTemplateOpen(true) },
               { label: "Command palette", hint: "⌘K", onSelect: () => setPaletteOpen(true) },
               { label: "Keyboard shortcuts", hint: "?", onSelect: () => setHelpOpen(true) },
             ]}
@@ -388,9 +391,10 @@ function Workspace({ id, view, within, chart, shareRequested, clearShare }: { id
 
       <UnitCredit units={[copy.unit]} />
       <TopDialog open={topOpen} onClose={() => setTopOpen(false)} initial={est.topN} max={Math.max(1, s.active.length - 1)} onStart={(n) => (setTopOpen(false), void start({ goal: "top", topN: n, fresh: true }))} />
-      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} />
+      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} onTemplate={() => setTemplateOpen(true)} />
       <Help open={helpOpen} onClose={() => setHelpOpen(false)} copy={copy} />
       {shareDialog}
+      <MakeTemplateDialog open={templateOpen} onClose={() => setTemplateOpen(false)} shelfId={id} unit={copy.unit} publishing={me?.publishing ?? false} />
     </div>
   );
 }
@@ -534,6 +538,7 @@ function Palette(p: {
   onInspect: (k: EntityKey) => void;
   onUndo: () => void;
   onShare?: () => void;
+  onTemplate?: () => void;
 }) {
   const router = useRouter();
   const { shelves } = useShelves();
@@ -556,6 +561,7 @@ function Palette(p: {
       { group: "View", label: "Excluded", hint: "4", run: () => p.setView("excluded") },
       { group: "Pile", label: "Edit pile", run: () => router.push(`/s/${p.id}/edit`) },
       ...(p.onShare ? [{ group: "Pile", label: "Share…", run: p.onShare }] : []),
+      ...(p.onTemplate ? [{ group: "Pile", label: "Make template…", run: p.onTemplate }] : []),
       { group: "Go", label: "All piles", run: () => router.push("/") },
       { group: "Go", label: "Library", run: () => router.push("/library") },
       { group: "Go", label: "New pile", run: () => router.push("/new") },

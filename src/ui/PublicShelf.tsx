@@ -129,7 +129,7 @@ export function PublicBody({ shelf, poster = () => null }: { shelf: AnyPublicShe
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
 /** Where a published page's data comes from, in the footer. */
-function Credit({ unit }: { unit: AnyPublicShelf["unit"] }) {
+export function Credit({ unit }: { unit: AnyPublicShelf["unit"] }) {
   const link = (href: string, name: string) => (
     <a href={href} rel="noreferrer noopener" target="_blank">
       {name}
