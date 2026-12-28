@@ -7,28 +7,49 @@ import { useId, useMemo, useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 import { ApiError, OfflineError, post } from "@/client/api";
 import { buildRequest, buildRows, columnLabels, detectMapping, fileStem, ImportFileError, looksLikeHeader, readImportFile, requestProblem, type Mapping, type Sheet } from "@/client/import";
+import { listAdapter } from "@/client/adapters/list";
+import { ADAPTERS, emptySelection } from "@/client/importAdapters";
+import { keepImport, newSecret, rowKeys } from "@/client/importIdentity";
+import { currentMe } from "@/client/library";
 import { reloadShelves } from "@/client/shelves";
+import { AdapterPile } from "./AdapterPile";
 import { boundedName } from "./pileName";
+import { uuid } from "./uuid";
 import { IMPORT_MAX_COLUMNS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_QUESTION } from "@/domain/import";
 import "./editor.css";
+import "./library.css";
 import "./import.css";
 
 const ACCEPT = ".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PREVIEW = 5;
 const SHOWN_ERRORS = 20;
 
-function uuid(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
 type Loaded = { sheet: Sheet; fileName: string; importId: string };
 
-export function ImportPile({ nameOverride }: { nameOverride?: { value: string; onChange: (value: string) => void } }) {
+type NameOverride = { value: string; onChange: (value: string) => void };
+
+/** What the file holds: any list, or something SwipeSort knows how to read. */
+export function ImportPile({ nameOverride }: { nameOverride?: NameOverride }) {
+  const [kind, setKind] = useState<string | null>(null);
+  const [localName, setLocalName] = useState("");
+  const name = nameOverride?.value ?? localName;
+  const setName = nameOverride?.onChange ?? setLocalName;
+  const adapter = ADAPTERS.find((a) => a.id === kind);
+  return (
+    <div className="im">
+      <div className="im-chips" role="group" aria-label="What's in the file">
+        {[{ id: null, label: "Any list" }, ...ADAPTERS].map((a) => (
+          <button key={a.id ?? "list"} type="button" className="lb-chip" aria-pressed={kind === a.id} data-on={kind === a.id} onClick={() => setKind(a.id)}>
+            {a.label}
+          </button>
+        ))}
+      </div>
+      {adapter ? <AdapterPile key={adapter.id} adapter={adapter} name={name} setName={setName} /> : <ListPile name={name} setName={setName} />}
+    </div>
+  );
+}
+
+function ListPile({ name, setName }: { name: string; setName: (v: string) => void }) {
   const router = useRouter();
   const ids = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -37,9 +58,8 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
   const [fileError, setFileError] = useState<string | null>(null);
   const [header, setHeader] = useState(true);
   const [mapping, setMapping] = useState<Mapping>({ name: null, subtitle: null, image: null });
-  const [localName, setLocalName] = useState("");
-  const name = nameOverride?.value ?? localName;
-  const setName = nameOverride?.onChange ?? setLocalName;
+  /** A column that identifies each row, so a newer file can update the pile. */
+  const [idColumn, setIdColumn] = useState<number | null>(null);
   const [question, setQuestion] = useState(IMPORT_QUESTION);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -56,6 +76,7 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
       setLoaded({ sheet, fileName: file.name, importId: uuid() });
       setHeader(h);
       setMapping(detectMapping(sheet, h));
+      setIdColumn(h ? listAdapter.detect(sheet.rows[0] ?? []).id : null);
       setQuestion(IMPORT_QUESTION);
     } catch (e) {
       setLoaded(null);
@@ -70,20 +91,26 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
     if (!loaded) return;
     setHeader(h);
     setMapping(detectMapping(loaded.sheet, h));
+    setIdColumn(h ? listAdapter.detect(loaded.sheet.rows[0] ?? []).id : null);
   };
 
   const labels = useMemo(() => (loaded ? columnLabels(loaded.sheet, header) : []), [loaded, header]);
   const built = useMemo(() => (loaded ? buildRows(loaded.sheet, header, mapping) : null), [loaded, header, mapping]);
   const suggestion = boundedName(loaded ? fileStem(loaded.fileName) : "", "Imported List");
   const request = useMemo(() => (loaded && built ? buildRequest({ importId: loaded.importId, name: name.trim() || suggestion, question, rows: built.rows }) : null), [loaded, built, name, suggestion, question]);
-  const problem = request ? requestProblem(request) : null;
+  const listed = useMemo(() => (loaded && idColumn != null ? listAdapter.parse([{ name: "", sheet: loaded.sheet, header, mapping: { ...mapping, id: idColumn } }], emptySelection()) : null), [loaded, header, mapping, idColumn]);
+  const problem = request ? listed?.errors[0] ?? requestProblem(request) : null;
 
   const create = async () => {
     if (!request || problem) return;
     setSaving(true);
     setSaveError(null);
     try {
-      const r = await post<{ id: string }>("/api/imports", request);
+      const account = currentMe()?.account.id;
+      const secret = listed && account ? await newSecret() : null;
+      const keys = secret ? await rowKeys(secret, listed!.rows.map((r) => r.identity!)) : null;
+      const r = await post<{ id: string }>("/api/imports", keys ? { ...request, adapter: listAdapter.id, rows: request.rows.map((row, i) => ({ ...row, key: keys[i] })) } : request);
+      if (secret && account) await keepImport(account, request.importId, { secret, selection: emptySelection() });
       void reloadShelves();
       router.push(`/s/${r.id}`);
     } catch (e) {
@@ -115,7 +142,7 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
   );
 
   return (
-    <div className="im">
+    <>
       <section className="im-step" aria-labelledby={`${ids}-file`}>
         <h2 id={`${ids}-file`}>File</h2>
         <p className="ed-hint">
@@ -147,8 +174,22 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
               {columnSelect("name", "Name", false)}
               {columnSelect("subtitle", "Subtitle", true)}
               {columnSelect("image", "Image URL", true)}
+              <label className="im-map-field">
+                <span>
+                  ID<em> optional</em>
+                </span>
+                <select className="select" aria-label="ID column" value={idColumn ?? ""} onChange={(e) => setIdColumn(e.target.value === "" ? null : Number(e.target.value))}>
+                  <option value="">None</option>
+                  {labels.map((l, i) => (
+                    <option key={i} value={i}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            <p className="ed-hint">Only these columns are sent to SwipeSort. Everything else in the file stays on this device.</p>
+            <p className="ed-hint">An ID column, one per row and never reused, lets a newer file update this pile by itself. The IDs stay on this device.</p>
+            <p className="ed-hint">Only the name, subtitle and image columns are sent to SwipeSort. Everything else in the file stays on this device.</p>
           </section>
 
           <section className="im-step" aria-labelledby={`${ids}-preview`}>
@@ -225,6 +266,6 @@ export function ImportPile({ nameOverride }: { nameOverride?: { value: string; o
           </div>
         </>
       )}
-    </div>
+    </>
   );
 }

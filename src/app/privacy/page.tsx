@@ -20,7 +20,7 @@ export default function Privacy() {
             <b>Passkeys.</b> Your device keeps the private key. SwipeSort stores only each passkey&apos;s public key, an identifier, a use counter and when it was added and last used. A passkey belongs to this site&apos;s address, so it won&apos;t sign you in anywhere else (one made on <code>localhost</code> won&apos;t work on a public address). If a passkey is your only way in and you lose it, the account can&apos;t be recovered: add a second passkey or link a service.
           </li>
           <li>
-            <b>Hardcover and Trakt.</b> Each connection is its own OAuth grant, stored encrypted and used only to read your data from that service. SwipeSort keeps the service&apos;s stable account id and your username there so it can recognise you next time; it never matches accounts by name. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
+            <b>Hardcover and Trakt.</b> Each connection is its own OAuth grant, stored encrypted and used only to read your data from that service. SwipeSort keeps the service&apos;s stable account id and your username there so it can recognize you next time; it never matches accounts by name. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
           </li>
         </ul>
 
@@ -52,6 +52,9 @@ export default function Privacy() {
         <h2>Imported files</h2>
         <p>
           When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images.
+        </p>
+        <p>
+          To recognize the same items in a newer version of a file, your browser turns what identifies each row (an ID, for example) into a code with a secret it keeps to itself, and sends only the code. What you filter by, and the choices you make while importing, also stay in your browser. Signing out erases them from it.
         </p>
 
         <h2>What we store</h2>

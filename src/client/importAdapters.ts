@@ -1,0 +1,134 @@
+"use client";
+// Readers for files that are about something in particular. Each turns files into rows to rank, with
+// facts to filter by; all of it happens in the browser, and only names and subtitles are sent.
+
+import { columnLabels, fileStem, looksLikeHeader, readImportFile, type Sheet } from "./import";
+import { listAdapter } from "./adapters/list";
+import { teamsAdapter } from "./adapters/teams";
+
+export type Facet = string | number | boolean | null | readonly string[];
+
+export type PreviewRow = {
+  /** What makes it the same thing in the next version of the file; null when nothing does. Never sent. */
+  identity: string | null;
+  name: string;
+  subtitle: string | null;
+  imageUrl?: string;
+  facets: Record<string, Facet>;
+  /** Something to look at before importing, e.g. that two items look the same. */
+  flag?: string;
+};
+
+/** `choice` lists the values found; `number` and `date` (ISO days) are ranges. */
+export type FilterDef = { facet: string; label: string; kind: "choice" | "number" | "date"; labels?: Record<string, string> };
+export type ChoiceDef = { key: string; label: string; options: { value: string; label: string }[]; value: string };
+/** Rows that may be the same thing, for you to join. `id` stays the same between reads. */
+export type Suggestion = { id: string; label: string; detail: string };
+export type Range = { min?: string; max?: string };
+
+/** What you chose about a file, kept on this device for its next version. */
+export type Selection = {
+  choices: Record<string, string>;
+  filters: Record<string, string[] | Range>;
+  /** Ids of the suggestions you accepted. */
+  merges: string[];
+  /** By identity: your own name or subtitle, and rows you left out. */
+  edits: Record<string, { name?: string; subtitle?: string }>;
+  left: string[];
+};
+export const emptySelection = (): Selection => ({ choices: {}, filters: {}, merges: [], edits: {}, left: [] });
+
+/** One file, read: a sheet with its columns mapped, or whatever `readDocument` made of it. */
+export type ImportDocument = { name: string; sheet: Sheet | null; header: boolean; mapping: Record<string, number | null>; data?: unknown };
+
+export type AdapterPreview = {
+  rows: PreviewRow[];
+  choices: ChoiceDef[];
+  filters: FilterDef[];
+  suggestions: Suggestion[];
+  /** "120 rows, 43 beers". */
+  summary: string;
+  notes: string[];
+  /** Problems that stop the import. */
+  errors: string[];
+  questions: string[];
+  name?: string;
+  historical?: boolean;
+};
+
+export type ImportAdapter = {
+  id: string;
+  /** What the file holds: "Sports teams". */
+  label: string;
+  hint: string;
+  accept: string;
+  multiple: boolean;
+  /** Columns of a sheet, in the order to show them. */
+  fields: { key: string; label: string; required?: boolean }[];
+  detect(headers: string[]): Record<string, number | null>;
+  /** Reads a file that isn't a sheet; null leaves it to the sheet reader. */
+  readDocument?(file: File): Promise<unknown>;
+  readSheet?(file: File): Promise<Sheet>;
+  /** Ready-made lists to start from instead of a file. */
+  builtins?: { id: string; label: string; data: unknown }[];
+  parse(docs: ImportDocument[], selection: Selection): AdapterPreview;
+};
+
+export const SHEET_ACCEPT = ".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** The specialised readers New pile offers, after the plain list. */
+export const ADAPTERS: readonly ImportAdapter[] = [teamsAdapter];
+export const adapterOf = (id: string | null | undefined): ImportAdapter => ADAPTERS.find((a) => a.id === id) ?? listAdapter;
+
+export async function readDocument(adapter: ImportAdapter, file: File): Promise<ImportDocument> {
+  const data = await adapter.readDocument?.(file);
+  if (data != null) return { name: fileStem(file.name), sheet: null, header: false, mapping: {}, data };
+  const sheet = await (adapter.readSheet ?? readImportFile)(file);
+  const known = adapter.detect(sheet.rows[0] ?? []);
+  const header = looksLikeHeader(sheet.rows[0] ?? []) || adapter.fields.some((f) => known[f.key] != null);
+  return { name: fileStem(file.name), sheet, header, mapping: mappingFor(adapter, sheet, header) };
+}
+
+export function mappingFor(adapter: ImportAdapter, sheet: Sheet, header: boolean): Record<string, number | null> {
+  const found = header ? adapter.detect((sheet.rows[0] ?? []).slice(0, sheet.width)) : {};
+  return Object.fromEntries(adapter.fields.map((f) => [f.key, found[f.key] ?? null]));
+}
+
+export const documentColumns = (d: ImportDocument) => (d.sheet ? columnLabels(d.sheet, d.header) : []);
+
+/** Whether every column a sheet can't do without is mapped. */
+export const isMapped = (adapter: ImportAdapter, d: ImportDocument) => !d.sheet || adapter.fields.every((f) => !f.required || d.mapping[f.key] != null);
+
+const NONE = "";
+const valuesOf = (v: Facet): string[] => (v == null ? [NONE] : Array.isArray(v) ? (v.length ? [...v] : [NONE]) : [String(v)]);
+
+/** The values a `choice` filter offers, most common first, with "" for rows that don't say. */
+export function filterValues(rows: PreviewRow[], facet: string): { value: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const r of rows) for (const v of new Set(valuesOf(r.facets[facet] ?? null))) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => Number(a.value === NONE) - Number(b.value === NONE) || b.count - a.count || a.value.localeCompare(b.value));
+}
+
+function passes(row: PreviewRow, def: FilterDef, want: string[] | Range | undefined): boolean {
+  if (!want) return true;
+  const v = row.facets[def.facet] ?? null;
+  if (Array.isArray(want)) return !want.length || valuesOf(v).some((x) => want.includes(x));
+  const { min, max } = want as Range;
+  if (!min && !max) return true;
+  // A row that doesn't say can't be known to be in range.
+  if (v == null || Array.isArray(v)) return false;
+  if (def.kind === "date") return (!min || String(v) >= min) && (!max || String(v) <= max);
+  return (!min || Number(v) >= Number(min)) && (!max || Number(v) <= Number(max));
+}
+
+/** The rows that match the filters, with your edits; `left` ones are still here, marked. */
+export function selectRows(preview: Pick<AdapterPreview, "rows" | "filters">, s: Selection): { row: PreviewRow; left: boolean }[] {
+  const left = new Set(s.left);
+  return preview.rows
+    .filter((r) => preview.filters.every((f) => passes(r, f, s.filters[f.facet])))
+    .map((r) => {
+      const e = r.identity == null ? undefined : s.edits[r.identity];
+      const row = e ? { ...r, name: e.name?.trim() || r.name, subtitle: e.subtitle == null ? r.subtitle : e.subtitle.trim() || null } : r;
+      return { row, left: r.identity != null && left.has(r.identity) };
+    });
+}
