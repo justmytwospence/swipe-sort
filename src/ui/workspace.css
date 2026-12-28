@@ -811,10 +811,8 @@
 }
 
 /* ------------------------------------------------------------------ responsive */
-/* Compact header: switcher and Compare on line one, count/status and icons on line two. Below
-   1100px, as before the size classes: wider windows keep the one-line header, even though they
-   are below the large class (1200). */
-@media (max-width: 1099px) {
+/* Compact header below large: switcher and Compare on line one, count/status and icons on line two. */
+@media (max-width: 1199px) {
   .ws-head {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
