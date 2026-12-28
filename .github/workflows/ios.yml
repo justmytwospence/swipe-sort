@@ -60,10 +60,8 @@ jobs:
             -project ios/SwipeSort.xcodeproj -scheme SwipeSort -configuration Debug \
             -destination "id=$SIMULATOR" \
             -resultBundlePath "$RUNNER_TEMP/ui-tests.xcresult" \
-            -only-testing:SwipeSortUITests/PlayGestureTests/testSwipesCommitAndShortDragsSpringBack \
-            -only-testing:SwipeSortUITests/PlayGestureTests/testItemActionsAndHandedness \
-            -only-testing:SwipeSortUITests/PlayGestureTests/testTierRoundAndSearch \
-            -only-testing:SwipeSortUITests/PlayGestureTests/testQuickTierAdvancesOnTap \
+            -only-testing:SwipeSortUITests/PlayGestureTests \
+            -skip-testing:SwipeSortUITests/PlayGestureTests/testRecordRound \
             -only-testing:SwipeSortUITests/ScreenshotTests \
             -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO

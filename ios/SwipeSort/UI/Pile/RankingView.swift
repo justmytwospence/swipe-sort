@@ -8,6 +8,9 @@ struct RankingView: View {
     @Binding var searching: Bool
     @Binding var details: Entity?
     @Environment(AppModel.self) private var model
+    /// The item being given a place by number.
+    @State private var placing: Entity?
+    @State private var position = ""
 
     private var byKey: [EntityKey: Entity] {
         Dictionary(view.entities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -57,6 +60,27 @@ struct RankingView: View {
                 ContentUnavailableView.search(text: search)
             }
         }
+        .alert("Move to Position", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } }), presenting: placing) { entity in
+            TextField("1 to \(places(for: entity))", text: $position)
+                .keyboardType(.numberPad)
+            Button("Cancel", role: .cancel) {}
+            Button("Move") {
+                guard let number = Int(position.trimmingCharacters(in: .whitespaces)) else { return }
+                place(entity, at: number)
+            }
+        } message: { entity in
+            Text("Where \(entity.name) belongs. Comparisons can still adjust it.")
+        }
+    }
+
+    /// How many places there are for `entity`: an item not placed yet adds one.
+    private func places(for entity: Entity) -> Int {
+        view.order.count + (view.order.contains(entity.key) ? 0 : 1)
+    }
+
+    private func place(_ entity: Entity, at position: Int) {
+        Haptics.play("select")
+        model.dispatch(view.id, .place(keys: [entity.key], position: min(max(1, position), places(for: entity))))
     }
 
     private func heading(_ title: String) -> some View {
@@ -79,6 +103,18 @@ struct RankingView: View {
 
     @ViewBuilder
     private func menu(for entity: Entity) -> some View {
+        let last = places(for: entity)
+        let now = view.order.firstIndex(of: entity.key).map { $0 + 1 }
+        Menu("Move in Ranking", systemImage: "arrow.up.arrow.down") {
+            Button("To Top", systemImage: "arrow.up.to.line") { place(entity, at: 1) }
+                .disabled(now == 1)
+            Button("To Bottom", systemImage: "arrow.down.to.line") { place(entity, at: last) }
+                .disabled(now == last)
+            Button("To Position…", systemImage: "number") {
+                position = now.map(String.init) ?? ""
+                placing = entity
+            }
+        }
         ItemActions(shelfID: view.id, entity: entity, tier: view.tiers[entity.key], details: $details)
     }
 }
@@ -144,6 +180,7 @@ struct RankRow: View {
         .accessibilityLabel(label)
         .accessibilityHint("Shows details")
         .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("rank-row")
     }
 
     /// At accessibility sizes: rank, cover and tier on one line, the words beneath at full width.

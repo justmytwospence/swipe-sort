@@ -42,7 +42,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
         }
         .onAppear { visible = true }
         .onDisappear { visible = false; model.libraryHidesContinue = false }
@@ -57,6 +57,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $filtering) {
             LibraryFilterSheet(filters: $store.query.filters, groups: store.page?.groups ?? [], canShowRemoved: store.query.unit != .item && (store.page?.removed ?? 0) > 0, books: store.query.unit == .book)
+                .presentationDetents([.medium, .large])
         }
         .sheet(item: $correction) { mode in
             LibraryCorrectionSheet(mode: mode, ids: selected.sorted()) { finishSelection() }
