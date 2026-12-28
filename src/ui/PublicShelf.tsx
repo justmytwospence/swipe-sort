@@ -1,6 +1,7 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { TIERS, type AnyPublicShelf, type PublicEntry, type PublicMediaEntry, type Tier } from "@/domain/types";
-import { sourceOf, sourceSpec } from "@/domain/registry";
+import { sourceLink, sourceOf, sourceSpec } from "@/domain/registry";
+import { Attribution } from "./Attribution";
 import { copyForUnit } from "./copy";
 import { Cover } from "./Cover";
 import "./public.css";
@@ -8,7 +9,7 @@ import "./public.css";
 export type Poster = (imageId: string) => string | null;
 
 /** What one row or tile shows, whatever the unit. */
-type View = { title: string; by: string; cover: string | null; members: number; sub: string | null };
+type View = { title: string; by: string; cover: string | null; members: number; sub: string | null; href?: string | null };
 
 const seasonLabel = (n: number | null | undefined) => (n === 0 ? "Specials" : n != null ? `Season ${n}` : null);
 const code = (s: number | null | undefined, e: number | null | undefined) => (s != null && e != null ? `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}` : null);
@@ -23,6 +24,10 @@ function viewOf(unit: AnyPublicShelf["unit"], e: PublicEntry | PublicMediaEntry,
       return { title: e.title, by: [e.show, code(e.season, e.episode)].filter(Boolean).join(" · "), cover, members: 1, sub: null };
     case "item":
       return { title: e.title, by: (e.subtitle ?? []).join(" · "), cover, members: 1, sub: null };
+    case "artist":
+    case "album":
+    case "track":
+      return { title: e.title, by: e.show ?? "", cover, members: 1, sub: null, href: sourceLink(sourceOf(unit), unit, { artist: e.show ?? e.title, title: e.title }) };
     default:
       return { title: e.title, by: e.year != null ? String(e.year) : "", cover, members: 1, sub: null };
   }
@@ -37,6 +42,16 @@ function EntryCover({ v, eager }: { v: View; eager?: boolean }) {
   );
 }
 
+/** The entry's page at its source, for the sources that must be linked. */
+const Linked = ({ v, children }: { v: View; children: ReactNode }) =>
+  v.href ? (
+    <a href={v.href} rel="noreferrer noopener" target="_blank">
+      {children}
+    </a>
+  ) : (
+    children
+  );
+
 type Row = { e: PublicEntry | PublicMediaEntry; v: View };
 
 function RankList({ rows, start }: { rows: Row[]; start: number }) {
@@ -47,7 +62,9 @@ function RankList({ rows, start }: { rows: Row[]; start: number }) {
           <span className="pub-n num">{e.rank}</span>
           <EntryCover v={v} eager={i < 8} />
           <span className="pub-row-text">
-            <span className="pub-title serif">{v.title}</span>
+            <span className="pub-title serif">
+              <Linked v={v}>{v.title}</Linked>
+            </span>
             {v.by && <span className="pub-by">{v.by}</span>}
             {v.sub && <span className="pub-by num">{v.sub}</span>}
           </span>
@@ -67,12 +84,14 @@ function TierRows({ rows }: { rows: Row[] }) {
           <ul className="pub-mosaic">
             {g.map(({ v }, i) => (
               <li key={i} title={`${v.title}${v.by ? ` — ${v.by}` : ""}`}>
-                <EntryCover v={v} />
-                <span className="pub-sr">
-                  {v.title}
-                  {v.members > 1 ? ` (${v.members} books)` : ""}
-                  {v.members === 1 && v.by && !v.sub ? ` — ${v.by}` : ""}
-                </span>
+                <Linked v={v}>
+                  <EntryCover v={v} />
+                  <span className="pub-sr">
+                    {v.title}
+                    {v.members > 1 ? ` (${v.members} books)` : ""}
+                    {v.members === 1 && v.by && !v.sub ? ` — ${v.by}` : ""}
+                  </span>
+                </Linked>
               </li>
             ))}
           </ul>
@@ -118,10 +137,13 @@ function Credit({ unit }: { unit: AnyPublicShelf["unit"] }) {
   );
   if (!unit) return <> · Book data from {link("https://hardcover.app", "Hardcover")}</>;
   const source = sourceOf(unit);
-  if (source !== "trakt") {
-    const { attribution } = sourceSpec(source);
-    return attribution ? <> · {attribution}</> : null;
-  }
+  if (source !== "trakt")
+    return sourceSpec(source).attribution ? (
+      <>
+        {" · "}
+        <Attribution source={source} />
+      </>
+    ) : null;
   return (
     <>
       {" "}

@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Book, BookOpen, ChevronRight, FileSpreadsheet, Files, Film, GraduationCap, Library, Plus, Search, SlidersHorizontal, Tags, Tv, type LucideIcon } from "lucide-react";
+import { Book, BookOpen, ChevronRight, FileSpreadsheet, Files, Film, GraduationCap, Library, Music, Plus, Search, SlidersHorizontal, Tags, Tv, type LucideIcon } from "lucide-react";
 import { useLibrary, useMe, useSync, type Me } from "@/client/library";
 import { useShelves, type ShelfSummary } from "@/client/shelves";
 import { TEMPLATES } from "@/domain/templates";
 import { mediaCopy, watchStatusesFor } from "@/domain/media";
 import { collectionsOf, collectionUnits, CONNECTION_IDS, sourceSpec, type Collection, type ConnectionId, type SourceId } from "@/domain/registry";
+import { UnitCredit } from "./UnitCredit";
 import { copyForUnit, typeLabel } from "./copy";
 import { EntityCover } from "./Cover";
 import { PageHeader } from "./primitives";
@@ -25,7 +26,7 @@ const either = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).jo
 /** What those services bring, for a sentence: "books", "movies or shows", "books, movies or shows". */
 const kinds = (ids: SourceId[]) => either(ids.flatMap(collectionsOf).map((c) => mediaCopy(collectionUnits(c)[0]).plural));
 
-const COLLECTION_ICONS: Partial<Record<Collection, LucideIcon>> = { movies: Film, tv: Tv };
+const COLLECTION_ICONS: Partial<Record<Collection, LucideIcon>> = { movies: Film, tv: Tv, music: Music };
 
 /** The home tile for one collection of a service: "Movies", or "TV shows" where it holds several units. */
 function collectionTile(source: SourceId, c: Collection) {
@@ -111,6 +112,7 @@ export function Shelves() {
             ))}
           </section>
         )}
+        <UnitCredit units={filtered.map((s) => s.unit)} />
 
         {searching && shelves && shelves.length > 0 && !filtered.length && (
           <div className="shelves-empty">

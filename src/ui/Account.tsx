@@ -7,10 +7,11 @@ import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
 import { linkProvider, onSignInClick, signInPath } from "@/client/signin";
 import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
-import { useSyncs, type SyncDriver } from "@/client/sources";
+import { clientSources, connectUsername, disconnectUsername, useSyncs, type SyncDriver } from "@/client/sources";
 import { mediaCopy } from "@/domain/media";
 import { CONNECTION_IDS, isProvider, PROVIDER_IDS, sourceSpec, type ConnectionId, type SourceId } from "@/domain/registry";
 import { accountName, automaticName } from "./accountName";
+import { Attribution } from "./Attribution";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
 import { InstallApp } from "./InstallApp";
@@ -325,8 +326,15 @@ export function Account() {
               })}
               <p className="faint account-fine">Connections are read-only. SwipeSort never changes your data on these services.</p>
               {CONNECTION_IDS.map((id) => {
-                const { attribution } = sourceSpec(id);
-                return attribution && me.connections[id] && <p key={id} className="faint account-fine">{attribution}</p>;
+                const connection = me.connections[id];
+                return (
+                  sourceSpec(id).attribution &&
+                  connection && (
+                    <p key={id} className="faint account-fine">
+                      <Attribution source={id} username={connection.username} />
+                    </p>
+                  )
+                );
               })}
             </>
           ) : (
@@ -533,9 +541,11 @@ function SignInMethods({ me }: { me: Me }) {
 }
 
 function ConnectionRow({ source, connection: c, me, sync, verified }: { source: ConnectionId; connection: Connection; me: Me; sync?: SyncDriver; verified: boolean }) {
-  const { label, describe, setupHint, units } = sourceSpec(source);
+  const { label, describe, setupHint, units, counts } = sourceSpec(source);
   // Connecting through the provider, and being a way to sign in, are for OAuth services only.
   const provider = isProvider(source) ? source : null;
+  const byName = clientSources[source]?.username;
+  const [name, setName] = useState(c.username ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -566,11 +576,25 @@ function ConnectionRow({ source, connection: c, me, sync, verified }: { source: 
       setBusy(false);
     }
   };
+  const follow = async () => {
+    const username = name.trim();
+    if (!byName?.pattern.test(username)) return setError(`Enter your ${label} username: ${byName?.hint}`);
+    setBusy(true);
+    setError(null);
+    try {
+      await connectUsername(source, username);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Couldn't connect ${label}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
   const disconnect = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api("DELETE", `/api/account/link/${provider}`, { confirmed: true });
+      if (byName) await disconnectUsername(source);
+      else await api("DELETE", `/api/account/link/${provider}`, { confirmed: true });
       setConfirm(false);
       setReauth(null);
       await loadMe(true);
@@ -590,11 +614,11 @@ function ConnectionRow({ source, connection: c, me, sync, verified }: { source: 
       : c.state === "reconnect"
         ? `SwipeSort lost access${c.username ? ` to ${c.username}` : ""}. Your piles are safe; reconnect the same ${label} account to sync again.`
         : c.state === "disconnected"
-          ? `Disconnected. Your piles and imported library stay here; reconnect the same ${label} account to resume.`
+          ? `Disconnected. Your piles and imported library stay here${byName ? "." : `; reconnect the same ${label} account to resume.`}`
           : c.available
             ? "Not connected"
             : "Not configured on this server";
-  const noun = units.length === 1 ? mediaCopy(units[0]).plural : "items";
+  const noun = counts ?? (units.length === 1 ? mediaCopy(units[0]).plural : "items");
   const syncLine = c.connected && sync ? (sync.running ? `Importing… ${sync.status?.run?.fetched ?? 0} ${noun} so far` : c.lastSyncedAt ? `Last synced ${ago(c.lastSyncedAt)}` : "Not synced yet") : null;
   const syncError = c.connected && sync?.error && !sync.running ? (sync.error === "reconnect" ? "reconnect needed" : sync.error) : null;
   const anchor = `connection-${source}`;
@@ -625,13 +649,25 @@ function ConnectionRow({ source, connection: c, me, sync, verified }: { source: 
               {verb} {label}
             </button>
           )}
-          {provider && c.connected && (
+          {(provider || byName) && c.connected && (
             <button className="btn small" onClick={() => setConfirm(true)} disabled={busy}>
               Disconnect
             </button>
           )}
         </div>
       </div>
+      {byName && c.available && !c.connected && (
+        <form className="account-name-form" noValidate onSubmit={(e) => (e.preventDefault(), void follow())}>
+          <label htmlFor={`${anchor}-name`}>{label} username</label>
+          <input className="input" id={`${anchor}-name`} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} disabled={busy} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <p className="faint account-fine">SwipeSort reads what this {label} user has played. It isn&apos;t a way to sign in.</p>
+          <div className="account-name-actions">
+            <button className="btn" type="submit" disabled={busy || !name.trim()}>
+              {busy ? "Connecting…" : `${verb} ${label}`}
+            </button>
+          </div>
+        </form>
+      )}
       {!c.available && setupHint && (
         <details className="account-setup">
           <summary>{label} setup</summary>
@@ -654,9 +690,11 @@ function ConnectionRow({ source, connection: c, me, sync, verified }: { source: 
       <Dialog open={confirm} onClose={() => !busy && (setConfirm(false), setError(null))} label={`Disconnect ${label}`}>
         <h2>Disconnect {label}?</h2>
         <p className="muted">
-          SwipeSort stops syncing and deletes its access to your {label} account. Your piles, rankings and the library already imported stay here, and you can reconnect the same {label} account later to resume. Until then you can&apos;t sign in with {label}.
+          {byName
+            ? `SwipeSort stops syncing. Your piles, rankings and the library already imported stay here.`
+            : `SwipeSort stops syncing and deletes its access to your ${label} account. Your piles, rankings and the library already imported stay here, and you can reconnect the same ${label} account later to resume. Until then you can't sign in with ${label}.`}
         </p>
-        {others === 0 && <p className="account-error">{label} is your only way to sign in. Add a passkey first.</p>}
+        {provider && others === 0 && <p className="account-error">{label} is your only way to sign in. Add a passkey first.</p>}
         {error && (
           <p className="account-error" role="alert">
             {error}
@@ -666,7 +704,7 @@ function ConnectionRow({ source, connection: c, me, sync, verified }: { source: 
           <button className="btn" onClick={() => (setConfirm(false), setError(null))} disabled={busy}>
             Cancel
           </button>
-          <button className="btn danger" onClick={() => void disconnect()} disabled={busy || others === 0}>
+          <button className="btn danger" onClick={() => void disconnect()} disabled={busy || (!!provider && others === 0)}>
             {busy ? "Disconnecting…" : `Disconnect ${label}`}
           </button>
         </div>

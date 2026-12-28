@@ -7,6 +7,7 @@ import type { AnyPublicShelf, ShareOptions, Unit } from "@/domain/types";
 import { sourceOf, sourceSpec } from "@/domain/registry";
 import { copyForUnit } from "./copy";
 import { PublicBody } from "./PublicShelf";
+import { UnitCredit } from "./UnitCredit";
 import { useInput } from "./adaptive";
 import { Dialog } from "./primitives";
 import "./share.css";
@@ -22,7 +23,8 @@ const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "
 function noPrivate(unit: Unit): string {
   if (unit === "item") return "Only the names and subtitles you imported are shown. Images from your file, and everything else in it, stay private.";
   const shown = unit === "season" ? "show names, season numbers" : unit === "episode" ? "episode titles, show names, season and episode numbers" : "titles, years";
-  const { label } = sourceSpec(sourceOf(unit));
+  const { label, links } = sourceSpec(sourceOf(unit));
+  if (links) return `Only titles${unit === "artist" ? "" : ", artists"} and your ranking are shown, with links to ${label}. When and how often you played something, and your ${label} username, stay private.`;
   return `Only ${shown} and your ranking are shown, with ${label}'s posters. Watch dates, play counts, ratings, your watchlist and your ${label} username stay private.`;
 }
 
@@ -267,6 +269,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
                 ) : (
                   <div className="share-empty">{error ? "Preview unavailable." : options() ? "Building preview…" : "Enter a title (up to 80 characters) to see a preview."}</div>
                 )}
+                <UnitCredit units={[p.unit]} />
                 {preview && <p className="share-omit">{omitted.length ? <>Left out: {omitted.join(", ")}.</> : "Nothing is left out."}</p>}
               </div>
             </div>
