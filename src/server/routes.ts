@@ -6,6 +6,7 @@ import { append, startRound } from "./actions";
 import { serveArtwork } from "./artwork";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
+import { fetchFeed } from "./feed-fetch";
 import { applyRefresh, createImport, importInfo, previewRefresh } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
@@ -135,6 +136,13 @@ add("POST", "imports/:id/refresh", async ({ req, account, params }) => {
   const input = await body(req, RefreshRequest, IMPORT_MAX_BODY_BYTES);
   await rateLimit("action", account.id);
   return json(await applyRefresh(account.id, params[0], input));
+});
+
+// A public feed's text, for the browser to read. Asked for one feed at a time; nothing is kept.
+add("POST", "feeds", async ({ req, account }) => {
+  const { url } = await body(req, z.object({ url: z.string().max(2048) }).strict());
+  await rateLimit("feed", account.id);
+  return json(await fetchFeed(url));
 });
 
 // --- shelves --------------------------------------------------------------
