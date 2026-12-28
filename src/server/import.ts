@@ -116,11 +116,11 @@ async function prepare(q: Queryable, owner: string, importId: string, input: Ref
   const record = await importRecord(q, owner, importId, lock);
   const shelf = await shelfRow(owner, input.pile, q, lock);
   if (shelf.config.importId !== importId) throw notFound();
-  const plan = planRefresh(await storedRows(q, owner, importId), input.rows as KeyedImportRow[], input.links);
+  const plan = planRefresh(await storedRows(q, owner, importId), input.rows as KeyedImportRow[], input.links, input.keepMissing);
   if (typeof plan === "string") throw new HttpError(422, plan, PLAN_PROBLEM[plan]);
   const { rows: others } = await q.query<{ id: string }>("SELECT id FROM shelves WHERE account_id = $1 AND config->>'importId' = $2 AND id <> $3 ORDER BY created_at, id", [owner, importId, shelf.id]);
   const digest = createHash("sha256")
-    .update(JSON.stringify([importId, record.revision, shelf.id, input.rows.map((r) => [r.key, r.name, r.subtitle ?? null, r.imageUrl ?? null]), (input.links ?? []).map((l) => [l.id, l.key]), others.map((o) => o.id)]))
+    .update(JSON.stringify([importId, record.revision, shelf.id, input.rows.map((r) => [r.key, r.name, r.subtitle ?? null, r.imageUrl ?? null]), (input.links ?? []).map((l) => [l.id, l.key]), !!input.keepMissing, others.map((o) => o.id)]))
     .digest("base64url");
   return { record, shelf, plan, others: others.map((o) => o.id), digest };
 }

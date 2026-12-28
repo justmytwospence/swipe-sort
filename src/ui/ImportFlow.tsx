@@ -2,7 +2,7 @@
 // Reading files with one of the adapters (client/importAdapters.ts), down to the rows to rank: the
 // steps New pile and Update from file share. Everything here stays in the browser.
 
-import { FileUp, X } from "lucide-react";
+import { Download, FileUp, X } from "lucide-react";
 import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { ImportFileError } from "@/client/import";
 import { documentColumns, emptySelection, filterValues, isMapped, mappingFor, readDocument, selectRows, type AdapterPreview, type FilterDef, type ImportAdapter, type ImportDocument, type PreviewRow, type Range, type Selection } from "@/client/importAdapters";
@@ -108,6 +108,7 @@ export function ImportSteps({ flow }: { flow: ImportFlow }) {
           </p>
         )}
       </section>
+      {adapter.remote && <Remote remote={adapter.remote} docs={docs} onRead={(d) => flow.setDocs([...docs, d])} />}
 
       {preview && (
         <>
@@ -166,6 +167,67 @@ function Columns({ adapter, doc, onChange }: { adapter: ImportAdapter; doc: Impo
         ))}
       </div>
     </details>
+  );
+}
+
+/** Reads one thing from the web at a time, each only when you ask for it. */
+function Remote({ remote, docs, onRead }: { remote: NonNullable<ImportAdapter["remote"]>; docs: ImportDocument[]; onRead: (d: ImportDocument) => void }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const list = useMemo(() => remote.list(docs), [remote, docs]);
+  const read = async (address: string) => {
+    setBusy(address);
+    setError(null);
+    try {
+      onRead(await remote.read(address));
+      setUrl("");
+    } catch (e) {
+      setError(e instanceof ImportFileError ? e.message : "That feed couldn't be read. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="im-step" aria-label="From the web">
+      <h2>From the web</h2>
+      <p className="ed-hint">For a public feed, SwipeSort&apos;s server can read its latest items for you. It sees that one address and keeps nothing.</p>
+      <form
+        className="im-file"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (url.trim() && !busy) void read(url.trim());
+        }}
+      >
+        <input className="input" type="url" inputMode="url" aria-label="Feed address" placeholder="https://example.com/feed.xml" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="btn" disabled={!url.trim() || !!busy}>
+          <Download size={16} /> {remote.label}
+        </button>
+      </form>
+      {list.length > 0 && (
+        <ul className="im-list">
+          {(all ? list : list.slice(0, 8)).map((f) => (
+            <li key={f.url} className="im-remote">
+              <span>{f.label}</span>
+              <button type="button" className="btn small" disabled={!!busy} aria-label={`${remote.label} of ${f.label}`} onClick={() => void read(f.url)}>
+                {busy === f.url ? "Reading…" : remote.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && list.length > 8 && (
+        <button type="button" className="lb-link" onClick={() => setAll(true)}>
+          Show all {list.length.toLocaleString()}
+        </button>
+      )}
+      {error && (
+        <p className="ed-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -16,8 +16,11 @@ export type PlanProblem = "unknown_row" | "duplicate_key" | "nothing_matches";
 
 export const rowLabel = (r: { name: string; subtitle?: string | null }): RowLabel => ({ name: r.name.trim(), subtitle: r.subtitle?.trim() || null });
 
-/** `links` gives keys to stored rows you matched by hand (rows without one, or whose secret was lost). */
-export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: { id: number; key: string }[] = []): RefreshPlan | PlanProblem {
+/**
+ * `links` gives keys to stored rows you matched by hand (rows without one, or whose secret was lost).
+ * `keepMissing` is for files that only list the latest: a row that isn't in it stays.
+ */
+export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: { id: number; key: string }[] = [], keepMissing = false): RefreshPlan | PlanProblem {
   const byId = new Map(stored.map((s) => [s.id, s]));
   const linked = new Map<number, string>();
   for (const l of links) {
@@ -47,6 +50,7 @@ export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: 
   }
   // A file with nothing in common is the wrong file, or lost keys: never a reason to empty the pile.
   if (!plan.kept.some((k) => !k.returning)) return "nothing_matches";
+  if (keepMissing) return plan;
   for (const s of stored) if (!s.removed && !seen.has(s.id)) plan.removed.push({ id: s.id, from: rowLabel(s) });
   return plan;
 }

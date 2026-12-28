@@ -1,0 +1,175 @@
+import { ApiError, post } from "../api";
+import { parseFeed, type ParsedFeed } from "../feed-xml";
+import { ImportFileError } from "../import";
+import type { FilterDef, ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
+import { detectListeningColumns, listeningFromSheet, type Listening, type ListeningColumns, type ListeningStatus } from "../listening";
+import { parseOpml, type Opml } from "../opml";
+
+type FeedData = { opml: Opml } | { feed: ParsedFeed; url: string | null };
+const data = (d: ImportDocument) => d.data as FeedData | undefined;
+const opmls = (docs: ImportDocument[]) => docs.flatMap((d) => { const x = data(d); return x && "opml" in x ? [x.opml] : []; });
+const feeds = (docs: ImportDocument[]) => docs.flatMap((d) => { const x = data(d); return x && "feed" in x ? [{ ...x, title: x.feed.title }] : []; });
+
+async function readXmlFile(file: File): Promise<FeedData | null> {
+  if (!/\.(opml|xml|rss|atom)$/i.test(file.name)) return null;
+  const text = await file.text();
+  return /<opml[\s>]/i.test(text.slice(0, 2000)) ? { opml: parseOpml(text) } : { feed: parseFeed(text, null), url: null };
+}
+
+/** Ask SwipeSort's server for a public feed. Called only for a feed you chose. */
+async function readRemote(url: string): Promise<ImportDocument> {
+  try {
+    const { text } = await post<{ text: string }>("/api/feeds", { url });
+    const feed = parseFeed(text, url);
+    return { name: feed.title ?? "Untitled feed", sheet: null, header: false, mapping: {}, data: { feed, url } satisfies FeedData };
+  } catch (e) {
+    throw e instanceof ApiError ? new ImportFileError(e.message) : e;
+  }
+}
+
+/** Subscriptions whose items can be looked up: public ones, not read yet. */
+function remotes(docs: ImportDocument[]) {
+  const have = new Set(feeds(docs).map((f) => f.url));
+  return opmls(docs).flatMap((o) => o.feeds).filter((f) => !f.facets.tokenized && !have.has(f.identity)).map((f) => ({ url: f.identity, label: f.name ?? "Untitled feed" }));
+}
+
+const UNTITLED = "Your file has no title for this one. Give it a name.";
+const named = (name: string | null, fallback: string) => (name ? { name } : { name: fallback, flag: UNTITLED });
+const joinText = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ").slice(0, 200) || null;
+
+function subscriptions(docs: ImportDocument[], untitled: string): PreviewRow[] {
+  const seen = new Map<string, PreviewRow>();
+  for (const f of opmls(docs).flatMap((o) => o.feeds)) {
+    if (!seen.has(f.identity)) seen.set(f.identity, { identity: `feed:${f.identity}`, ...named(f.name, untitled), subtitle: null, facets: { folder: f.facets.folders.map((p) => p.join(" / ")).filter(Boolean) } });
+  }
+  return [...seen.values()];
+}
+
+function notesOf(docs: ImportDocument[]): string[] {
+  const all = opmls(docs);
+  const lists = all.map((o) => o.feeds.length);
+  const hidden = all.flatMap((o) => o.feeds).filter((f) => f.facets.tokenized).length;
+  return [
+    ...all.map((o, i) => `${lists[i].toLocaleString()} ${lists[i] === 1 ? "feed" : "feeds"} read, ${o.duplicates} listed twice, ${o.skipped} without a usable address.`),
+    ...(hidden ? [`${hidden} ${hidden === 1 ? "address looks" : "addresses look"} private to you. They stay on this device and can't be looked up.`] : []),
+    ...all.flatMap((o) => o.warnings),
+    ...feeds(docs).flatMap((f) => f.feed.warnings.map((w) => `${f.title ?? "Untitled feed"}: ${w}`)),
+  ];
+}
+
+const ACCEPT = ".opml,.xml,.rss,.atom,text/x-opml,application/rss+xml,application/atom+xml,application/xml,text/xml";
+const FOLDER: FilterDef = { facet: "folder", label: "Folder", kind: "choice" };
+const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+export const feedsAdapter: ImportAdapter = {
+  id: "feeds",
+  label: "Blogs and articles",
+  hint: "The OPML file your reader exports, or a saved RSS or Atom feed. Rank the feeds to decide what to keep, or their articles. Nothing is unsubscribed, and feed addresses and folders stay on this device.",
+  accept: ACCEPT,
+  multiple: true,
+  // A feed lists only its latest items: an article that dropped off it isn't gone.
+  keepsMissing: true,
+  fields: [],
+  detect: () => ({}),
+  readDocument: async (file) => (await readXmlFile(file)) ?? Promise.reject(new ImportFileError("Choose an .opml, .xml, .rss or .atom file.")),
+  remote: { label: "Get articles", list: remotes, read: readRemote },
+  parse(docs, selection) {
+    const subs = subscriptions(docs, "Untitled feed");
+    const kind = selection.choices.kind ?? (subs.length ? "feeds" : "articles");
+    const seen = new Set<string>();
+    const articles = feeds(docs).flatMap((f) =>
+      f.feed.items.flatMap((i): PreviewRow[] => {
+        if (seen.has(i.identity)) return [];
+        seen.add(i.identity);
+        return [{ identity: `item:${i.identity}`, ...named(i.name, "Untitled article"), subtitle: joinText(f.title, i.subtitle !== f.title ? i.subtitle : null), facets: { publication: f.title, date: i.facets.date } }];
+      }),
+    );
+    const isFeeds = kind === "feeds";
+    return {
+      rows: isFeeds ? subs : articles,
+      choices: [{ key: "kind", label: "Rank", value: kind, options: [{ value: "feeds", label: `Feeds (${subs.length.toLocaleString()})` }, { value: "articles", label: `Articles (${articles.length.toLocaleString()})` }] }],
+      filters: isFeeds ? [FOLDER] : [{ facet: "publication", label: "Publication", kind: "choice" }, { facet: "date", label: "Published", kind: "date" }],
+      suggestions: [],
+      summary: isFeeds ? count(subs.length, "feed", "feeds") : count(articles.length, "article", "articles"),
+      notes: notesOf(docs),
+      errors: !isFeeds && !articles.length ? ["No articles yet. Get them for a feed above, or add its saved file."] : [],
+      questions: isFeeds ? ["Which would you rather keep?"] : ["Which did you get more out of?"],
+      name: isFeeds ? "Feeds" : "Articles",
+    };
+  },
+};
+
+const STATUS: Record<ListeningStatus, string> = { played: "Finished", partial: "Started", unplayed: "Not played", unknown: "Not known" };
+const fold = (s: string | null) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+export const podcastsAdapter: ImportAdapter = {
+  id: "podcasts",
+  label: "Podcasts",
+  hint: "The OPML file your podcast app exports, a listening history as a spreadsheet, or a saved feed. Rank shows or episodes. Subscribing isn't counted as listening, and no audio is ever loaded.",
+  accept: `${ACCEPT},.csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
+  multiple: true,
+  keepsMissing: true,
+  fields: [
+    { key: "show", label: "Show", required: true },
+    { key: "episode", label: "Episode" },
+    { key: "status", label: "Status" },
+    { key: "date", label: "Date listened" },
+    { key: "position", label: "Position" },
+    { key: "duration", label: "Length" },
+  ],
+  detect: (headers) => detectListeningColumns(headers),
+  readDocument: readXmlFile,
+  remote: { label: "Get episodes", list: remotes, read: readRemote },
+  parse(docs, selection) {
+    const history: Listening[] = docs.flatMap((d) => (d.sheet && d.mapping.episode != null ? [listeningFromSheet(d.sheet, d.header, d.mapping as ListeningColumns)] : []));
+    const heard = history.flatMap((h) => h.rows);
+    const shows = subscriptions(docs, "Untitled show");
+    const titles = new Set(shows.map((s) => fold(s.name)));
+    const others = [...heard.map((r) => r.subtitle), ...feeds(docs).map((f) => f.title), ...docs.flatMap((d) => (d.sheet && d.mapping.episode == null && d.mapping.show != null ? d.sheet.rows.slice(d.header ? 1 : 0).map((r) => r[d.mapping.show!]?.trim() || null) : []))];
+    for (const name of others) {
+      if (!name || titles.has(fold(name))) continue;
+      titles.add(fold(name));
+      shows.push({ identity: `show:${fold(name)}`, name: name.slice(0, 200), subtitle: null, facets: { folder: [] } });
+    }
+
+    // The history says what you did with an episode, the feed what it is: one item for both.
+    const episodes = new Map<string, PreviewRow>();
+    const at = (show: string | null, title: string | null) => JSON.stringify([fold(show), fold(title)]);
+    const untitled: PreviewRow[] = [];
+    for (const f of feeds(docs))
+      for (const i of f.feed.items) {
+        const row: PreviewRow = { identity: `item:${i.identity}`, ...named(i.name, "Untitled episode"), subtitle: f.title, facets: { show: f.title, published: i.facets.date, listened: null, status: "unknown", minutes: i.facets.duration == null ? null : Math.round(i.facets.duration / 60) } };
+        if (!i.name) untitled.push(row);
+        else if (!episodes.has(at(f.title, i.name))) episodes.set(at(f.title, i.name), row);
+      }
+    for (const r of heard) {
+      if (!r.name) continue;
+      const known = episodes.get(at(r.subtitle, r.name));
+      const facts = { listened: r.facets.date, status: r.facets.status };
+      if (known) known.facets = { ...known.facets, ...facts };
+      else episodes.set(at(r.subtitle, r.name), { identity: `heard:${r.identity}`, name: r.name, subtitle: r.subtitle, facets: { show: r.subtitle, published: null, ...facts, minutes: r.facets.duration == null ? null : Math.round(r.facets.duration / 60) } });
+    }
+    const list = [...episodes.values(), ...untitled];
+    const kind = selection.choices.kind ?? (opmls(docs).length || !list.length ? "shows" : "episodes");
+    const isShows = kind === "shows";
+    return {
+      rows: isShows ? shows : list,
+      choices: [{ key: "kind", label: "Rank", value: kind, options: [{ value: "shows", label: `Shows (${shows.length.toLocaleString()})` }, { value: "episodes", label: `Episodes (${list.length.toLocaleString()})` }] }],
+      filters: isShows
+        ? [FOLDER]
+        : [
+            { facet: "status", label: "Listened", kind: "choice", labels: STATUS },
+            { facet: "show", label: "Show", kind: "choice" },
+            { facet: "listened", label: "Date listened", kind: "date" },
+            { facet: "published", label: "Published", kind: "date" },
+            { facet: "minutes", label: "Length, minutes", kind: "number" },
+          ],
+      suggestions: [],
+      summary: isShows ? count(shows.length, "show", "shows") : count(list.length, "episode", "episodes"),
+      notes: [...notesOf(docs), ...history.flatMap((h) => h.warnings)],
+      errors: !isShows && !list.length ? ["No episodes yet. Get them for a show above, or add a listening history."] : [],
+      questions: isShows ? ["Which show would you rather keep?"] : ["Which episode did you like more?"],
+      name: isShows ? "Podcasts" : "Episodes",
+    };
+  },
+};

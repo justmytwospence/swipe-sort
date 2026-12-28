@@ -82,6 +82,7 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; byHand?: boolean } | null>(null);
   const [requestId, setRequestId] = useState(uuid);
+  const [keepMissing, setKeepMissing] = useState(!!adapter.keepsMissing);
 
   // Any change to the file or what you picked from it makes an earlier comparison out of date.
   const { rows } = flow;
@@ -91,12 +92,13 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     setPreview(null);
     setAgreed(false);
     setError(null);
-  }, [rows]);
+  }, [rows, keepMissing]);
 
   const body = (m: Matched) => ({
     pile,
     rows: m.rows.map((r, i) => ({ key: m.keys[i], name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(r.imageUrl ? { imageUrl: r.imageUrl } : {}) })),
     ...(m.links ? { links: m.links } : {}),
+    ...(keepMissing ? { keepMissing } : {}),
   });
   const compare = async (m: Matched) => {
     setBusy(true);
@@ -148,6 +150,12 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     <>
       <p className="ed-hint">Choose the newer version of the file. Items that are still in it keep their comparisons, tiers and places, even under a new name; you see every change before it happens.</p>
       <ImportSteps flow={flow} />
+      {flow.preview && (
+        <label className="im-check">
+          <input type="checkbox" checked={keepMissing} onChange={(e) => setKeepMissing(e.target.checked)} />
+          Keep items that aren&apos;t in this file
+        </label>
+      )}
       {flow.preview && !matching && !preview && (
         <div className="im-actions">
           {(flow.problem || error) && (
