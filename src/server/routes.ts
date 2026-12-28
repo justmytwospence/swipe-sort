@@ -10,11 +10,10 @@ import { fetchFeed } from "./feed-fetch";
 import { applyRefresh, createImport, importInfo, previewRefresh } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
-import { serverSources } from "./sources";
+import { sourceFor } from "./sources";
 import { ActionRequest, CLASSIFICATIONS, FORMS, RoundRequest, ShareOptions, ShelfConfig, ShelfInput } from "@/domain/types";
 import { IMPORT_MAX_BODY_BYTES, ImportRequest, RefreshRequest } from "@/domain/import";
 import { MEDIA_UNITS } from "@/domain/media";
-import type { SourceId } from "@/domain/registry";
 
 type Ctx = { req: Request; params: string[]; account: Account };
 type Handler = (c: Ctx) => Promise<Response>;
@@ -75,7 +74,7 @@ add("GET", "me", async ({ account }) => json({ ...(await describeAccount(account
 /** One sync protocol for every source; Hardcover's predates the others and keeps its bare path. */
 const SyncAction = z.object({ action: z.enum(["start", "continue"]) }).strict();
 const syncOf = (source: string) => {
-  const sync = Object.hasOwn(serverSources, source) ? serverSources[source as SourceId]?.sync : null;
+  const sync = sourceFor(source)?.sync;
   if (!sync) throw notFound();
   return sync;
 };
@@ -87,6 +86,25 @@ for (const path of ["sync", "sync/:source"]) {
     return json(await sync.step(account, action));
   });
 }
+/** Sources followed by username, which are never a way to sign in (those link under `account/link`). */
+const usernameOf = (source: string) => {
+  const username = sourceFor(source)?.username;
+  if (!username) throw notFound();
+  return username;
+};
+add("POST", "connections/:source", async ({ req, account, params }) => {
+  const source = usernameOf(params[0]);
+  const { username } = await body(req, z.object({ username: z.string().max(100) }).strict());
+  await rateLimit("action", account.id);
+  await source.connect(account.id, username);
+  return json({ ok: true });
+});
+add("DELETE", "connections/:source", async ({ req, account, params }) => {
+  const source = usernameOf(params[0]);
+  assertSameOrigin(req);
+  await source.disconnect(account.id);
+  return json({ ok: true });
+});
 /** Owner-only cached artwork for one media row; never accepts a URL. 404 means "use the typeset cover". */
 add("GET", "artwork/:id", ({ account, params }) => serveArtwork(account.id, params[0]));
 const LibraryQuery = z

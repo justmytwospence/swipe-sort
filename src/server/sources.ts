@@ -5,14 +5,15 @@ import "server-only";
 // each other.
 
 import type { Account } from "./auth";
-import { availability } from "./config";
+import { availability, getConfig } from "./config";
 import { db } from "./db";
 import { rateLimit } from "./http";
+import { connectLastfm, disconnectLastfm, httpTransport, lastfmConnection, lastfmSyncStatus, startLastfmSync, syncStep } from "./lastfm";
 import { startSync, syncPage, syncStatus } from "./sync";
 import { TraktReconnectError } from "./trakt-auth";
 import { artworkAllowed, traktArtwork } from "./trakt-images";
 import { startTraktSync, traktConnection, traktSyncPage, traktSyncStatus, type TraktSyncStatus } from "./trakt-sync";
-import type { SourceId } from "@/domain/registry";
+import { SOURCE_IDS, type SourceId } from "@/domain/registry";
 
 export type ConnectionState = "connected" | "reconnect" | "disconnected" | "none";
 export type ConnectionSummary = { available: boolean; state: ConnectionState; connected: boolean; username: string | null; lastSyncedAt: string | null };
@@ -27,6 +28,11 @@ export type ServerSource = {
     status: (account: Account) => Promise<SourceSyncStatus>;
     /** Start a run if asked, then process one page of it. Rate limited per account and source. */
     step: (account: Account, action: "start" | "continue") => Promise<SourceSyncStatus>;
+  };
+  /** Sources that connect by username (never a way to sign in). */
+  username?: {
+    connect: (accountId: string, username: string) => Promise<void>;
+    disconnect: (accountId: string) => Promise<void>;
   };
   artwork?: {
     /** The rows' own artwork URLs, server-side only. `artwork.ts` asks the parent for the ones left out. */
@@ -90,4 +96,29 @@ export const serverSources: Partial<Record<SourceId, ServerSource>> = {
     },
     artwork: { urls: (owner, ids) => traktArtwork(owner, ids), allowed: (url) => artworkAllowed(url) },
   },
+  // Gated: nothing reaches it unless SOURCE_IDS has it (`sourceFor`).
+  lastfm: {
+    async connection(accountId) {
+      const c = await lastfmConnection(accountId);
+      return summary(!!getConfig().lastfm, c ? { username: c.username, disconnected: !c.connected, grant_lost: false, last_synced_at: c.lastSyncedAt } : undefined);
+    },
+    username: { connect: (accountId, username) => connectLastfm(accountId, username), disconnect: (accountId) => disconnectLastfm(accountId) },
+    sync: {
+      async status(account) {
+        const c = await lastfmConnection(account.id);
+        return c?.connected ? lastfmSyncStatus(account.id) : notConnected(c?.lastSyncedAt ?? null);
+      },
+      async step(account, action) {
+        const c = await lastfmConnection(account.id);
+        if (!c?.connected) return notConnected(c?.lastSyncedAt ?? null);
+        const transport = httpTransport();
+        await rateLimit("sync", `lastfm:${account.id}`);
+        if (action === "start") await startLastfmSync(account.id);
+        return syncStep(account.id, transport);
+      },
+    },
+  },
 };
+
+/** What the server does for a source named in a request; undefined for one there isn't (or that is gated). */
+export const sourceFor = (id: string): ServerSource | undefined => ((SOURCE_IDS as string[]).includes(id) ? serverSources[id as SourceId] : undefined);

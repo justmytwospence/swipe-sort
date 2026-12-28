@@ -17,7 +17,7 @@ import { fetchTraktPage, fetchTraktSeasons, TraktApiError } from "./trakt";
 import { TraktReconnectError, TraktUnauthorized, withTraktToken } from "./trakt-auth";
 import { artworkAllowed } from "./trakt-images";
 
-const MAX_ATTEMPTS = 6;
+export const MAX_ATTEMPTS = 6;
 /** Safety cap per list phase (100 rows a page), in case pagination never ends. */
 export const MAX_PAGES = 500;
 
@@ -102,7 +102,7 @@ export async function cancelTraktRuns(owner: string, reason: string, q: Queryabl
   await q.query(`UPDATE trakt_runs SET phase = 'failed', error = $2, version = version + 1, finished_at = now(), updated_at = now() WHERE account_id = $1 AND ${ACTIVE}`, [owner, reason]);
 }
 
-const backoff = (attempts: number) => Math.min(300, 2 ** attempts) * (0.75 + Math.random() * 0.5);
+export const backoff = (attempts: number) => Math.min(300, 2 ** attempts) * (0.75 + Math.random() * 0.5);
 
 function nextPhase(phase: string): Next {
   const i = LIST_PHASES.findIndex(([p]) => p === phase);
