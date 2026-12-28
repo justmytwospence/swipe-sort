@@ -59,6 +59,21 @@ Trakt powers movies and TV. Read Trakt's [app registration guide](https://develo
 
 SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served to that account through `/api/artwork/:id` (and, for titles in a shared movie or TV pile, on its public page through `/api/share/:token/artwork/:entry`). Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
 
+## Last.fm (not for use yet)
+
+Ranking artists, albums and tracks from a Last.fm listening history is built and tested against fixtures, and **switched off**. Don't switch it on for anyone, yourself included, until Last.fm has agreed to it. Its [API terms](https://www.last.fm/api/tos) ask for things only the operator can settle:
+
+- this use needs an active **Pro account**;
+- data may be cached only temporarily, while a pile keeps its items for as long as it exists;
+- its data needs a linked credit ("powered by AudioScrobbler and Last.fm", with links to the user and catalogue pages), which SwipeSort shows wherever that data is;
+- artwork isn't included, so SwipeSort asks for none and sets typeset covers.
+
+Open questions to put to Last.fm first: whether the Pro account is the operator's or every connected listener's; how long titles, play counts and dates may be kept, and whether they may stay in piles after someone disconnects (today they do; the plays and totals behind them are deleted at once); and whether a published pile may show its titles. Then say what is read and kept on `/privacy` and `/copyright`, which don't mention Last.fm, and ask for a higher rate limit if many people will connect.
+
+It exists only when `LASTFM_API_KEY` and `LASTFM_RIGHTS_CONFIRMED=1` are both set, when building and when running (`src/domain/gates.ts`). Otherwise there is no connection, Library tab, pile type or route for it, and nothing calls Last.fm. Turned off again, its piles are hidden and their public pages stop; the rows stay in the database.
+
+How it works: **Account → Connections** takes a public username, which is never a way to sign in. A sync (`src/server/lastfm.ts`) reads one page of plays per request, in windows of 180 days up to a time fixed when it starts, and adds each page to the account's totals in the transaction that moves its cursor, so it can stop anywhere and never counts a page twice. A refresh goes back 24 hours for plays that were sent late; plays that arrive later than that, and ones deleted on Last.fm, are only noticed after disconnecting and connecting again. An item is known by its MusicBrainz id, or else by artist and title (and album, for a track); one that reads the same with and without an id is kept twice, marked "Possible duplicate" (`src/domain/music.ts`). Release years aren't in the history, so they are unknown.
+
 ## Importing files
 
 New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of an `.xlsx` workbook (save legacy `.xls` as `.xlsx`), up to 5 MB, 100 columns and 5,000 rows (password-protected workbooks and workbooks over 32 MB unpacked are refused; formulas are never evaluated and external links never loaded). The browser parses the file; only the mapped fields of each row travel to the server: a name (required), a subtitle and an https image link (both optional, at most 200 and 1,024 characters). Blank rows are ignored, duplicate titles are kept as separate items, and rows with a missing name or an invalid image link are listed and left out. Each import becomes a private, frozen pile; deleting the last pile made from a file deletes its rows. Image links load straight from their hosts with no referrer and are never proxied or copied.
@@ -177,7 +192,7 @@ Neon point-in-time recovery is the backup mechanism; set its retention window de
 
 - **Event-sourced piles.** A pile is an append-only log of actions (choices, ties, skips, exclusions, tier placements, edits). Rankings, tiers and the next prompt are projections replayed from the log, so undo is an event and clients can queue actions safely and retry idempotently.
 - **One typed pipeline.** Each pile compares one unit, fixed at creation: books, movies, TV shows, seasons, episodes or imported items. Books keep their Hardcover library and keys (`b:`, `s:`, `g:`); everything else is a local media item keyed `m:<id>`. The ranking engine never sees the difference.
-- **Sources and units.** `src/domain/registry-data.ts` declares every unit (words, rule fields, parent, Library tab) and every source (units it brings, how it connects); types, copy, pickers and tabs derive from it. `src/server/sources.ts` and `src/client/sources.ts` attach what each source does: report its connection, sync, find artwork, sign in.
+- **Sources and units.** `src/domain/registry-data.ts` declares every unit (words, rule fields, parent, Library tab) and every source (units it brings, how it connects); types, copy, pickers and tabs derive from it. `src/server/sources.ts` and `src/client/sources.ts` attach what each source does: report its connection, sync, find artwork, sign in. A source marked `gated` is in none of it until `src/domain/gates.ts` opens it.
 - **Model.** Each item gets a latent quality score. Choices and ties are modeled with an ordered-logistic likelihood; the posterior is a Gaussian fit by Laplace approximation, giving a score and an uncertainty per item.
 - **Scheduler.** The next pair is chosen by expected information gain under that posterior, so early choices separate items quickly and later ones settle close calls.
 - **Benchmark.** `pnpm bench` simulates readers with known preferences and reports how fast the ranking converges, for tuning the model and scheduler.
