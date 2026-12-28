@@ -2,31 +2,15 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import { runPasskey, PasskeyError, type PasskeyPurpose } from "@/client/passkeys";
-import { onSignInClick, signInPath } from "@/client/signin";
-import { isProvider, sourceSpec } from "@/domain/registry";
 import { attachSwipe } from "./controls";
-import { Dialog, shortcutAllowed } from "./primitives";
+import { shortcutAllowed } from "./primitives";
 import { SampleArt, type SampleId } from "./SampleArt";
+import { SignInDialog, type Available } from "./SignIn";
+import { signinMessage } from "./signinMessage";
 import { ThemePicker } from "./Theme";
 import { Wordmark } from "./Brand";
 import "./play.css";
 import "./landing.css";
-
-/** Sign-in outcomes reported back by the OAuth callbacks, worded for the provider that was used. */
-export function signinMessage(signin: string | undefined, provider: string | undefined): string | null {
-  const label = sourceSpec(isProvider(provider) ? provider : "hardcover").label;
-  const messages: Record<string, string> = {
-    denied: `Sign-in was cancelled on ${label}. Nothing was shared.`,
-    expired: "That sign-in link expired. Try again.",
-    failed: `${label} sign-in didn't complete. Try again.`,
-    disconnected: `That ${label} account was disconnected from SwipeSort. Sign in another way, then reconnect it from Account.`,
-    unavailable: `${label} sign-in isn't available right now.`,
-  };
-  return signin && Object.hasOwn(messages, signin) ? messages[signin] : null;
-}
-
-export type Available = { hardcover: boolean; trakt: boolean };
 
 const BOOKS: Record<SampleId, { title: string; author: string }> = {
   frankenstein: { title: "Frankenstein", author: "Mary Shelley" },
@@ -212,7 +196,7 @@ export function Landing({ signin, provider, available = { hardcover: true, trakt
           <ThemePicker compact />
         </div>
       </footer>
-      <StartDialog open={start} onClose={() => setStart(false)} available={available} />
+      <SignInDialog title="Start ranking" open={start} onClose={() => setStart(false)} available={available} onSignedIn={() => window.location.assign("/")} />
     </main>
   );
 }
@@ -233,62 +217,5 @@ function SampleRow({ id, wins, n }: { id: SampleId; wins: number; n?: number }) 
         {wins} {wins === 1 ? "win" : "wins"}
       </span>
     </li>
-  );
-}
-
-/** One compact sign-in dialog: passkeys first, then each configured service. */
-function StartDialog({ open, onClose, available }: { open: boolean; onClose: () => void; available: Available }) {
-  const [busy, setBusy] = useState<PasskeyPurpose | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const close = () => {
-    if (busy) return;
-    setError(null);
-    onClose();
-  };
-  const passkey = async (purpose: PasskeyPurpose) => {
-    setBusy(purpose);
-    setError(null);
-    try {
-      await runPasskey(purpose);
-      window.location.assign("/");
-    } catch (e) {
-      setError(e instanceof PasskeyError ? e.message : "The passkey didn't work. Try again.");
-      setBusy(null);
-    }
-  };
-  return (
-    <Dialog open={open} onClose={close} label="Start ranking">
-      <div className="signin">
-        <h2>Start ranking</h2>
-        <p className="muted">New here? Create a passkey or continue with a service, and your account is made the first time. Coming back? Use the same method again.</p>
-        <div className="signin-options">
-          <button className="btn primary" onClick={() => void passkey("login")} disabled={!!busy}>
-            {busy === "login" ? "Waiting for passkey…" : "Sign in with a passkey"}
-          </button>
-          <button className="btn" onClick={() => void passkey("create")} disabled={!!busy}>
-            {busy === "create" ? "Waiting for passkey…" : "Create a passkey"}
-          </button>
-          {available.hardcover && (
-            <a className="btn" href={signInPath("hardcover")} onClick={onSignInClick("hardcover")} aria-disabled={!!busy || undefined}>
-              Continue with Hardcover
-            </a>
-          )}
-          {available.trakt && (
-            <a className="btn" href={signInPath("trakt")} onClick={onSignInClick("trakt")} aria-disabled={!!busy || undefined}>
-              Continue with Trakt
-            </a>
-          )}
-        </div>
-        {error && (
-          <p className="signin-error" role="alert">
-            {error}
-          </p>
-        )}
-        <p className="faint signin-fine">
-          Link more services and sign-in methods later from Account; they all open the same piles. A passkey that is your only way in can&apos;t be recovered if you lose it, so add a second passkey or link a service.
-        </p>
-        {available.trakt && <p className="faint signin-fine">{sourceSpec("trakt").attribution}</p>}
-      </div>
-    </Dialog>
   );
 }
