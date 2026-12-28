@@ -3,7 +3,7 @@
 
 import { useMemo } from "react";
 import { mediaCopy, type MediaCopy, type MediaSource } from "@/domain/media";
-import { collectionOf, collectionUnits, sourceSpec } from "@/domain/registry";
+import { collectionOf, collectionUnits, sourceSpec, unitSpec } from "@/domain/registry";
 import type { Entity, Unit, WatchStatus } from "@/domain/types";
 
 export type UiCopy = MediaCopy & {
@@ -20,6 +20,12 @@ export type UiCopy = MediaCopy & {
   count: (n: number) => string;
   /** "book" or "books" for a count. */
   noun: (n: number) => string;
+  /** "Times watched", "First played", "Last read". */
+  times: string;
+  first: string;
+  last: string;
+  /** What an item belongs to: "Show", "Artist"; the unit itself when nothing. */
+  Parent: string;
 };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -39,6 +45,10 @@ export function copyForUnit(unit: Unit | null | undefined): UiCopy {
     aOne: `${/^[aeiou]/.test(c.singular) ? "an" : "a"} ${c.singular}`,
     noun: (n) => (n === 1 ? c.singular : c.plural),
     count: (n) => `${n.toLocaleString()} ${n === 1 ? c.singular : c.plural}`,
+    times: `Times ${c.finished}`,
+    first: `First ${c.finished}`,
+    last: `Last ${c.finished}`,
+    Parent: cap(mediaCopy(unitSpec(u).parent ?? u).singular),
   };
   cache.set(u, out);
   return out;

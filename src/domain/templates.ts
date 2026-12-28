@@ -24,6 +24,15 @@ export const templateById = (id: string | null | undefined) => TEMPLATES.find((t
 
 const statusRule = (status: WatchStatus): RuleGroup => ({ kind: "group", mode: "all", children: [{ field: "watchStatus", op: "any", values: [status] }] });
 
+const field = (...children: RuleGroup["children"]): RuleGroup => ({ kind: "group", mode: "all", children });
+
+/** More presets for units without watch statuses: what has been played, by how much and when. */
+const PLAYED: Partial<Record<Unit, () => { id: string; name: string; blurb: string; rule: RuleGroup }>> = {
+  album: () => ({ id: "played-10", name: "Albums I've played 10+ times", blurb: "Albums with at least ten recorded plays.", rule: field({ field: "playCount", op: "range", min: 10, max: null }) }),
+  track: () => ({ id: "one-artist", name: "Tracks by one artist", blurb: "Pick an artist and rank their tracks.", rule: field({ field: "showId", op: "in", values: [] }) }),
+  artist: () => ({ id: "this-year", name: "Top artists this year", blurb: "Artists you've played since January 1.", rule: field({ field: "lastWatched", op: "range", from: `${new Date().getFullYear()}-01-01`, to: null }) }),
+};
+
 /**
  * Removable presets for one unit. Everything defaults to every imported title (watched or not);
  * Watched, Watchlist, In progress and Rated each add one watch-status condition, where the unit has it.
@@ -40,6 +49,8 @@ export function templatesFor(unit: Unit): Template[] {
   if (has.has("watchlist")) out.push(make("watchlist", "Watchlist", `${cap(copy.plural)} on your watchlist.`, statusRule("watchlist")));
   if (has.has("inProgress")) out.push(make("in-progress", "In progress", `Started ${copy.plural} with aired episodes still unwatched.`, statusRule("inProgress")));
   if (has.has("rated")) out.push(make("rated", "Rated", `${cap(copy.plural)} you have rated.`, statusRule("rated")));
+  const played = PLAYED[unit]?.();
+  if (played) out.push(make(played.id, played.name, played.blurb, played.rule));
   return out;
 }
 

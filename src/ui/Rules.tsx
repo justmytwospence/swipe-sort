@@ -30,7 +30,7 @@ const FIELDS: { key: Field; label: string; kind: Kind }[] = [
   { key: "dateAdded", label: "Date added", kind: "date" },
   { key: "seriesShape", label: "Series or standalone", kind: "shape" },
   { key: "label", label: "Local label", kind: "set" },
-  // Movies and TV
+  // Movies, TV and music, in the unit's own words (`fieldLabel`)
   { key: "watchStatus", label: "Watch status", kind: "watch" },
   { key: "showId", label: "Show", kind: "id" },
   { key: "seasonNumber", label: "Season number", kind: "number" },
@@ -45,11 +45,17 @@ const CANNOT_BE_UNKNOWN = new Set<Field>(["readCount", "playCount", "seasonNumbe
 /** The rule fields a unit offers, in display order. */
 export function fieldOptions(unit: Unit) {
   const allowed = new Set(fieldsFor(unit));
-  return FIELDS.filter((f) => allowed.has(f.key));
+  return FIELDS.filter((f) => allowed.has(f.key)).map((f) => ({ ...f, label: fieldLabel(f.key, unit) }));
 }
 
+/** Fields named after what the unit is: "Times played", "Artist". */
+const UNIT_WORDS: Partial<Record<Field, "times" | "first" | "last" | "Parent">> = { playCount: "times", firstWatched: "first", lastWatched: "last", showId: "Parent" };
+
 /** A field's visible name (never throws, even for a field this build doesn't know). */
-const fieldLabel = (f: Field) => FIELD.get(f)?.label ?? String(f);
+function fieldLabel(f: Field, unit?: Unit): string {
+  const word = UNIT_WORDS[f];
+  return word && unit ? copyForUnit(unit)[word] : (FIELD.get(f)?.label ?? String(f));
+}
 
 export function defaultClause(field: Field): Clause {
   switch (FIELD.get(field)?.kind ?? "set") {
@@ -70,7 +76,7 @@ export function defaultClause(field: Field): Clause {
   }
 }
 
-/** The condition "Add condition" starts with: Read for books, Watched for movies and TV. */
+/** The condition "Add condition" starts with: Read for books, Watched for movies and TV, else the unit's first field. */
 export function firstClause(unit: Unit): Clause {
   if (unit === "book") return defaultClause("status");
   const fields = fieldsFor(unit);
@@ -92,8 +98,8 @@ export function buildLookup(books: Book[], lists: ListLite[], items: MediaItem[]
 const list = (xs: string[]) => (xs.length ? (xs.length > 3 ? `${xs.slice(0, 3).join(", ")} +${xs.length - 3}` : xs.join(", ")) : "nothing chosen");
 
 /** A short human sentence for one clause, e.g. “Genre includes any of Fantasy, Sci-fi”. */
-export function clauseLabel(c: Clause, lk: Lookup): string {
-  const name = fieldLabel(c.field);
+export function clauseLabel(c: Clause, lk: Lookup, unit?: Unit): string {
+  const name = fieldLabel(c.field, unit);
   switch (c.field) {
     case "form":
       return `${name} is ${list(c.values.map((v) => FORM_LABEL[v as keyof typeof FORM_LABEL] ?? v))}`;
@@ -297,7 +303,7 @@ const num = (s: string) => (s.trim() === "" || Number.isNaN(Number(s)) ? null : 
 
 function ValueEditor({ clause, onChange, ctx }: { clause: Clause; onChange: (c: Clause) => void; ctx: Ctx }) {
   const kind = FIELD.get(clause.field)?.kind ?? "set";
-  const name = fieldLabel(clause.field);
+  const name = fieldLabel(clause.field, ctx.unit);
   if (clause.op === "unknown" || kind === "shape") return null;
   if (clause.field === "watchStatus")
     return (
@@ -309,7 +315,7 @@ function ValueEditor({ clause, onChange, ctx }: { clause: Clause; onChange: (c: 
       />
     );
   if (clause.field === "showId")
-    return <ChipField<number> label="Show" values={clause.values as number[]} options={ctx.sug.show} fallbackLabel={(k) => `Show #${k}`} onChange={(values) => onChange({ ...clause, values } as Clause)} />;
+    return <ChipField<number> label={name} values={clause.values as number[]} options={ctx.sug.show} fallbackLabel={(k) => `${name} #${k}`} onChange={(values) => onChange({ ...clause, values } as Clause)} />;
   if (clause.field === "form")
     return <Toggles label={name} values={clause.values as string[]} options={FORMS.map((f) => ({ key: f as string, label: FORM_LABEL[f] }))} onChange={(values) => onChange({ ...clause, values } as Clause)} />;
   if (clause.field === "classification")
@@ -409,7 +415,7 @@ function ClauseRow({ clause, onChange, onRemove, ctx }: { clause: Clause; onChan
   const kind = FIELD.get(clause.field)?.kind ?? "set";
   const fields = fieldOptions(ctx.unit);
   // A saved clause whose field this unit no longer offers still shows (and can be changed or removed).
-  const shownFields = fields.some((f) => f.key === clause.field) ? fields : [...fields, { key: clause.field, label: fieldLabel(clause.field), kind }];
+  const shownFields = fields.some((f) => f.key === clause.field) ? fields : [...fields, { key: clause.field, label: fieldLabel(clause.field, ctx.unit), kind }];
   const setOp = (op: string) => {
     if (kind === "number" || kind === "date") {
       if (op === "unknown") onChange({ field: clause.field, op: "unknown" } as Clause);

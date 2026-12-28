@@ -1,4 +1,5 @@
 import "server-only";
+import { openSources } from "@/domain/gates";
 
 /** Hardcover endpoints (the real service, or the loopback test stub). */
 export type Provider = {
@@ -26,6 +27,8 @@ export type Config = {
   hardcover: { clientId: string; clientSecret: string } | null;
   /** Trakt public PKCE client; null when Trakt is not configured. */
   trakt: { clientId: string } | null;
+  /** Last.fm API key; null unless the right to use it is confirmed too (README, Last.fm). */
+  lastfm: { apiKey: string } | null;
   tokenKey: Buffer;
   takedownEmail: string | null;
   provider: Provider;
@@ -124,6 +127,7 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
     origin,
     hardcover: hcId ? { clientId: hcId, clientSecret: hcSecret } : null,
     trakt: traktId ? { clientId: traktId } : null,
+    lastfm: openSources(env).includes("lastfm") ? { apiKey: value(env, "LASTFM_API_KEY") } : null,
     tokenKey,
     takedownEmail: env.TAKEDOWN_EMAIL?.trim() || null,
     provider: providerFor(env),
