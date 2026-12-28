@@ -64,11 +64,6 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
-  // What the link step just did, for its button: the label to show for a moment.
-  const [copied, setCopied] = useState<string | null>(null);
-  // A touch screen or a native shell hands the link to the system share sheet; a desktop browser copies it.
-  const { coarse } = useInput();
-  const system = coarse || platform() !== "web";
   const [confirm, setConfirm] = useState<"replace" | "stop" | null>(null);
   const seq = useRef(0);
 
@@ -124,7 +119,6 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
     setError(null);
     setNotice(null);
     setConfirm(null);
-    setCopied(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.open]);
 
@@ -166,26 +160,6 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
     }
   };
 
-  const copy = async (url: string) => {
-    const flash = (label: string) => {
-      setCopied(label);
-      setTimeout(() => setCopied(null), 2000);
-    };
-    if (system) {
-      const r = await share({ title: title || p.shelfName, text: p.question || undefined, url });
-      if (r === "shared") flash("Shared");
-      else if (r === "copied") flash("Copied");
-      else if (r === "failed") setError("Couldn't share automatically. Select the link and copy it yourself.");
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      flash("Copied");
-    } catch {
-      setError("Couldn't copy automatically. Select the link and copy it yourself.");
-    }
-  };
-
   const omitted = preview ? describeOmitted(preview.omitted) : [];
   const canPublish = p.publishing && !!preview && !loading && checked && !busy && !!options();
   const published = !!p.current;
@@ -194,7 +168,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
     <Dialog open={p.open} onClose={p.onClose} label={`Share ${p.shelfName}`} wide>
       <div className="share">
         {done ? (
-          <Result done={done} copied={copied} system={system} onCopy={copy} onClose={p.onClose} error={error} />
+          <Result done={done} title={title || p.shelfName} question={p.question} onClose={p.onClose} error={error} />
         ) : (
           <>
             <h2>Share pile</h2>
@@ -346,7 +320,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
   );
 }
 
-function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+export function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
     <label className="share-toggle" data-disabled={p.disabled || undefined}>
       <input type="checkbox" role="switch" checked={p.checked} disabled={p.disabled} onChange={(e) => p.onChange(e.target.checked)} />
@@ -359,7 +333,50 @@ function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; label: st
   );
 }
 
-function Result({ done, copied, system, onCopy, onClose, error }: { done: Done; copied: string | null; system: boolean; onCopy: (url: string) => void; onClose: () => void; error: string | null }) {
+/** A link just made, and one button to pass it on: the system share sheet on a touch screen or in the app, a copy on a desktop. */
+export function PublicLink({ url, title, text, note }: { url: string; title: string; text?: string; note: string }) {
+  // What the button just did: the label to show for a moment.
+  const [copied, setCopied] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { coarse } = useInput();
+  const system = coarse || platform() !== "web";
+  const flash = (label: string) => {
+    setCopied(label);
+    setTimeout(() => setCopied(null), 2000);
+  };
+  const copy = async () => {
+    if (system) {
+      const r = await share({ title, text: text || undefined, url });
+      if (r === "shared") flash("Shared");
+      else if (r === "copied") flash("Copied");
+      else if (r === "failed") setError("Couldn't share automatically. Select the link and copy it yourself.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      flash("Copied");
+    } catch {
+      setError("Couldn't copy automatically. Select the link and copy it yourself.");
+    }
+  };
+  return (
+    <>
+      <div className="share-url">
+        <input className="input" readOnly value={url} aria-label="Public link" onFocus={(e) => e.currentTarget.select()} />
+        <button className="btn brass" onClick={() => void copy()}>
+          {copied ? <Check size={16} /> : system ? <Share2 size={16} /> : <Copy size={16} />} {copied ?? (system ? "Share" : "Copy")}
+        </button>
+        <a className="btn" href={url} target="_blank" rel="noreferrer noopener">
+          <ExternalLink size={16} /> Open
+        </a>
+      </div>
+      <p className="muted share-fine">{note}</p>
+      {error && <p className="share-error" role="alert">{error}</p>}
+    </>
+  );
+}
+
+function Result({ done, title, question, onClose, error }: { done: Done; title: string; question: string; onClose: () => void; error: string | null }) {
   const headline = { published: "It's live", replaced: "New link ready", updated: "Snapshot updated", stopped: "Sharing stopped" }[done.kind];
   return (
     <>
@@ -367,20 +384,7 @@ function Result({ done, copied, system, onCopy, onClose, error }: { done: Done; 
       {done.kind === "updated" && <p className="muted share-lede">Snapshot updated; your link is unchanged.</p>}
       {done.kind === "stopped" && <p className="muted share-lede">The public page is gone and the link no longer works.</p>}
       {done.kind === "replaced" && <p className="muted share-lede">The old link has stopped working. Send people the new one below.</p>}
-      {done.url && (
-        <>
-          <div className="share-url">
-            <input className="input" readOnly value={done.url} aria-label="Public link" onFocus={(e) => e.currentTarget.select()} />
-            <button className="btn brass" onClick={() => onCopy(done.url!)}>
-              {copied ? <Check size={16} /> : system ? <Share2 size={16} /> : <Copy size={16} />} {copied ?? (system ? "Share" : "Copy")}
-            </button>
-            <a className="btn" href={done.url} target="_blank" rel="noreferrer noopener">
-              <ExternalLink size={16} /> Open
-            </a>
-          </div>
-          <p className="muted share-fine">Copy it now; for privacy we only keep a fingerprint. You can always replace the link.</p>
-        </>
-      )}
+      {done.url && <PublicLink url={done.url} title={title} text={question} note="Copy it now; for privacy we only keep a fingerprint. You can always replace the link." />}
       {error && <p className="share-error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button className="btn primary" onClick={onClose}>
