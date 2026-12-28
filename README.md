@@ -63,6 +63,14 @@ SwipeSort reads `users/settings`, movie and episode history, ratings, the watchl
 
 New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of an `.xlsx` workbook (save legacy `.xls` as `.xlsx`), up to 5 MB, 100 columns and 5,000 rows (password-protected workbooks and workbooks over 32 MB unpacked are refused; formulas are never evaluated and external links never loaded). The browser parses the file; only the mapped fields of each row travel to the server: a name (required), a subtitle and an https image link (both optional, at most 200 and 1,024 characters). Blank rows are ignored, duplicate titles are kept as separate items, and rows with a missing name or an invalid image link are listed and left out. Each import becomes a private, frozen pile; deleting the last pile made from a file deletes its rows. Image links load straight from their hosts with no referrer and are never proxied or copied.
 
+**Updating a pile.** Edit pile → Update from file reads a newer version of the file and shows what was added, renamed and removed before changing anything. Items are matched by a key per row, never by position: the browser makes it from an ID column (or whatever identifies the row for that kind of file) with a random secret that stays in its IndexedDB, so the server never sees the ID (`src/client/importIdentity.ts`). An item keeps its local id, so its comparisons, tiers and places stay; one that is gone is only hidden and gets them back if it returns. On a device without the secret (another browser, or after signing out) you match the items once by hand. Other piles made from the same import get their own copy first and don't change.
+
+**Kinds of file.** Import file has readers for particular subjects (`src/client/importAdapters.ts`), each with its own columns and filters. Facts used only to filter stay in the browser.
+
+| Kind | Reads |
+|---|---|
+| Sports teams | A roster: team, city, league, season, division and an optional Team ID. Each season is its own pile; one that is over needs a confirmation to change. NBA 2025-26 is built in (`src/domain/rosters`). |
+
 ## Running against real Hardcover (and Trakt) on a Mac
 
 For using SwipeSort with your own libraries on this machine: a production build served only on `http://localhost:3000`, with a private PostgreSQL 17 cluster in `~/Library/Application Support/Bookswipe` (Unix socket only, no TCP port). The storage names (that directory, the `bookswipe` database and IndexedDB, the `bs_*` cookies and the Bitwarden item `BookswipeLocal`) keep their original names so existing data, sessions and grants carry over.

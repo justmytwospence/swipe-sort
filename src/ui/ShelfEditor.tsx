@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, Ellipsis, Eye, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { ChevronLeft, Ellipsis, Eye, FileUp, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ApiError, del, get, patch, post } from "@/client/api";
 import { useLibrary, useMe, useMediaLibrary, type Me } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
@@ -961,6 +961,14 @@ function DraftEditor(p: DraftProps) {
                 <span>Just these {copy.plural}, however your library changes.</span>
               </label>
             </div>
+            {edit && unit === "item" && p.shelfId && (
+              <div className="ed-sub">
+                <Link className="btn small" href={`/s/${p.shelfId}/update`}>
+                  <FileUp size={14} /> Update from file
+                </Link>
+                <p className="ed-hint">Bring in a newer version of the file without losing your comparisons.</p>
+              </div>
+            )}
             {edit && d.mode === "frozen" && (
               <div className="ed-sub">
                 <button type="button" className="btn small" onClick={openRefresh}>
