@@ -428,7 +428,7 @@ export type PublicEntry = {
 /**
  * One entry of a published movie, TV or imported pile. Keys depend on the unit and nothing else is
  * ever added: movie and show have `year`; season adds `show` and `season`; episode adds `show`,
- * `season` and `episode`; an imported item has `subtitle` lines. `poster` is an opaque public image
+ * `season` and `episode`; album and track have their artist as `show`; an imported item has `subtitle` lines. `poster` is an opaque public image
  * id (never a URL) and exists only for Trakt units.
  */
 export type PublicMediaEntry = {

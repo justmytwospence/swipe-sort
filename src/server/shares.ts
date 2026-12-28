@@ -5,7 +5,7 @@ import { randomToken, sha256 } from "./crypto";
 import { HttpError, notFound } from "./http";
 import { projection, shelfContext, shelfRow } from "./shelves";
 import type { AnyPublicShelf, PublicEntry, PublicMediaEntry, PublicMediaShelf, PublicShelf, ShareOptions, Tier, Unit } from "@/domain/types";
-import { TIERS } from "@/domain/types";
+import { TIERS, UNITS } from "@/domain/types";
 import { isMedia, unitOf, type MediaItem } from "@/domain/media";
 import { artworkUrls, serveSharedPoster } from "./artwork";
 
@@ -66,7 +66,7 @@ export async function buildPublic(owner: string, shelfId: string, options: Share
 /**
  * The allowlist for movie, TV and imported piles, per unit: movie and show give title and year;
  * season and episode give the show name and numbers; an imported item gives its title and subtitle
- * lines. Posters (from a service only) are opaque image ids; imported images are hotlinks chosen by the
+ * lines; an album and a track give their title and artist. Posters (from a service only) are opaque image ids; imported images are hotlinks chosen by the
  * importer and are never published. Any other unit gives what a movie does. Watch dates, plays, ratings, watchlist state and ids stay out.
  */
 function mediaEntry(item: MediaItem, rank: number | null, tier: Tier | null, imageId: string | null): PublicMediaEntry {
@@ -79,6 +79,9 @@ function mediaEntry(item: MediaItem, rank: number | null, tier: Tier | null, ima
       return { ...base, show: item.show?.name ?? "", season: item.seasonNumber, episode: item.episodeNumber, ...poster };
     case "item":
       return { ...base, subtitle: item.subtitle.slice(0, 4) };
+    case "album":
+    case "track":
+      return { ...base, show: item.show?.name ?? "" };
     default:
       return { ...base, year: item.releaseYear, ...poster };
   }
@@ -164,6 +167,8 @@ export async function publicSnapshot(token: string): Promise<AnyPublicShelf | nu
   const { rows } = await db().query<{ payload: AnyPublicShelf }>("SELECT payload FROM shares WHERE digest = $1", [sha256(token)]);
   if (!rows[0]) return null;
   const payload = rows[0].payload;
+  // A unit this server doesn't have (any more) can't be shown, or credited to its source.
+  if (payload.unit && !UNITS.includes(payload.unit)) return null;
   if (payload.unit) {
     const blocked = await blockedIds([...new Set(payload.entries.flatMap((e) => (e.poster ? [e.poster.imageId] : [])))]);
     return { ...payload, entries: payload.entries.map((e) => (e.poster && blocked.has(e.poster.imageId) ? { ...e, poster: null } : e)) };
