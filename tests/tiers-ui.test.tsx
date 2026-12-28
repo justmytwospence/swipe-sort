@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
 import { TIERS } from "@/domain/types";
+import { isDragActive } from "@/ui/dragState";
 import { Tiers, type TiersProps } from "@/ui/Tiers";
 import { ToastProvider } from "@/ui/primitives";
 import { FakeServer, installDomPolyfills, KEYS, makeSnapshot, PHONE, resetViewport, setViewport } from "./ui-support";
@@ -16,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   resetViewport();
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -237,6 +239,37 @@ describe("My tiers", () => {
     expect(document.querySelector(".action-sheet")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  const finger = { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 40, clientY: 40 };
+  const touches = [{ clientX: 40, clientY: 40 }];
+  const wait = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  /** A finger lands on a tile: the browser sends the pointer event, then the touch event. */
+  async function touch(name = "Book 4, Author 4") {
+    vi.useFakeTimers();
+    const tile = screen.getByRole("button", { name });
+    await act(async () => {
+      fireEvent.pointerDown(tile, finger);
+      fireEvent.touchStart(tile, { touches });
+    });
+    return tile;
+  }
+
+  it("drags a tile after a 160ms hold, and leaves a quick swipe to scroll", async () => {
+    const { props } = setup();
+    const tile = await touch();
+    await wait(100);
+    expect(isDragActive()).toBe(false);
+    await act(async () => void fireEvent.touchMove(tile, { touches: [{ clientX: 80, clientY: 40 }] }));
+    await wait(200);
+    expect(isDragActive()).toBe(false);
+    await act(async () => void fireEvent.touchEnd(tile));
+    await act(async () => void fireEvent.touchStart(tile, { touches }));
+    await wait(160);
+    expect(isDragActive()).toBe(true);
+    await act(async () => void fireEvent.touchEnd(tile));
+    await wait(50); // dnd-kit's click blocker comes off the document
+    expect(props.onTier).not.toHaveBeenCalled();
   });
 
   it("ignores the contextmenu event Android raises at the end of a touch long press, but not a mouse right-click after it", () => {
