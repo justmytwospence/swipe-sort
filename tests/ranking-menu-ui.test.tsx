@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // Ranking's non-drag ways to move a row: a keyboard-focusable handle and a menu on every row with "Move to…".
+// And what a finger does: drag from the grip.
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
+import { isDragActive } from "@/ui/dragState";
 import { Ranking } from "@/ui/Ranking";
 import { FakeServer, installDomPolyfills, makeSnapshot, PHONE, resetViewport, setViewport } from "./ui-support";
 
@@ -26,6 +29,7 @@ afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "share");
   Reflect.deleteProperty(navigator, "clipboard");
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -109,4 +113,81 @@ describe("Ranking rows", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Exclude from pile" }));
     expect(onExclude).toHaveBeenCalledWith([k]);
   });
+});
+
+const at = (clientY: number) => ({ touches: [{ clientX: 40, clientY }] });
+const finger = { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 40, clientY: 40 };
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+/** jsdom has no layout: 64px rows in a list at y=100, and a drag card the size of the row it left. */
+function stubLayout() {
+  const box = (top: number, height: number) => ({ x: 0, y: top, left: 0, top, width: 390, height, right: 390, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+  const nth = (el: Element) => [...document.querySelectorAll(".rank-row")].indexOf(el);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.classList.contains("rank-list")) return box(100, 256);
+    if (this.classList.contains("rank-row")) return box(100 + 64 * nth(this), 64);
+    const row = this.classList.contains("drag-ghost") && document.querySelector(".rank-row.dim");
+    return row ? box(100 + 64 * nth(row), 64) : box(0, 0);
+  });
+}
+
+describe("Ranking by touch", () => {
+  const grip = (name: string) => screen.getByRole("button", { name: `Drag ${name}` });
+
+  it("drags a row from its grip at once", async () => {
+    setViewport(PHONE);
+    stubLayout();
+    vi.useFakeTimers();
+    const { snap, onPlace } = ranking();
+    const k = snap.projection!.order[0];
+    const handle = grip(snap.entities.get(k)!.name);
+    await act(async () => {
+      fireEvent.pointerDown(handle, { ...finger, clientY: 132 });
+      fireEvent.touchStart(handle, at(132));
+    });
+    expect(isDragActive()).toBe(true);
+    await wait(50);
+    await act(async () => void fireEvent.touchMove(handle, at(260)));
+    await wait(50);
+    await act(async () => void fireEvent.touchEnd(handle));
+    await wait(50); // dnd-kit's click blocker comes off the document
+    expect(isDragActive()).toBe(false);
+    expect(onPlace).toHaveBeenCalledExactlyOnceWith([k], 3);
+  });
+
+  it("places nothing when a finger only touches the grip", async () => {
+    stubLayout();
+    vi.useFakeTimers();
+    const { snap, onPlace } = ranking();
+    const handle = grip(snap.entities.get(snap.projection!.order[1])!.name);
+    await act(async () => void fireEvent.touchStart(handle, at(196)));
+    await wait(50);
+    await act(async () => void fireEvent.touchEnd(handle));
+    await wait(50);
+    expect(isDragActive()).toBe(false);
+    expect(onPlace).not.toHaveBeenCalled();
+  });
+
+
+describe("workspace.css", () => {
+  const css = readFileSync("src/ui/workspace.css", "utf8");
+
+  it("keeps the grip in narrow panes, with a 44px target", () => {
+    const narrow = css.slice(css.indexOf("@container ws (max-width: 679px)"), css.indexOf("/* ------------------------------------------------------------------ inspector"));
+    expect(narrow).not.toMatch(/\.row-handle,\s*\.row-range[^{]*\{\s*display: none/);
+    expect(narrow).toMatch(/\.row-handle \{\s*width: 44px;/);
+  });
+
+});
+});
+
+describe("workspace.css", () => {
+  const css = readFileSync("src/ui/workspace.css", "utf8");
+
+  it("keeps the grip in narrow panes, with a 44px target", () => {
+    const narrow = css.slice(css.indexOf("@container ws (max-width: 679px)"), css.indexOf("/* ------------------------------------------------------------------ inspector"));
+    expect(narrow).not.toMatch(/\.row-handle,\s*\.row-range[^{]*\{\s*display: none/);
+    expect(narrow).toMatch(/\.row-handle \{\s*width: 44px;/);
+  });
+
 });

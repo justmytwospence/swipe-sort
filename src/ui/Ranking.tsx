@@ -14,6 +14,8 @@ import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
 import { Dialog, Menu, useItemMenu, type ItemMenuHandlers } from "./primitives";
 
 const ROW = 64;
+/** A finger that lifts within this distance of where it landed held still: it dropped nothing. */
+const STILL_PX = 8;
 
 /** Arrow keys move a picked-up row one row at a time (the default is 25px, a third of a row). */
 const rowKeys: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
@@ -66,9 +68,10 @@ export function Ranking(p: RankingProps) {
 
   // --------------------------------------------------------------- drag & drop
   // Mouse and touch apart: a pointer sensor would claim the finger first, and a swipe would become a drag.
+  // The grip is only for dragging, so it needs no hold.
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: STILL_PX }, bypassActivationConstraint: ({ event }) => !!(event.target as Element).closest(".row-handle") }),
     useSensor(KeyboardSensor, { coordinateGetter: rowKeys }),
   );
   useEffect(() => () => setDragActive(false), []);
@@ -121,7 +124,7 @@ export function Ranking(p: RankingProps) {
     const s = (lastSlot.current = e.over ? slotFor(e) : null);
     const key = String(e.active.id);
     finish();
-    if (s == null) return;
+    if (s == null || (!keyboardDrag.current && Math.hypot(e.delta.x, e.delta.y) <= STILL_PX)) return;
     haptic("select");
     p.onPlace(dragIds(key), positionFor(key, s));
   };
