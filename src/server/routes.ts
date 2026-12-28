@@ -4,16 +4,18 @@ import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, l
 import { finishPasskey, PasskeyResponse, passkeyOptions, removePasskey } from "./passkeys";
 import { append, startRound } from "./actions";
 import { serveArtwork } from "./artwork";
-import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
+import { assertSameOrigin, body, clientIp, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
 import { fetchFeed } from "./feed-fetch";
 import { applyRefresh, createImport, importInfo, previewRefresh } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
+import { claimTemplate, previewTemplate, publicTemplate, publishTemplate, templateArt, templateGone, withdrawTemplate } from "./pile-templates";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
 import { sourceFor } from "./sources";
 import { ActionRequest, CLASSIFICATIONS, FORMS, RoundRequest, ShareOptions, ShelfConfig, ShelfInput } from "@/domain/types";
 import { IMPORT_MAX_BODY_BYTES, ImportRequest, RefreshRequest } from "@/domain/import";
 import { MEDIA_UNITS } from "@/domain/media";
+import { ClaimRequest, TEMPLATE_MAX_BODY_BYTES, TemplateOptions } from "@/domain/pile-template";
 
 type Ctx = { req: Request; params: string[]; account: Account };
 type Handler = (c: Ctx) => Promise<Response>;
@@ -213,6 +215,43 @@ add("DELETE", "shelves/:id/share", async ({ req, account, params }) => {
   await rateLimit("share", account.id);
   await revoke(account.id, params[0]);
   return json({ ok: true });
+});
+
+// --- pile templates ---------------------------------------------------------
+add("POST", "shelves/:id/template/preview", async ({ req, account, params }) => {
+  const { options } = await body(req, z.object({ options: TemplateOptions.nullable() }).strict(), TEMPLATE_MAX_BODY_BYTES);
+  await rateLimit("share", account.id);
+  return json(await previewTemplate(account.id, params[0], options));
+});
+add("POST", "shelves/:id/template", async ({ req, account, params }) => {
+  const b = await body(req, z.object({ options: TemplateOptions, digest: z.string().min(10).max(100), confirmed: z.literal(true) }).strict(), TEMPLATE_MAX_BODY_BYTES);
+  await rateLimit("share", account.id);
+  return json(await publishTemplate(account.id, params[0], b.options, b.digest));
+});
+add("DELETE", "shelves/:id/template", async ({ req, account, params }) => {
+  assertSameOrigin(req);
+  await rateLimit("share", account.id);
+  await withdrawTemplate(account.id, params[0]);
+  return json({ ok: true });
+});
+/** Whether a template still is: a page left open asks before it lets anyone start. */
+add(
+  "GET",
+  "template/:token",
+  async ({ req, params }) => {
+    await rateLimit("read", clientIp(req));
+    const found = await publicTemplate(params[0]);
+    if (!found) throw templateGone();
+    return json({ version: found.version });
+  },
+  false,
+);
+add("GET", "template/:token/artwork/:image", ({ params }) => templateArt(params[0], params[1]), false);
+add("POST", "template/:token/claim", async ({ req, account, params }) => {
+  const c = await body(req, ClaimRequest, TEMPLATE_MAX_BODY_BYTES);
+  await rateLimit("action", account.id);
+  const r = await claimTemplate(account.id, params[0], c.claimId, c.version, c.actions, c.another);
+  return json({ id: r.id }, r.created ? 201 : 200);
 });
 
 function match(method: string, segments: string[]): { route: Route; params: string[] } | null {
