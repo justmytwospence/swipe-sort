@@ -4,6 +4,7 @@ import { ArrowLeftRight, Check, Maximize2, Minimize2, Undo2, X } from "lucide-re
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
+import { tierByEstimate } from "@/domain/tierOrder";
 import { TIER_THRESHOLDS } from "@/engine/model";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover, preloadCover } from "./Cover";
@@ -11,7 +12,7 @@ import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
 import { DRAG_INSTRUCTIONS, isDragActive, setDragActive } from "./dragState";
-import { Dialog, Menu, shortcutAllowed, useItemMenu, type ItemMenuHandlers } from "./primitives";
+import { Dialog, Menu, shortcutAllowed, useItemMenu, useToast, type ItemMenuHandlers } from "./primitives";
 import { useSizeClass } from "./adaptive";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
@@ -29,6 +30,9 @@ export type TiersProps = {
   onQuick: () => void;
   /** Compare just the items in one tier (a round of pairs from that row). */
   onCompareTier?: (tier: Tier) => void;
+  /** The tier you just came back from sorting. */
+  sorted?: Tier | null;
+  onSortedDone?: () => void;
   reviewPaused?: boolean;
 };
 
@@ -296,11 +300,20 @@ function Board(p: TiersProps) {
     haptic("select");
     p.onTier([k], t);
   };
+  const toast = useToast();
+  const compareTier = (t: Tier) => {
+    if (rows[t].length >= 2) p.onCompareTier!(t);
+    else toast(`Add at least two ${copy.plural} to ${t} to sort within it`);
+  };
+  // Back from sorting a tier: focus is where the session was started.
+  useEffect(() => {
+    if (p.sorted) document.querySelector<HTMLElement>(`.tier-tab[data-tier="${p.sorted}"]`)?.focus();
+  }, [p.sorted]);
   const placingEntity = placing ? snap.entities.get(placing) : undefined;
 
   return (
     <DndContext sensors={sensors} collisionDetection={tileFirst} accessibility={{ announcements, screenReaderInstructions: DRAG_INSTRUCTIONS }} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={onCancel}>
-      <TierToolbar p={p} hint={compact ? "Tap a cover to move it. Tap a letter to compare that tier." : p.onCompareTier ? "Select a letter to compare that tier." : undefined}>
+      <TierToolbar p={p} hint={compact ? "Tap a cover to move it. Tap a letter to sort within that tier." : p.onCompareTier ? "Select a letter to sort within that tier." : undefined}>
         {p.selected.length > 0 ? (
           <div className="sel-tools" role="group" aria-label="Selection">
             <b className="num">{p.selected.length} selected</b>
@@ -328,13 +341,27 @@ function Board(p: TiersProps) {
           </>
         )}
       </TierToolbar>
+      {p.sorted && snap.projection && (
+        <SortedTier
+          key={p.sorted}
+          tier={p.sorted}
+          row={rows[p.sorted]}
+          ranked={tierByEstimate(rows[p.sorted], snap.projection)}
+          nameOf={nameOf}
+          onApply={(keys) => {
+            p.onTier(keys, p.sorted!, null);
+            haptic("select");
+          }}
+          onClose={() => p.onSortedDone?.()}
+        />
+      )}
       <div className="board-wrap" data-size={expanded ? "large" : "fit"}>
         <p id={hint} className="sr-only">
           Drag {copy.aOne} onto a tier to place it there, or onto {copy.aOne} to place it before that one. Drag it onto No tier yet to remove its tier.
         </p>
         <div className="board" role="list" aria-label="My tiers" aria-describedby={hint}>
           {TIERS.map((t) => (
-            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} menu={itemMenu.bind} onCompare={p.onCompareTier} />
+            <TierRow key={t} tier={t} keys={rows[t]} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} large={expanded} onTile={tileClick} menu={itemMenu.bind} onCompare={p.onCompareTier && compareTier} />
           ))}
         </div>
         <UnplacedTray keys={untiered} noun={copy.plural} snap={snap} selected={p.selected} dragging={dragging} onTile={tileClick} menu={itemMenu.bind} />
@@ -377,6 +404,37 @@ function Board(p: TiersProps) {
   );
 }
 
+/** The largest tier one action can reorder (the server's limit on a tier change). */
+const APPLY_MAX = 1000;
+
+/** After sorting within a tier: its order by your comparisons, beside the one you gave it. Nothing moves until you say so. */
+function SortedTier({ tier, row, ranked, nameOf, onApply, onClose }: { tier: Tier; row: EntityKey[]; ranked: EntityKey[]; nameOf: (k: EntityKey) => string; onApply: (keys: EntityKey[]) => void; onClose: () => void }) {
+  const same = row.length === ranked.length && row.every((k, i) => k === ranked[i]);
+  return (
+    <section className="tier-sorted" aria-label={`${tier} tier by your comparisons`}>
+      <div className="tier-sorted-head">
+        <p role="status">{same ? `Row ${tier} matches your comparisons.` : `${tier} by your comparisons`}</p>
+        <span className="tools-gap" />
+        {!same && (
+          <button className="btn small primary" onClick={() => onApply(ranked)} disabled={ranked.length > APPLY_MAX} title={ranked.length > APPLY_MAX ? `Rows of more than ${APPLY_MAX} can't be reordered at once` : undefined}>
+            Apply to row
+          </button>
+        )}
+        <button className="btn small quiet icon" onClick={onClose} aria-label={same ? "Done" : "Keep my order"} title={same ? "Done" : "Keep my order"}>
+          <X size={16} />
+        </button>
+      </div>
+      {!same && (
+        <ol tabIndex={0} aria-label="Order by your comparisons">
+          {ranked.map((k) => (
+            <li key={k}>{nameOf(k)}</li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 type LaneProps = { snap: ShelfSnapshot; selected: EntityKey[]; dragging: EntityKey | null; onTile: (k: EntityKey, shift: boolean) => void; menu: (k: EntityKey) => ItemMenuHandlers; /** "books", "movies"… */ noun: string };
 
 function TierRow({ tier, keys, snap, selected, dragging, large, onTile, menu, noun, onCompare }: LaneProps & { tier: Tier; keys: EntityKey[]; large: boolean; onCompare?: (t: Tier) => void }) {
@@ -386,7 +444,7 @@ function TierRow({ tier, keys, snap, selected, dragging, large, onTile, menu, no
   return (
     <div className={`tier-row ${isOver ? "over" : ""}`} ref={setNodeRef} role="listitem" aria-label={`${tier} tier, ${keys.length} ${noun}`}>
       {onCompare ? (
-        <button type="button" className={`tier-tab t-${tier}`} onClick={() => onCompare(tier)} disabled={keys.length < 2} aria-label={`Compare within ${tier}`} title={keys.length < 2 ? `Put at least two ${noun} in ${tier} to compare them` : `Compare within ${tier}`}>
+        <button type="button" data-tier={tier} className={`tier-tab t-${tier}`} onClick={() => onCompare(tier)} aria-disabled={keys.length < 2 || undefined} aria-label={`Sort within ${tier}, ${keys.length} ${noun}`} title={keys.length < 2 ? `Add at least two ${noun} to ${tier} to sort within it` : `Sort within ${tier}`}>
           <b>{tier}</b>
           <span className="num">{keys.length}</span>
           {keys.length >= 2 && <ArrowLeftRight size={12} aria-hidden className="tier-tab-go" />}

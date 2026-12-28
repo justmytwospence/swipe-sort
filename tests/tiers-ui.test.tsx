@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, EntityKey } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { Tiers, type TiersProps } from "@/ui/Tiers";
+import { ToastProvider } from "@/ui/primitives";
 import { FakeServer, installDomPolyfills, KEYS, makeSnapshot, PHONE, resetViewport, setViewport } from "./ui-support";
 
 installDomPolyfills();
@@ -34,7 +35,7 @@ function setup(over: Partial<TiersProps> = {}, actions: Action[] = []) {
     onQuick: vi.fn(),
     ...over,
   };
-  return { props, ...render(<Tiers {...props} />) };
+  return { props, ...render(<Tiers {...props} />, { wrapper: ToastProvider }) };
 }
 
 function ranked(actions: Action[] = []) {
@@ -270,9 +271,34 @@ describe("My tiers", () => {
 
   it("a letter compares its tier once it holds two items", () => {
     const { props } = setup({ onCompareTier: vi.fn() }, [place(["b:1", "b:2"], "A"), place(["b:3"], "B")]);
-    fireEvent.click(screen.getByRole("button", { name: "Compare within A" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort within A, 2 books" }));
     expect(props.onCompareTier).toHaveBeenCalledWith("A");
-    expect((screen.getByRole("button", { name: "Compare within B" }) as HTMLButtonElement).disabled).toBe(true);
+    // With one, a tap says what is missing: a title alone never shows on a touch screen.
+    const alone = screen.getByRole("button", { name: "Sort within B, 1 books" });
+    expect(alone.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(alone);
+    expect(props.onCompareTier).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Add at least two books to B to sort within it")).toBeTruthy();
+  });
+
+  it("offers a sorted tier's order without applying it", () => {
+    const snap = ranked([place(["b:3", "b:1", "b:4", "b:2"], "A")]);
+    const { props } = setup({ snap, onCompareTier: vi.fn(), sorted: "A", onSortedDone: vi.fn() });
+    const panel = screen.getByRole("region", { name: "A tier by your comparisons" });
+    // By estimate, with the one never compared last.
+    expect(within(panel).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Book 2", "Book 1", "Book 3", "Book 4"]);
+    expect(props.onTier).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Sort within A, 4 books");
+    fireEvent.click(within(panel).getByRole("button", { name: "Apply to row" }));
+    expect(props.onTier).toHaveBeenCalledWith(["b:2", "b:1", "b:3", "b:4"], "A", null);
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep my order" }));
+    expect(props.onSortedDone).toHaveBeenCalled();
+  });
+
+  it("says so when the row already matches", () => {
+    setup({ snap: ranked([place(["b:2", "b:1", "b:3"], "A")]), onCompareTier: vi.fn(), sorted: "A" });
+    expect(screen.getByText("Row A matches your comparisons.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply to row" })).toBeNull();
   });
 
   it("on a phone, tapping a cover offers its tier, and Details from there", () => {

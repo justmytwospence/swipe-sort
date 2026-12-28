@@ -1,10 +1,22 @@
 // @vitest-environment jsdom
 // Sorting within a tier: only that tier's pairs, whatever happens around the session.
 import "fake-indexeddb/auto";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetStoreAccount, setStoreAccount, shelfStore } from "@/client/store";
 import type { EntityKey } from "@/domain/types";
-import { FakeServer, installDomPolyfills } from "./ui-support";
+import { ShelfPage } from "@/ui/Shelf";
+import { FakeServer, installDomPolyfills, PHONE, resetViewport, setViewport } from "./ui-support";
+
+const nav = vi.hoisted(() => {
+  const n = { query: "", push: vi.fn(), replace: vi.fn((url: string) => void (n.query = url.split("?")[1] ?? "")) };
+  return n;
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => nav,
+  useSearchParams: () => new URLSearchParams(nav.query),
+  usePathname: () => "/s/x",
+}));
 
 installDomPolyfills();
 
@@ -16,6 +28,8 @@ beforeEach(() => {
   setStoreAccount("scoped-test");
 });
 afterEach(() => {
+  cleanup();
+  resetViewport();
   resetStoreAccount();
   vi.unstubAllGlobals();
 });
@@ -134,5 +148,90 @@ describe("a session within a tier", () => {
     await settled(store);
     expect(store.snapshot().state.manualOrder).toEqual(["b:6", "b:3", "b:2", "b:1"]);
     expect(store.snapshot().state.judgments).toHaveLength(1);
+  });
+});
+
+describe("the pages around it", () => {
+  const open = (query: string) => {
+    nav.query = query;
+    nav.replace.mockClear();
+    const id = `page-${++n}`;
+    const view = render(<ShelfPage id={id} />);
+    return { id, again: () => view.rerender(<ShelfPage id={id} />) };
+  };
+  const inA = () => server.externalAction({ t: "tier", keys: IN_A, tier: "A", before: null });
+
+  for (const [name, size] of [["desktop", {}], ["phone", PHONE]] as const)
+    it(`goes from the board to the session and back to the tier, with its order to apply (${name})`, async () => {
+      setViewport(size);
+      inA();
+      const { again } = open("view=tiers");
+      fireEvent.click(await screen.findByRole("button", { name: "Sort within A, 3 books" }));
+      await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(expect.stringContaining("?view=play&tier=A"), { scroll: false }));
+      again();
+      expect(await screen.findByText("A only")).toBeTruthy();
+      expect(screen.getByText("These choices also affect the overall ranking.")).toBeTruthy();
+      expect((screen.getByRole("button", { name: /^Undo/ }) as HTMLButtonElement).disabled).toBe(true);
+      const { a, b } = server.round.prompt!;
+      // The right-hand one wins, so the row (b:1, b:2, b:3) no longer matches.
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      await waitFor(() => expect(server.events.at(-1)!.action).toEqual({ t: "judge", a, b, r: "b", scoped: true }));
+      fireEvent.click(screen.getByRole("button", { name: /^Back to pile/ }));
+      again();
+      expect(await screen.findByRole("region", { name: "A tier by your comparisons" })).toBeTruthy();
+      expect(server.events.filter((e) => e.action.t === "tier")).toHaveLength(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Apply to row" }));
+      await waitFor(() => expect(server.events.at(-1)!.action).toMatchObject({ t: "tier", tier: "A", before: null }));
+      expect(await screen.findByText("Row A matches your comparisons.")).toBeTruthy();
+    });
+
+  it("resumes the same tier on reload, and asks before replacing another session", async () => {
+    inA();
+    server.startRound("A");
+    open("view=play&tier=A");
+    expect(await screen.findByText("A only")).toBeTruthy();
+    expect(server.rounds).toHaveLength(0);
+    cleanup();
+    server.startRound(null);
+    open("view=play&tier=A");
+    const start = await screen.findByRole("button", { name: "Sort within A" });
+    expect(screen.queryByText("A only")).toBeNull();
+    expect(server.rounds).toHaveLength(0);
+    fireEvent.click(start);
+    expect(await screen.findByText("A only")).toBeTruthy();
+    expect(server.rounds).toHaveLength(1);
+  });
+
+  it("an ordinary Compare starts its own session once, never the tier's", async () => {
+    inA();
+    server.startRound("A");
+    open("view=play");
+    await waitFor(() => expect(server.rounds).toEqual([{ goal: "continue", fresh: true }]));
+    expect(await screen.findByText("Test")).toBeTruthy();
+    expect(screen.queryByText("A only")).toBeNull();
+  });
+
+  it("goes to the board for a tier that doesn't exist", async () => {
+    open("view=play&tier=Z");
+    expect(await screen.findByRole("list", { name: "My tiers" })).toBeTruthy();
+    expect(server.rounds).toHaveLength(0);
+  });
+
+  it("shows a comparison that couldn't be saved, and saves it on request", async () => {
+    inA();
+    server.startRound("A");
+    open("view=play&tier=A");
+    await screen.findByText("A only");
+    const { a, b } = server.round.prompt!;
+    server.startRound(null);
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    const alert = await screen.findByText(/This pair changed. Review before continuing./);
+    expect(alert.textContent).toContain(`You chose Book ${a.slice(2)} over Book ${b.slice(2)}.`);
+    expect(server.events.filter((e) => e.action.t === "judge")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save it" }));
+    await waitFor(() => expect(server.events.filter((e) => e.action.t === "judge")).toHaveLength(1));
+    // No session was started over the other device's.
+    expect(server.rounds).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Sort within A" })).toBeTruthy();
   });
 });
