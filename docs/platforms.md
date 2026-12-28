@@ -121,15 +121,15 @@ Gaps found in the audit that the adaptive work closes. "—" means already fine.
 | View | Compact gaps | Medium / landscape gaps |
 |---|---|---|
 | Shell | Closed: the shell applies every inset; the rail is CSS-only, so first paint is right | — |
-| Play | — (native in the iOS app) | Landscape works; check height-compact |
-| Tiers | Closed: keyboard drag, and "Move to …" in each tile's menu; on a phone a tap on a cover opens a tier picker, and each letter starts a round within that tier | — |
-| Ranking | Closed: keyboard drag, and "Move to…" in each row's menu | — |
-| Insights | Closed: the Compare reveal is hover-only only where hover exists | Focus mode for each chart |
+| Play | — (native in the iOS app) | Closed: checked at 844×390 |
+| Tiers | Closed: keyboard drag, and "Move to …" in each tile's menu, also by holding it; on a phone a tap on a cover opens a tier picker, and each letter sorts within that tier | Closed: a phone on its side keeps the tap picker and action sheets |
+| Ranking | Closed: keyboard drag, a 44px grip to drag by, and "Move to…" in each row's and unranked cover's menu | — |
+| Insights | Closed: focus mode and a table for each chart; the Compare reveal is hover-only only where hover exists | Closed: controls beside the chart from expanded, in a Details sheet on a phone on its side |
 | Inspector | Dialog below 1200 is correct | Closed: a side panel from expanded |
 | Menus | Closed: an action sheet on a coarse pointer | — |
 | Pile editor | Closed: the cover hover is wrapped in `(hover: hover)` | Closed: 960/760 moved to the `ed` container and the classes |
-| Library | Closed: `useSizeClass` starts compact | — |
-| Share | Check preview density at compact | — |
+| Library | Closed: `useSizeClass` starts compact; one Filters button opens every filter in a sheet | — |
+| Share | Closed: the preview scrolls in a bounded box, so Publish stays near | — |
 | Account | — | — |
 
 ## Native layer

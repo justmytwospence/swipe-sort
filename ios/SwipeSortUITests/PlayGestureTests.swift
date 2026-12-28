@@ -71,6 +71,34 @@ final class PlayGestureTests: FixtureTestCase {
         XCTAssertLessThan(left.buttons["play-close"].firstMatch.frame.midX, left.frame.midX, "left-handed: close on the left")
     }
 
+    /// A ranked row's menu moves it without dragging: to the bottom, then to a place by number.
+    func testMoveInRanking() {
+        let app = launch(screen: "pile")
+        let rows = app.descendants(matching: .any).matching(identifier: "rank-row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        settle(1)
+        let first = rows.element(boundBy: 0).label
+        let second = rows.element(boundBy: 1).label
+        func name(_ label: String) -> String { label.components(separatedBy: ",").dropFirst().first?.trimmingCharacters(in: .whitespaces) ?? label }
+        rows.element(boundBy: 0).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Move in Ranking"].waitForExistence(timeout: 3))
+        app.buttons["Move in Ranking"].tap()
+        app.buttons["To Bottom"].tap()
+        settle(1)
+        XCTAssertEqual(name(rows.element(boundBy: 0).label), name(second), "the next one is first now (was \(name(first)))")
+
+        rows.element(boundBy: 0).press(forDuration: 1.2)
+        app.buttons["Move in Ranking"].tap()
+        app.buttons["To Position…"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText(XCUIKeyboardKey.delete.rawValue + "3")
+        app.buttons["Move"].tap()
+        settle(1)
+        XCTAssertEqual(name(rows.element(boundBy: 2).label), name(second))
+    }
+
     /// Tiers: Quick Tier is on the board, every tier and the untiered tray are on screen together, a
     /// tap on a cover then on a tier gives it that tier and picks up the next untiered one, a letter starts a round
     /// within that tier, and closing it comes back to the board. On a pile, search never covers the
