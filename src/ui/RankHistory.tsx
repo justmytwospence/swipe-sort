@@ -5,7 +5,8 @@ import type { Action, EntityKey } from "@/domain/types";
 import type { HistoryInput, HistoryPoint } from "@/engine/history";
 import type { HistoryResult } from "@/client/history.worker";
 import type { ShelfSnapshot } from "@/client/store";
-import { Dialog } from "./primitives";
+import { ChartFrame } from "./ChartFrame";
+import { useHeightCompact } from "./adaptive";
 import { copyForUnit, useCopy, type UiCopy } from "./copy";
 import { useChartSize } from "./useChartSize";
 
@@ -14,8 +15,6 @@ const H_DEFAULT = 280;
 const H_MIN = 140;
 /** Below this plot width track three titles instead of five. */
 const COMPACT = 520;
-/** From this pane width the tracked titles sit in a panel beside the chart; below it, in a Details sheet. */
-const WIDE = 680;
 /** Theme tokens (globals.css): each palette has its own series colours; the pinned line is the accent. */
 const PIN_COLOR = "var(--chart-pin)";
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"];
@@ -147,9 +146,8 @@ export function RankHistory({ snap, onInspect }: { snap: ShelfSnapshot; onInspec
 function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points: HistoryPoint[]; onInspect: (key: EntityKey) => void }) {
   const copy = useCopy(snap);
   const COPY = useMemo(() => historyCopy(copy), [copy]);
-  const [boxRef, box] = useChartSize<HTMLDivElement>();
   const [plotRef, plot] = useChartSize<HTMLDivElement>();
-  const wide = box.width >= WIDE;
+  const low = useHeightCompact();
   const compact = plot.width > 0 && plot.width < COMPACT;
   const W = plot.width || 320;
   const H = plot.height > 0 ? Math.max(H_MIN, plot.height) : H_DEFAULT;
@@ -162,8 +160,6 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
   const idx = cursor == null ? last : Math.min(cursor, last);
   const [pinned, setPinned] = useState<EntityKey | null>(null);
   const [query, setQuery] = useState("");
-  const [details, setDetails] = useState(false);
-  const [table, setTable] = useState(false);
   const pinId = useId();
 
   const ranks = useMemo(() => points.map((p) => new Map(p.order.map((k, i) => [k, i + 1]))), [points]);
@@ -233,12 +229,6 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
   const date = new Date(pt.at);
   const dateText = Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const pinName = pinned ? name(pinned) : "";
-  // From the Details sheet, close it so the inspector is not hidden behind it.
-  const inspect = (k: EntityKey) => {
-    setDetails(false);
-    onInspect(k);
-  };
-
   const meta = (
     <p className="rh-meta muted num">
       {sampled ? `${points.length} of ${total} decisions` : `${total} ${total === 1 ? "decision" : "decisions"}`}
@@ -286,7 +276,7 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
     </>
   );
 
-  const list = (
+  const list = (inspect: (k: EntityKey) => void) => (
     <ul className="rh-list" aria-label={COPY.tracked}>
       {tracked.map((k, ti) => {
         const r = ranks[idx].get(k);
@@ -321,30 +311,72 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
     </ul>
   );
 
-  return (
-    <div className={`rh ${wide ? "wide" : "narrow"}`} ref={boxRef}>
-      <div className="rh-main">
-        <div className="rh-top">
-          {wide ? (
-            meta
-          ) : (
-            <p className="rh-now num">
-              <b>Decision {pt.decision}</b> of {total}
-              <span aria-hidden="true"> · </span>
-              <span className="rh-what">{describeAction(pt.action, name, COPY)}</span>
-            </p>
-          )}
-          <span className="rh-spacer" />
-          {wide ? null : (
-            <button className="btn small" onClick={() => setDetails(true)} aria-haspopup="dialog">
-              Details
-            </button>
-          )}
-          <button className="btn small" onClick={() => setTable(true)} aria-haspopup="dialog">
-            Table
-          </button>
-        </div>
+  const readout = (
+    <p className="rh-now num">
+      <b>Decision {pt.decision}</b> of {total}
+      <span aria-hidden="true"> · </span>
+      <span className="rh-what">{describeAction(pt.action, name, COPY)}</span>
+    </p>
+  );
 
+  return (
+    <ChartFrame
+      title="Rank history"
+      // From the Details sheet, close it so the inspector is not hidden behind it.
+      controls={(close) => (
+        <div className="rh-sheet">
+          <div className="rh-detail">
+            <p className="rh-when num">
+              <b>Decision {pt.decision}</b> of {total}
+              {dateText ? <span className="muted"> · {dateText}</span> : null}
+            </p>
+            <p className="rh-what">{describeAction(pt.action, name, COPY)}</p>
+            <p className="muted num">{pt.order.length.toLocaleString()} ranked</p>
+          </div>
+          {meta}
+          {list((k) => (close(), onInspect(k)))}
+          {pinTools}
+        </div>
+      )}
+      table={() => (
+        <div className="rh-scroll" role="region" aria-label="Rank history table" tabIndex={0}>
+          <table className="rh-table num">
+            <caption className="sr-only">{COPY.caption}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Decision</th>
+                {tracked.map((k) => (
+                  <th key={k} scope="col" className="serif">
+                    {name(k)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {points.map((p, i) => (
+                <tr key={p.seq} className={i === idx ? "on" : undefined}>
+                  <th scope="row">{p.decision}</th>
+                  {tracked.map((k) => {
+                    const r = ranks[i].get(k);
+                    return (
+                      <td key={k}>
+                        {r ?? (
+                          <>
+                            <span aria-hidden="true">–</span>
+                            <span className="sr-only">Not ranked</span>
+                          </>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    >
+    <div className="rh">
         <div ref={plotRef} className="rh-chart" data-testid="rh-plot">
           <svg
             width={W}
@@ -396,9 +428,11 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
         </div>
 
         <div className="rh-scrub">
-          <label htmlFor={`${pinId}-r`}>Scrub through decisions</label>
+          {/* In a landscape phone the controls are away, so the scrubber says where it is. */}
+          {low ? readout : <label htmlFor={`${pinId}-r`}>Scrub through decisions</label>}
           <input
             id={`${pinId}-r`}
+            aria-label="Scrub through decisions"
             type="range"
             min={0}
             max={last}
@@ -408,84 +442,7 @@ function HistoryChart({ snap, points, onInspect }: { snap: ShelfSnapshot; points
             aria-valuetext={`Decision ${pt.decision} of ${total}`}
           />
         </div>
-      </div>
-
-      {wide ? (
-        <aside className="rh-side" aria-label="Decision details">
-          <div className="rh-detail">
-            <p className="rh-when num">
-              <b>Decision {pt.decision}</b> of {total}
-              {dateText ? <span className="muted"> · {dateText}</span> : null}
-            </p>
-            <p className="rh-what">{describeAction(pt.action, name, COPY)}</p>
-            <p className="muted num">{pt.order.length.toLocaleString()} ranked</p>
-          </div>
-          {list}
-          {pinTools}
-        </aside>
-      ) : null}
-
-      <Dialog open={!wide && details} onClose={() => setDetails(false)} label="Rank history details">
-        <h2>Rank history</h2>
-        <div className="rh-sheet">
-          <p className="muted num rh-sheet-when">
-            {pt.order.length.toLocaleString()} ranked
-            {dateText ? ` · ${dateText}` : ""}
-          </p>
-          {meta}
-          {list}
-          {pinTools}
-        </div>
-        <div className="dialog-actions">
-          <button className="btn" onClick={() => setDetails(false)}>
-            Close
-          </button>
-        </div>
-      </Dialog>
-
-      <Dialog open={table} onClose={() => setTable(false)} label="Table of displayed ranks" wide>
-        <h2>Table of displayed ranks</h2>
-        <div className="rh-scroll" role="region" aria-label="Rank history table" tabIndex={0}>
-          <table className="rh-table num">
-            <caption className="sr-only">{COPY.caption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Decision</th>
-                {tracked.map((k) => (
-                  <th key={k} scope="col" className="serif">
-                    {name(k)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {points.map((p, i) => (
-                <tr key={p.seq} className={i === idx ? "on" : undefined}>
-                  <th scope="row">{p.decision}</th>
-                  {tracked.map((k) => {
-                    const r = ranks[i].get(k);
-                    return (
-                      <td key={k}>
-                        {r ?? (
-                          <>
-                            <span aria-hidden="true">–</span>
-                            <span className="sr-only">Not ranked</span>
-                          </>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="dialog-actions">
-          <button className="btn" onClick={() => setTable(false)}>
-            Close
-          </button>
-        </div>
-      </Dialog>
     </div>
+    </ChartFrame>
   );
 }

@@ -1,11 +1,13 @@
 "use client";
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Info } from "lucide-react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
 import { directCounts, findLoops, majorityEdges, type Loop } from "@/engine/insights";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover } from "./Cover";
 import { RankHistory } from "./RankHistory";
+import { ChartContext, ChartFrame } from "./ChartFrame";
+import { useHeightCompact, useSizeClass } from "./adaptive";
 import { Dialog } from "./primitives";
 import { useNativeControls } from "./useNativeControls";
 import { useTheme } from "./Theme";
@@ -81,10 +83,8 @@ const CopyContext = createContext<InsightsCopy>(insightsCopy(copyForUnit("book")
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-/** Below this pane width the switcher is a select and legends move into Details. */
+/** Below this pane width the switcher is a select. */
 const NARROW = 680;
-/** Below this stage height legends and secondary actions move into Details. */
-const SHORT = 420;
 /** Height of one Race or Ribbon row: pages hold as many as the measured plot fits. */
 const ROW = 44;
 
@@ -135,28 +135,6 @@ function Pager(p: { label: string; start: number; end: number; total: number; pa
   );
 }
 
-/** A "Details" button and the sheet it opens, for legends and secondary actions on small panes. */
-function DetailsSheet(p: { title: string; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
-  return (
-    <>
-      <button className="btn small" onClick={() => setOpen(true)} aria-haspopup="dialog">
-        Details
-      </button>
-      <Dialog open={open} onClose={close} label={`${p.title} details`}>
-        <h2>{p.title}</h2>
-        <div className="ins-sheet">{open ? p.children(close) : null}</div>
-        <div className="dialog-actions">
-          <button className="btn" onClick={close}>
-            Close
-          </button>
-        </div>
-      </Dialog>
-    </>
-  );
-}
-
 function Empty(p: { text: string; label?: string; onClick?: () => void }) {
   return (
     <div className="ins-empty">
@@ -188,9 +166,21 @@ export function Insights(p: InsightsProps) {
   const [about, setAbout] = useState(false);
 
   const [rootRef, root] = useChartSize<HTMLDivElement>();
-  const [stageRef, stage] = useChartSize<HTMLElement>();
   const narrow = root.width > 0 && root.width < NARROW;
-  const compact = narrow || (stage.height > 0 && stage.height < SHORT);
+  const low = useHeightCompact();
+  const size = useSizeClass();
+  const [chartModal, setChartModal] = useState(false);
+  const leaveFocus = useRef<(() => void) | null>(null);
+  const frame = useMemo(() => ({ setModal: setChartModal, leaveFocus }), []);
+  const { onInspect } = p;
+  const inspect = useCallback(
+    (k: EntityKey) => {
+      // On large the inspector is a column of the page, which focus mode would cover.
+      if (size === "large") leaveFocus.current?.();
+      onInspect(k);
+    },
+    [size, onInspect],
+  );
   const titleId = useId();
 
   const judged = snap.state.judgments.length;
@@ -202,8 +192,9 @@ export function Insights(p: InsightsProps) {
 
   const step = (d: number) => setChart(CHART_IDS[(CHART_IDS.indexOf(chart) + d + CHART_IDS.length) % CHART_IDS.length]);
 
-  const nativeControls = useNativeControls({ surface: "insights", chart, modal: about }, (command, value) => {
-    if (about) return;
+  const modal = about || chartModal;
+  const nativeControls = useNativeControls({ surface: "insights", chart, modal }, (command, value) => {
+    if (modal) return;
     if (command === "about") setAbout(true);
     else if (command === "previous") step(-1);
     else if (command === "next") step(1);
@@ -213,18 +204,12 @@ export function Insights(p: InsightsProps) {
   let body: ReactNode;
   if (loading) body = <p className="muted">{COPY.loading}</p>;
   else if (noEvidence) body = <Empty text={COPY.empty} label={nativeControls ? undefined : "Compare"} onClick={more} />;
-  else if (chart === "history") body = <RankHistory snap={snap} onInspect={p.onInspect} />;
-  else if (chart === "uncertainty")
-    body = placed.length ? <EvidenceMap snap={snap} placed={placed} direct={direct} compact={compact} onInspect={p.onInspect} onCompare={p.onCompare} /> : <Empty text={COPY.noRanked} />;
+  else if (chart === "history") body = <RankHistory snap={snap} onInspect={inspect} />;
+  else if (chart === "uncertainty") body = placed.length ? <EvidenceMap snap={snap} placed={placed} direct={direct} onInspect={inspect} onCompare={p.onCompare} /> : <Empty text={COPY.noRanked} />;
   else if (chart === "top")
-    body =
-      proj && placed.length ? (
-        <Race snap={snap} placed={placed} topN={proj.topN} compact={compact} onInspect={p.onInspect} onCompare={p.onCompare} onSettle={() => p.onStart("top")} />
-      ) : (
-        <Empty text={COPY.noRanked} />
-      );
-  else if (chart === "loops") body = <Loops snap={snap} activeSet={activeSet} onInspect={p.onInspect} onCompare={p.onCompare} onMore={more} />;
-  else body = placed.length ? <Ribbon snap={snap} placed={placed} compact={compact} onInspect={p.onInspect} /> : <Empty text={COPY.noRanked} />;
+    body = proj && placed.length ? <Race snap={snap} placed={placed} topN={proj.topN} onInspect={inspect} onCompare={p.onCompare} onSettle={() => p.onStart("top")} /> : <Empty text={COPY.noRanked} />;
+  else if (chart === "loops") body = <Loops snap={snap} activeSet={activeSet} onInspect={inspect} onCompare={p.onCompare} onMore={more} />;
+  else body = placed.length ? <Ribbon snap={snap} placed={placed} onInspect={inspect} /> : <Empty text={COPY.noRanked} />;
 
   return (
     <CopyContext.Provider value={COPY}>
@@ -264,17 +249,17 @@ export function Insights(p: InsightsProps) {
             ))}
           </nav>
         )}
-        <button className={`btn small quiet ${narrow ? "icon" : ""}`} onClick={() => setAbout(true)} aria-label="About this chart" title="About this chart" aria-haspopup="dialog">
+        <button className={`btn small quiet ${narrow || low ? "icon" : ""}`} onClick={() => setAbout(true)} aria-label="About this chart" title="About this chart" aria-haspopup="dialog">
           <Info size={16} />
-          {narrow ? null : <span>About this chart</span>}
+          {narrow || low ? null : <span>About this chart</span>}
         </button>
       </header>}
 
-      <section className="ins-stage" ref={stageRef} aria-labelledby={titleId} data-chart={chart}>
+      <section className="ins-stage" aria-labelledby={titleId} data-chart={chart}>
         <h2 id={titleId} className="sr-only">
           {title}
         </h2>
-        {body}
+        <ChartContext.Provider value={frame}>{body}</ChartContext.Provider>
       </section>
 
       <Dialog open={about} onClose={() => setAbout(false)} label="About this chart">
@@ -317,7 +302,6 @@ function EvidenceMap(p: {
   snap: ShelfSnapshot;
   placed: EntityKey[];
   direct: ReturnType<typeof directCounts>;
-  compact: boolean;
   onInspect: (k: EntityKey) => void;
   onCompare: (k: EntityKey) => void;
 }) {
@@ -325,7 +309,6 @@ function EvidenceMap(p: {
   const { snap } = p;
   const est = snap.projection!.estimates;
   const ySplit = Math.max(3, Math.ceil(p.placed.length * 0.1));
-  const [table, setTable] = useState(false);
 
   const pts = useMemo<Pt[]>(
     () =>
@@ -415,6 +398,21 @@ function EvidenceMap(p: {
     hideT.current = setTimeout(() => setHover(null), 220);
   };
   useEffect(() => cancelHide, []);
+  // Escape puts the card away before it leaves focus mode. On document, after any dialog's capture
+  // listener and before the frame's on window.
+  const open = hover != null;
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelHide();
+      setHover(null);
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [open]);
 
   const nearest = (e: { clientX: number; clientY: number }) => {
     const box = svg.current?.getBoundingClientRect();
@@ -483,16 +481,12 @@ function EvidenceMap(p: {
   );
 
   return (
+    <ChartFrame
+      title={COPY.title("uncertainty", null)}
+      controls={() => legend}
+      table={(close) => <EvidenceTable pts={pts} onInspect={(k) => (close(), p.onInspect(k))} onCompare={(k) => (close(), p.onCompare(k))} />}
+    >
     <div className="ins-frame">
-      <div className="ins-tools">
-        {p.compact ? null : legend}
-        <span className="ins-spacer" />
-        {p.compact ? <DetailsSheet title={COPY.title("uncertainty", null)}>{() => legend}</DetailsSheet> : null}
-        <button className="btn small" onClick={() => setTable(true)} aria-haspopup="dialog">
-          Table
-        </button>
-      </div>
-
       <div className="ins-plot ins-chart" ref={wrapRef} data-testid="ins-plot">
         {width > 0 && (
           <>
@@ -633,20 +627,8 @@ function EvidenceMap(p: {
         )}
       </div>
 
-      <Dialog open={table} onClose={() => setTable(false)} label="Rank uncertainty table" wide>
-        <h2>{COPY.title("uncertainty", null)}</h2>
-        <EvidenceTable
-          pts={pts}
-          onInspect={(k) => (setTable(false), p.onInspect(k))}
-          onCompare={(k) => (setTable(false), p.onCompare(k))}
-        />
-        <div className="dialog-actions">
-          <button className="btn" onClick={() => setTable(false)}>
-            Close
-          </button>
-        </div>
-      </Dialog>
     </div>
+    </ChartFrame>
   );
 }
 
@@ -753,7 +735,6 @@ function Race(p: {
   snap: ShelfSnapshot;
   placed: EntityKey[];
   topN: number;
-  compact: boolean;
   onInspect: (k: EntityKey) => void;
   onCompare: (k: EntityKey) => void;
   onSettle: () => void;
@@ -764,6 +745,7 @@ function Race(p: {
   const locked = p.placed.filter((k) => est[k].pTop >= 0.9).length;
   const open = p.placed.filter((k) => est[k].pTop > 0.1 && est[k].pTop < 0.9).length;
   const state = (v: number) => (v >= 0.9 ? "in" : v > 0.1 ? "open" : "out");
+  const chance = (v: number) => (v >= 0.995 ? "100%" : v <= 0.005 ? "0%" : `${Math.round(v * 100)}%`);
   const find = useFind(snap, p.placed);
   const [plotRef, size] = useChartSize<HTMLDivElement>();
   const per = rowsFit(size.height, RACE_AXIS + RACE_CUT);
@@ -782,25 +764,21 @@ function Race(p: {
   );
 
   return (
+    <ChartFrame
+      title={COPY.title("top", topN)}
+      controls={() => (
+        <>
+          {summary}
+          {/* Before the search, so opening the sheet does not raise the keyboard. */}
+          <button className="btn primary small" onClick={p.onSettle}>
+            Settle my top {topN}
+          </button>
+          <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
+          {legend}
+        </>
+      )}
+    >
     <div className="ins-frame">
-      <div className="ins-tools">
-        {p.compact ? null : summary}
-        <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
-        <span className="ins-spacer" />
-        {p.compact ? (
-          <DetailsSheet title={COPY.title("top", topN)}>
-            {() => (
-              <>
-                {summary}
-                {legend}
-              </>
-            )}
-          </DetailsSheet>
-        ) : null}
-        <button className="btn primary small" onClick={p.onSettle}>
-          Settle my top {topN}
-        </button>
-      </div>
       <div className="ins-plot" ref={plotRef} data-testid="ins-plot">
         <div className="ins-race" role="list" aria-label={`Probability of finishing in the top ${topN}`}>
           <div className="ins-race-axis" aria-hidden>
@@ -840,7 +818,7 @@ function Race(p: {
                         Compare
                       </button>
                     )}
-                    {s.pTop >= 0.995 ? "100%" : s.pTop <= 0.005 ? "0%" : `${Math.round(s.pTop * 100)}%`}
+                    {chance(s.pTop)}
                   </span>
                 </div>
                 {cut && (
@@ -855,11 +833,11 @@ function Race(p: {
         </div>
       </div>
       <div className="ins-foot-row">
-        {p.compact ? null : legend}
         <span className="ins-spacer" />
         <Pager label="Top N pages" total={find.rows.length} {...pg} />
       </div>
     </div>
+    </ChartFrame>
   );
 }
 
@@ -876,9 +854,6 @@ function Loops(p: { snap: ShelfSnapshot; activeSet: Set<string>; onInspect: (k: 
   return <LoopView loops={loops} snap={snap} onInspect={p.onInspect} onCompare={p.onCompare} />;
 }
 
-/** Room the side text takes beside the ring on wide plots. */
-const LOOP_SIDE = 320;
-
 function LoopView(p: { loops: Loop[]; snap: ShelfSnapshot; onInspect: (k: EntityKey) => void; onCompare: (k: EntityKey) => void }) {
   const COPY = useContext(CopyContext);
   const { loops, snap } = p;
@@ -887,14 +862,27 @@ function LoopView(p: { loops: Loop[]; snap: ShelfSnapshot; onInspect: (k: Entity
   const loop = loops[cur];
   const [hot, setHot] = useState<number | null>(null);
   const [plotRef, size] = useChartSize<HTMLDivElement>();
-  const side = size.width >= NARROW;
-  const avail = side ? size.width - LOOP_SIDE - 24 : size.width;
-  const ring = size.width > 0 && size.height > 0 ? Math.max(120, Math.floor(Math.min(avail, size.height))) : 260;
+  const ring = size.width > 0 && size.height > 0 ? Math.max(120, Math.floor(Math.min(size.width, size.height))) : 260;
   const go = (i: number) => (setAt(clamp(i, 0, loops.length - 1)), setHot(null));
 
   return (
+    <ChartFrame
+      title={COPY.title("loops", null)}
+      controls={(close) => (
+        <div className="ins-loop-body">
+          <button className="btn small" onClick={() => p.onCompare(loop.keys[0])}>
+            Revisit
+          </button>
+          <LoopText loop={loop} snap={snap} hot={hot} setHot={setHot} onInspect={(k) => (close(), p.onInspect(k))} />
+        </div>
+      )}
+    >
     <div className="ins-frame">
-      <div className="ins-tools">
+      <div className="ins-plot ins-loop-stage" ref={plotRef} data-testid="ins-plot">
+        <LoopRing key={loop.keys.join(">")} loop={loop} snap={snap} size={ring} hot={hot} setHot={setHot} onInspect={p.onInspect} />
+      </div>
+      <div className="ins-foot-row">
+        <span className="ins-spacer" />
         <nav className="ins-pager" aria-label="Loop pages">
           <button className="btn small" disabled={cur === 0} onClick={() => go(cur - 1)}>
             Previous
@@ -906,25 +894,9 @@ function LoopView(p: { loops: Loop[]; snap: ShelfSnapshot; onInspect: (k: Entity
             Next
           </button>
         </nav>
-        <span className="ins-spacer" />
-        {side ? null : (
-          <DetailsSheet title={COPY.title("loops", null)}>
-            {(close) => <LoopText loop={loop} snap={snap} hot={null} setHot={() => {}} onInspect={(k) => (close(), p.onInspect(k))} />}
-          </DetailsSheet>
-        )}
-        <button className="btn small" onClick={() => p.onCompare(loop.keys[0])}>
-          Revisit
-        </button>
-      </div>
-      <div className={`ins-plot ins-loop-stage ${side ? "side" : ""}`} ref={plotRef} data-testid="ins-plot">
-        <LoopRing key={loop.keys.join(">")} loop={loop} snap={snap} size={ring} hot={hot} setHot={setHot} onInspect={p.onInspect} />
-        {side ? (
-          <div className="ins-loop-body">
-            <LoopText loop={loop} snap={snap} hot={hot} setHot={setHot} onInspect={p.onInspect} />
-          </div>
-        ) : null}
       </div>
     </div>
+    </ChartFrame>
   );
 }
 
@@ -1038,7 +1010,7 @@ function LoopRing(p: { loop: Loop; snap: ShelfSnapshot; size: number; hot: numbe
 /** Space a Ribbon page reserves above its rows for the axis. */
 const RIB_AXIS = 22;
 
-function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; compact: boolean; onInspect: (k: EntityKey) => void }) {
+function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; onInspect: (k: EntityKey) => void }) {
   const COPY = useContext(CopyContext);
   const { snap } = p;
   const est = snap.projection!.estimates;
@@ -1077,13 +1049,16 @@ function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; compact: boolean;
     ) : null;
 
   return (
+    <ChartFrame
+      title={COPY.title("ranges", null)}
+      controls={() => (
+        <>
+          <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
+          {legend}
+        </>
+      )}
+    >
     <div className="ins-frame">
-      <div className="ins-tools">
-        {p.compact ? null : legend}
-        <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
-        <span className="ins-spacer" />
-        {p.compact && legend ? <DetailsSheet title={COPY.title("ranges", null)}>{() => legend}</DetailsSheet> : null}
-      </div>
       <div className="ins-plot" ref={plotRef} data-testid="ins-plot">
         <div className="ins-rib">
           <div className="ins-rib-row ins-rib-axis" aria-hidden>
@@ -1124,5 +1099,6 @@ function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; compact: boolean;
         <Pager label="Range pages" total={find.rows.length} {...pg} />
       </div>
     </div>
+    </ChartFrame>
   );
 }
