@@ -13,7 +13,7 @@ import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
 import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
 import { Dialog, Menu, shortcutAllowed, useItemMenu, useToast, type ItemMenuHandlers } from "./primitives";
-import { useSizeClass } from "./adaptive";
+import { useHeightCompact, useInput, useSizeClass } from "./adaptive";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
 import "./play.css";
 import "./tiers.css";
@@ -190,7 +190,11 @@ function Board(p: TiersProps) {
   const copy = useCopy(snap);
   const [expanded, setExpanded] = useState(false);
   const [ghostW, setGhostW] = useState(48);
-  const compact = useSizeClass() === "compact";
+  const size = useSizeClass();
+  const { coarse } = useInput();
+  const short = useHeightCompact();
+  // A phone on its side is wide enough to be 'expanded' but is still a phone in the hand.
+  const compact = size === "compact" || (coarse && short);
   /** The cover a tap on a phone is giving a tier. */
   const [placing, setPlacing] = useState<EntityKey | null>(null);
   const hint = useId();
