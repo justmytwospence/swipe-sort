@@ -1,7 +1,7 @@
 // One-click shelf starting points. They only prefill the builder; nothing is created until saved.
 
 import { DEFAULT_QUESTION, defaultConfig, type RuleGroup, type ShelfConfig, type Unit, type WatchStatus } from "./types";
-import { sourceOf, sourceSpec } from "./registry";
+import { isFileUnit } from "./registry";
 import { mediaCopy, watchStatusesFor } from "./media";
 
 export type Template = { id: string; name: string; blurb: string; question: string; config: ShelfConfig };
@@ -31,8 +31,7 @@ const statusRule = (status: WatchStatus): RuleGroup => ({ kind: "group", mode: "
  */
 export function templatesFor(unit: Unit): Template[] {
   if (unit === "book") return TEMPLATES;
-  const source = sourceOf(unit);
-  if (!source || sourceSpec(source).auth === "file") return [];
+  if (isFileUnit(unit)) return [];
   const copy = mediaCopy(unit);
   const has = new Set(watchStatusesFor(unit));
   const make = (id: string, name: string, blurb: string, rule: RuleGroup): Template => ({ id, name, blurb, question: copy.question, config: defaultConfig({ unit, rule }) });

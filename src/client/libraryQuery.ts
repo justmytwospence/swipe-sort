@@ -1,6 +1,7 @@
 import type { Me } from "./library";
 import type { Book } from "@/domain/types";
 import { hasWatchStatus, mediaTitle, type MediaItem, type MediaUnit } from "@/domain/media";
+import { collectionsOf, isConnection, SOURCE_IDS, type Collection, type SourceId } from "@/domain/registry";
 import type { WatchStatus } from "@/domain/types";
 
 export type SortKey = "title" | "author" | "added" | "read" | "rating";
@@ -25,17 +26,18 @@ export const FILE_SORTS: { key: MediaSort; label: string; dir: "asc" | "desc" }[
   { key: "title", label: "Title", dir: "asc" },
 ];
 
-export type Collection = "books" | "movies" | "tv" | "imports";
-export const COLLECTION_LABEL: Record<Collection, string> = { books: "Books", movies: "Movies", tv: "TV", imports: "Imports" };
 /** Collections this account has: Books once Hardcover was linked, Movies and TV once Trakt was, Imports once a file was imported. */
 export function collectionOptions(me: Me | null, bookCount: number, imports: number): Collection[] {
   const c = me?.connections;
-  const out: Collection[] = [];
-  // Until the account is known, it's a book reader (every account before SwipeSort).
-  if (!c || c.hardcover?.state !== "none" || bookCount > 0) out.push("books");
-  if (c?.trakt && c.trakt.state !== "none") out.push("movies", "tv");
-  if (imports > 0) out.push("imports");
-  return out;
+  const has = (id: SourceId) => {
+    if (isConnection(id)) {
+      const state = c?.[id]?.state;
+      // Until the account is known, it's a book reader (every account before SwipeSort).
+      return id === "hardcover" ? !c || state !== "none" || bookCount > 0 : !!state && state !== "none";
+    }
+    return imports > 0;
+  };
+  return SOURCE_IDS.filter(has).flatMap(collectionsOf);
 }
 
 type CommonQuery = { dq: string; genres: string[]; showRemoved: boolean; dir: "asc" | "desc" };

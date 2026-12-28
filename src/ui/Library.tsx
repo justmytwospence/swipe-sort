@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, Plus, RefreshCw, Search, X } from "lucide-react";
-import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me, type ProviderId } from "@/client/library";
-import { collectionOptions, COLLECTION_LABEL, queryBooks, queryMedia, groupLabelUpdates, selectionDraft, SORTS, MEDIA_SORTS, FILE_SORTS, type Collection, type SortKey, type MediaSort } from "@/client/libraryQuery";
+import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me } from "@/client/library";
+import { collectionOptions, queryBooks, queryMedia, groupLabelUpdates, selectionDraft, SORTS, MEDIA_SORTS, FILE_SORTS, type SortKey, type MediaSort } from "@/client/libraryQuery";
 import { useShelves } from "@/client/shelves";
 import { ApiError, patch as apiPatch } from "@/client/api";
-import { hasWatchStatus, isSpecial, mediaTitle, watchStatusesFor, type MediaItem, type MediaUnit, type TvUnit } from "@/domain/media";
+import { hasWatchStatus, isMediaUnit, isSpecial, mediaTitle, watchStatusesFor, type MediaItem, type MediaUnit } from "@/domain/media";
 import { CLASSIFICATION_LABEL, CLASSIFICATIONS, FORM_LABEL, FORMS, STATUS_LABEL, type Book, type Classification, type Form, type Provenance, type WatchStatus } from "@/domain/types";
-import { copyForUnit, WATCH_STATUS_LABEL } from "./copy";
+import { collectionLabel, collectionUnits, CONNECTION_IDS, PROVIDER_IDS, sourceOf, sourceSpec, unitSpec, type Collection, type ConnectionId, type Unit } from "@/domain/registry";
+import { copyForUnit, goneFrom, WATCH_STATUS_LABEL } from "./copy";
 import { Cover } from "./Cover";
 import { useSizeClass } from "./adaptive";
 import { Dialog, useToast } from "./primitives";
@@ -474,35 +475,24 @@ function Detail({ book, onClose }: { book: Book; onClose: () => void }) {
 
 // ---------------------------------------------------------------- library
 
-const TV_UNITS_SHOWN: { value: TvUnit; label: string }[] = [
-  { value: "show", label: "Shows" },
-  { value: "season", label: "Seasons" },
-  { value: "episode", label: "Episodes" },
-];
-
-type ServiceLink = { provider: ProviderId; label: string; href: string; kind: "connect" | "reconnect" | "setup" };
+type ServiceLink = { provider: ConnectionId; label: string; href: string; kind: "connect" | "reconnect" | "setup" };
 
 /**
- * Links to a service's row on Account: Reconnect one that was lost or disconnected, and Connect the other
- * service of a Hardcover-only or Trakt-only account ("setup" when this server hasn't configured it).
+ * Links to a service's row on Account: Reconnect one that was lost or disconnected, and Connect the ones
+ * an account with some other service doesn't have ("setup" when this server hasn't configured it).
  */
 export function serviceLinks(me: Me | null): ServiceLink[] {
   const c = me?.connections;
-  if (!c?.hardcover || !c.trakt) return [];
-  const out: ServiceLink[] = [];
-  for (const [p, other] of [
-    ["hardcover", "trakt"],
-    ["trakt", "hardcover"],
-  ] as const) {
-    const name = p === "hardcover" ? "Hardcover" : "Trakt";
-    const href = `/account#connection-${p}`;
-    const lost = c[p].state === "reconnect" || c[p].state === "disconnected";
-    const missing = c[p].state === "none" && c[other].state !== "none";
-    if (!lost && !missing) continue;
-    if (!c[p].available) out.push({ provider: p, label: `${name} setup`, href, kind: "setup" });
-    else out.push({ provider: p, label: `${lost ? "Reconnect" : "Connect"} ${name}`, href, kind: lost ? "reconnect" : "connect" });
-  }
-  return out;
+  if (!c || PROVIDER_IDS.some((id) => !c[id])) return [];
+  const any = CONNECTION_IDS.some((id) => c[id] && c[id].state !== "none");
+  return CONNECTION_IDS.flatMap((id): ServiceLink[] => {
+    const own = c[id];
+    if (!own || (own.state === "none" ? !any : own.state === "connected")) return [];
+    const { label } = sourceSpec(id);
+    const link = { provider: id, href: `/account#connection-${id}` };
+    if (!own.available) return [{ ...link, label: `${label} setup`, kind: "setup" }];
+    return [own.state === "none" ? { ...link, label: `Connect ${label}`, kind: "connect" } : { ...link, label: `Reconnect ${label}`, kind: "reconnect" }];
+  });
 }
 
 function ServiceLinks({ links }: { links: ServiceLink[] }) {
@@ -530,7 +520,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   );
 }
 
-/** One library page for every connected collection: Books, Movies, TV (Shows, Seasons, Episodes) and Imports. */
+/** One library page for every connected collection, such as Books, Movies, TV (Shows, Seasons, Episodes) and Imports. */
 export function Library() {
   const me = useMe();
   const books = useLibrary();
@@ -543,17 +533,19 @@ export function Library() {
   const bookCount = books.books.length;
   const available = collectionOptions(me, bookCount, imports.length);
   const [picked, setPicked] = useState<Collection | null>(null);
-  const [tvUnit, setTvUnit] = useState<TvUnit>("show");
+  const [unitPick, setUnitPick] = useState<Partial<Record<Collection, Unit>>>({});
   const [importPick, setImportPick] = useState<string | null>(null);
   const current = picked && available.includes(picked) ? picked : (available[0] ?? null);
+  const units = current ? collectionUnits(current) : [];
+  const unit = (current && unitPick[current]) ?? units[0];
   const importId = importPick && imports.some((i) => i.id === importPick) ? importPick : (imports[0]?.id ?? null);
 
   const links = serviceLinks(me);
   const switcher =
-    available.length > 1 || current === "tv" || (current === "imports" && imports.length > 1) || links.length > 0 ? (
+    available.length > 1 || units.length > 1 || (current === "imports" && imports.length > 1) || links.length > 0 ? (
       <div className="lb-switch">
-        {available.length > 1 && <Seg<Collection> label="Collection" value={current!} options={available.map((c) => ({ value: c, label: COLLECTION_LABEL[c] }))} onChange={setPicked} />}
-        {current === "tv" && <Seg<TvUnit> label="TV unit" value={tvUnit} options={TV_UNITS_SHOWN} onChange={setTvUnit} />}
+        {available.length > 1 && <Seg<Collection> label="Collection" value={current!} options={available.map((c) => ({ value: c, label: collectionLabel(c) }))} onChange={setPicked} />}
+        {current && units.length > 1 && <Seg<Unit> label={`${collectionLabel(current)} unit`} value={unit} options={units.map((u) => ({ value: u, label: copyForUnit(u).label }))} onChange={(u) => setUnitPick((p) => ({ ...p, [current]: u }))} />}
         {current === "imports" && imports.length > 1 && (
           <label className="lb-sort">
             <span className="sr-only">Imported file</span>
@@ -595,8 +587,7 @@ export function Library() {
       </div>
     );
   }
-  if (current === "books") return <BookLibrary switcher={switcher} />;
-  const unit: MediaUnit = current === "movies" ? "movie" : current === "tv" ? tvUnit : "item";
+  if (!isMediaUnit(unit)) return <BookLibrary switcher={switcher} />;
   return <MediaLibrary key={`${unit}|${current === "imports" ? importId : ""}`} unit={unit} importId={current === "imports" ? importId : null} switcher={switcher} />;
 }
 
@@ -805,14 +796,13 @@ function BookLibrary({ switcher }: { switcher: ReactNode }) {
 
 // ---------------------------------------------------------------- movies, TV and imported items
 
-const SOURCE_LABEL: Record<MediaItem["source"], string> = { trakt: "From Trakt", import: "From your file" };
-
 /** The line under a title: the file's subtitle, or the year and (for seasons and episodes) nothing more. */
 const mediaLine = (m: MediaItem) => m.subtitle[0] ?? (m.releaseYear != null ? String(m.releaseYear) : "");
 
 function MediaDetail({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const title = mediaTitle(item);
   const screen = item.unit !== "item";
+  const { parent } = unitSpec(item.unit);
   const known = item.airedRegular != null && item.watchedRegular != null && item.airedRegular > 0;
   return (
     <Dialog open onClose={onClose} label={title} wide>
@@ -822,16 +812,16 @@ function MediaDetail({ item, onClose }: { item: MediaItem; onClose: () => void }
         </div>
         <div className="lb-detail-body">
           <div className="eyebrow">
-            {SOURCE_LABEL[item.source]}
-            {item.removed ? (item.source === "trakt" ? " · No longer on Trakt" : " · Removed") : ""}
+            {item.source === "import" ? "From your file" : `From ${sourceSpec(item.source).label}`}
+            {item.removed ? ` · ${goneFrom(item.source) ?? "Removed"}` : ""}
           </div>
           <h2>{title}</h2>
           {item.subtitle.length > 0 && <p className="lb-by">{item.subtitle.join(" · ")}</p>}
           {screen && (
             <dl className="lb-facts">
-              {item.show && item.unit !== "show" && (
+              {item.show && parent && (
                 <div>
-                  <dt>Show</dt>
+                  <dt>{copyForUnit(parent).One}</dt>
                   <dd>{item.show.name}</dd>
                 </div>
               )}
@@ -950,7 +940,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
   const filtered = statuses.length + genres.length > 0 || showRemoved || dq.trim() !== "";
   const clearFilters = () => (setStatuses([]), setGenres([]), setShowRemoved(false), setQ(""));
   const total = live.length;
-  const source = unit === "item" ? "your file" : "Trakt";
+  const source = unit === "item" ? "your file" : sourceSpec(sourceOf(unit)).label;
 
   return (
     <div className="page lb-page">
@@ -983,11 +973,11 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
         {switcher}
         {screen && (
           <div className="lb-chips" role="group" aria-label="Filters">
-            <FilterChip<WatchStatus> label="Watch status" selected={statuses} onChange={setStatuses} options={statusOpts} />
+            {statusOpts.length > 0 && <FilterChip<WatchStatus> label="Watch status" selected={statuses} onChange={setStatuses} options={statusOpts} />}
             {genreOpts.length > 0 && <FilterChip label="Genre" selected={genres} onChange={setGenres} options={genreOpts} search />}
             {removedCount > 0 && (
               <button type="button" className="lb-chip" data-on={showRemoved} aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-                No longer on Trakt <b className="num">{removedCount}</b>
+                No longer on {source} <b className="num">{removedCount}</b>
               </button>
             )}
             {filtered && (
@@ -1051,7 +1041,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
                 </button>
                 <div className="lb-cap">
                   <b>{title}</b>
-                  <i>{m.removed ? (m.source === "trakt" ? "No longer on Trakt" : "Removed") : line || (screen ? (m.plays ? `Watched ${m.plays}×` : m.watchlisted ? "On your watchlist" : "\u00a0") : "\u00a0")}</i>
+                  <i>{m.removed ? (goneFrom(m.source) ?? "Removed") : line || (screen ? (m.plays ? `Watched ${m.plays}×` : m.watchlisted ? "On your watchlist" : "\u00a0") : "\u00a0")}</i>
                 </div>
               </div>
             );

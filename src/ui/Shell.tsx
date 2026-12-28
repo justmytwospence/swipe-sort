@@ -3,10 +3,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Library, LibraryBig, CircleUser, RefreshCw } from "lucide-react";
-import { reloadLibrary, useAutoSync, useMe, useSync } from "@/client/library";
+import { reloadLibrary, useMe, useSync } from "@/client/library";
 import { onSignInClick, signInPath } from "@/client/signin";
 import { reloadShelves, useShelves } from "@/client/shelves";
-import { useTraktAutoSync, useTraktSync } from "@/client/trakt";
+import { clientSources, useAutoSyncs, useSyncs } from "@/client/sources";
+import { useTraktSync } from "@/client/trakt";
+import { CONNECTION_IDS, sourceSpec } from "@/domain/registry";
 import { accountName } from "./accountName";
 import { Wordmark } from "./Brand";
 import { ToastProvider } from "./primitives";
@@ -15,8 +17,7 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
   const path = usePathname();
   const me = useMe();
   const { shelves } = useShelves();
-  useAutoSync(me);
-  useTraktAutoSync(me);
+  useAutoSyncs(me);
   const sync = useSync();
   useEffect(() => {
     if (sync.status?.run?.phase === "done" && !sync.running) {
@@ -54,7 +55,7 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
             </>
           )}
           <div className="rail-foot">
-            {(me?.connections?.hardcover?.state === "connected" || me?.connections?.trakt?.state === "connected") && <SyncLine />}
+            {CONNECTION_IDS.some((id) => clientSources[id]?.sync && me?.connections?.[id]?.state === "connected") && <SyncLine />}
             <Link href="/account" className="rail-link" aria-current={current("/account")}>
               <CircleUser size={18} aria-hidden /> <span>{(me && accountName(me)) ?? "Account"}</span>
             </Link>
@@ -88,20 +89,20 @@ export function Shell({ children, immersive = false }: { children: ReactNode; im
 }
 
 /**
- * The rail's one Sync action: syncs every connected, healthy source (Hardcover and/or Trakt) at once.
+ * The rail's one Sync action: syncs every connected, healthy source at once.
  * Each source keeps its own progress and error, so one failing never stops the other.
  */
 function SyncLine() {
   const me = useMe();
-  const hardcover = useSync();
-  const trakt = useTraktSync();
-  const sources = [
-    me?.connections.hardcover.state === "connected" ? { label: "Hardcover", sync: hardcover, last: me.connections.hardcover.lastSyncedAt } : null,
-    me?.connections.trakt?.state === "connected" ? { label: "Trakt", sync: trakt, last: me.connections.trakt.lastSyncedAt } : null,
-  ].filter((x): x is NonNullable<typeof x> => x != null);
+  const syncs = useSyncs();
+  const sources = CONNECTION_IDS.flatMap((id) => {
+    const connection = me?.connections[id];
+    const sync = syncs[id];
+    return sync && connection?.state === "connected" ? [{ id, label: sourceSpec(id).label, sync, last: connection.lastSyncedAt }] : [];
+  });
   const running = sources.some((s) => s.sync.running);
   const fetched = sources.reduce((n, s) => n + (s.sync.running ? (s.sync.status?.run?.fetched ?? 0) : 0), 0);
-  const onlyBooks = sources.length === 1 && sources[0].label === "Hardcover";
+  const onlyBooks = sources.length === 1 && sources[0].id === "hardcover";
   // The stalest source decides the label: "Synced 2h ago" only when every source has synced.
   const lasts = sources.map((s) => s.last);
   const last = lasts.every(Boolean) ? (lasts as string[]).reduce((a, b) => (a < b ? a : b), lasts[0] ?? "") : null;

@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, OfflineError, post } from "./api";
-import { loadMe, reloadLoadedScreenMedia, type Me, type SyncStatus } from "./library";
+import { loadMe, reloadLoadedMedia, type Me, type SyncStatus } from "./library";
 import { reloadShelves } from "./shelves";
 
 type TraktSyncResponse = SyncStatus & { connected?: false };
@@ -77,7 +77,7 @@ export async function runTraktSync(start: boolean): Promise<void> {
     if (status.done && status.run?.phase === "done") {
       await loadMe(true);
       void reloadShelves();
-      reloadLoadedScreenMedia();
+      reloadLoadedMedia("trakt");
       store.completions.forEach((fn) => fn());
     }
     if (status.run?.phase === "failed") store.error = status.run.error === "reconnect" ? "reconnect" : status.run.error ?? "Sync failed";
@@ -131,9 +131,4 @@ export function traktAutoSync(me: Me | null): void {
         if (!s.done && s.connected !== false) void runTraktSync(false);
       })
       .catch(() => undefined);
-}
-
-/** `traktAutoSync` whenever the account changes, for the app shell. */
-export function useTraktAutoSync(me: Me | null) {
-  useEffect(() => traktAutoSync(me), [me]);
 }

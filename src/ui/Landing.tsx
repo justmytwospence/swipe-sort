@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { runPasskey, PasskeyError, type PasskeyPurpose } from "@/client/passkeys";
 import { onSignInClick, signInPath } from "@/client/signin";
+import { isProvider, sourceSpec } from "@/domain/registry";
 import { attachSwipe } from "./controls";
 import { Dialog, shortcutAllowed } from "./primitives";
 import { SampleArt, type SampleId } from "./SampleArt";
@@ -12,11 +13,9 @@ import { Wordmark } from "./Brand";
 import "./play.css";
 import "./landing.css";
 
-const PROVIDER_LABEL: Record<string, string> = { hardcover: "Hardcover", trakt: "Trakt" };
-
 /** Sign-in outcomes reported back by the OAuth callbacks, worded for the provider that was used. */
 export function signinMessage(signin: string | undefined, provider: string | undefined): string | null {
-  const label = PROVIDER_LABEL[provider ?? "hardcover"] ?? "Hardcover";
+  const label = sourceSpec(isProvider(provider) ? provider : "hardcover").label;
   const messages: Record<string, string> = {
     denied: `Sign-in was cancelled on ${label}. Nothing was shared.`,
     expired: "That sign-in link expired. Try again.",
@@ -288,7 +287,7 @@ function StartDialog({ open, onClose, available }: { open: boolean; onClose: () 
         <p className="faint signin-fine">
           Link more services and sign-in methods later from Account; they all open the same piles. A passkey that is your only way in can&apos;t be recovered if you lose it, so add a second passkey or link a service.
         </p>
-        {available.trakt && <p className="faint signin-fine">SwipeSort uses Trakt but is not endorsed or certified by Trakt.</p>}
+        {available.trakt && <p className="faint signin-fine">{sourceSpec("trakt").attribution}</p>}
       </div>
     </Dialog>
   );

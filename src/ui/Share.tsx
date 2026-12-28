@@ -4,6 +4,7 @@ import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
 import { ApiError, del, post } from "@/client/api";
 import { platform, share } from "@/client/native";
 import type { AnyPublicShelf, ShareOptions, Unit } from "@/domain/types";
+import { sourceOf, sourceSpec } from "@/domain/registry";
 import { copyForUnit } from "./copy";
 import { PublicBody } from "./PublicShelf";
 import { useInput } from "./adaptive";
@@ -21,7 +22,8 @@ const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "
 function noPrivate(unit: Unit): string {
   if (unit === "item") return "Only the names and subtitles you imported are shown. Images from your file, and everything else in it, stay private.";
   const shown = unit === "season" ? "show names, season numbers" : unit === "episode" ? "episode titles, show names, season and episode numbers" : "titles, years";
-  return `Only ${shown} and your ranking are shown, with Trakt's posters. Watch dates, play counts, ratings, your watchlist and your Trakt username stay private.`;
+  const { label } = sourceSpec(sourceOf(unit));
+  return `Only ${shown} and your ranking are shown, with ${label}'s posters. Watch dates, play counts, ratings, your watchlist and your ${label} username stay private.`;
 }
 
 function describeOmitted(o: Omitted): string[] {

@@ -5,7 +5,8 @@ import { collectionOptions, FILE_SORTS, groupLabelUpdates, MEDIA_SORTS, queryBoo
 import { freshShelves, shelvesState } from "@/client/shelves";
 import { hasWatchStatus, MEDIA_UNITS, mediaTitle, watchStatusesFor, type MediaItem } from "@/domain/media";
 import { CLASSIFICATIONS, CLASSIFICATION_LABEL, FORMS, FORM_LABEL, STATUS_LABEL, type Book, type WatchStatus } from "@/domain/types";
-import { WATCH_STATUS_LABEL } from "@/ui/copy";
+import { sourceSpec, unitSpec } from "@/domain/registry";
+import { copyForUnit, WATCH_STATUS_LABEL } from "@/ui/copy";
 import { BridgeError, toEntity } from "./bridge";
 
 const unit = z.enum(["book", ...MEDIA_UNITS]);
@@ -118,7 +119,8 @@ export async function libraryDetail(args: unknown) {
       forms: Object.entries(FORM_LABEL).map(([key, label]) => ({ key, label })), classes: Object.entries(CLASSIFICATION_LABEL).map(([key, label]) => ({ key, label })) } };
   const m = media.find((m) => m.id === q.id);
   if (!m) throw new BridgeError("not_found", "This item is no longer in your library.");
-  return { row: mediaRow(m), fields: metadata([["Source", m.source === "trakt" ? "Trakt" : "Imported file"], ["Show", m.unit !== "show" ? m.show?.name : null], ["Season", m.seasonNumber === 0 ? "Specials" : m.seasonNumber], ["Episode", m.episodeNumber], ["Released", m.releaseYear], ["Times watched", m.source === "trakt" ? m.plays : null], ["First watched", bookDate(m.firstWatched)], ["Last watched", bookDate(m.lastWatched)], ["Rating", m.rating ? `${m.rating} / ${m.ratingMax}` : null], ["Watchlist", m.watchlisted ? (m.watchlistedAt ? `Since ${bookDate(m.watchlistedAt)}` : "On your watchlist") : null], ["Aired episodes watched", m.airedRegular && m.watchedRegular != null ? `${m.watchedRegular} of ${m.airedRegular}` : null], ["Genres", m.genres.join(", ")]]), book: null };
+  const parent = unitSpec(m.unit).parent;
+  return { row: mediaRow(m), fields: metadata([["Source", sourceSpec(m.source).label], [copyForUnit(parent).One, parent ? m.show?.name : null], ["Season", m.seasonNumber === 0 ? "Specials" : m.seasonNumber], ["Episode", m.episodeNumber], ["Released", m.releaseYear], ["Times watched", m.source === "import" ? null : m.plays], ["First watched", bookDate(m.firstWatched)], ["Last watched", bookDate(m.lastWatched)], ["Rating", m.rating ? `${m.rating} / ${m.ratingMax}` : null], ["Watchlist", m.watchlisted ? (m.watchlistedAt ? `Since ${bookDate(m.watchlistedAt)}` : "On your watchlist") : null], ["Aired episodes watched", m.airedRegular && m.watchedRegular != null ? `${m.watchedRegular} of ${m.airedRegular}` : null], ["Genres", m.genres.join(", ")]]), book: null };
 }
 
 export async function updateBooks(args: unknown) {

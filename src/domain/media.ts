@@ -13,7 +13,6 @@ export type { Unit, WatchStatus };
 export type MediaUnit = { [K in Unit]: (typeof units)[K]["storage"] extends "media" ? K : never }[Unit];
 export const isMediaUnit = (u: Unit): u is MediaUnit => unitSpec(u).storage === "media";
 export const MEDIA_UNITS = UNITS.filter(isMediaUnit);
-export type TvUnit = { [K in Unit]: (typeof units)[K]["collection"]["id"] extends "tv" ? K : never }[Unit];
 /** Units that come from a provider rather than a file. */
 export type ScreenUnit = Exclude<MediaUnit, "item">;
 
@@ -24,8 +23,6 @@ export type MediaSource = { [K in SourceId]: (typeof sources)[K]["units"][number
 export function unitOf(config: Pick<ShelfConfig, "unit"> | { unit?: Unit | null } | null | undefined): Unit {
   return config?.unit ?? "book";
 }
-
-export const isTvUnit = (u: Unit): u is TvUnit => unitSpec(u).collection.id === "tv";
 
 // ---------------------------------------------------------------------------
 // Copy
