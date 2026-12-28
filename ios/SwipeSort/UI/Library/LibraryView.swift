@@ -24,6 +24,7 @@ struct LibraryView: View {
         case .season: "Seasons"
         case .episode: "Episodes"
         case .item: store.page?.imports.first { $0.id == store.query.importId }?.name ?? "Imports"
+        case .unknown: "Library"
         }
     }
 

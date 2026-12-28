@@ -327,6 +327,20 @@ describe("piles", () => {
     expect((pushes("shelves").at(-1)?.shelves as { name: string }[])[0].name).toBe("Films, renamed");
   });
 
+  it("shelves: only piles of units the app knows, in the answer and in pushes", async () => {
+    await start();
+    // "album" stands for a unit newer than the app.
+    const pile = (unit: string) => ({ ...SUMMARY, id: unit, unit });
+    route = (path, method) => (path === "/api/shelves" && method === "GET" ? json(200, { shelves: ["book", "movie", "show", "season", "episode", "item", "album"].map(pile) }) : null);
+    const ids = (list: unknown) => (list as { id: string }[]).map((s) => s.id);
+    expect(ids(await call("shelves"))).toEqual(["book", "movie", "show", "season", "episode", "item"]);
+    expect(ids(pushes("shelves").at(-1)?.shelves)).toEqual(["book", "movie", "show", "season", "episode", "item"]);
+    expect(ids(await call("shelves", { units: ["book", "album", "podcast"] }))).toEqual(["book", "album"]);
+    expect(ids(pushes("shelves").at(-1)?.shelves)).toEqual(["book", "album"]);
+    await expect(call("shelves", { units: "book" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(call("shelves", { units: [1] })).rejects.toMatchObject({ code: "bad_request" });
+  });
+
   it("shelves: a reload already in flight (from before a change) is not the answer", async () => {
     await start();
     const { reloadShelves } = await import("@/client/shelves");

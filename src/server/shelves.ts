@@ -8,7 +8,7 @@ import { replay, type ShelfState } from "@/domain/events";
 import { newRound, validScopedPair } from "@/domain/round";
 import { resolve, resolveMedia, validateConfig, validateRule } from "@/domain/rules";
 import { isMedia, mediaIdOf, normalizedRating, unitOf, type LibraryItem, type MediaItem } from "@/domain/media";
-import { DEFAULT_QUESTION, defaultConfig, ShelfConfig, type Book, type Entity, type EntityKey, type ListRef, type Projection, type Round, type ShelfInput, type StoredEvent, type Unit } from "@/domain/types";
+import { DEFAULT_QUESTION, defaultConfig, ShelfConfig, UNITS, type Book, type Entity, type EntityKey, type ListRef, type Projection, type Round, type ShelfInput, type StoredEvent, type Unit } from "@/domain/types";
 import { copiedPrior, ENGINE_VERSION, ratingPrior } from "@/engine/model";
 import { project, type Projected } from "@/engine/project";
 
@@ -197,14 +197,16 @@ export type ShelfSummary = {
 };
 
 export async function listShelves(owner: string): Promise<ShelfSummary[]> {
-  const { rows } = await db().query<{ id: string; shared: boolean }>(
-    "SELECT s.id, (sh.shelf_id IS NOT NULL) AS shared FROM shelves s LEFT JOIN shares sh ON sh.shelf_id = s.id WHERE s.account_id = $1 ORDER BY s.last_active_at DESC",
+  const { rows } = await db().query<{ id: string; unit: string | null; shared: boolean }>(
+    "SELECT s.id, s.config->>'unit' AS unit, (sh.shelf_id IS NOT NULL) AS shared FROM shelves s LEFT JOIN shares sh ON sh.shelf_id = s.id WHERE s.account_id = $1 ORDER BY s.last_active_at DESC",
     [owner],
   );
   if (!rows.length) return [];
   const cache: PileCache = new Map();
   const out: ShelfSummary[] = [];
   for (const r of rows) {
+    // Made by a newer build (this one was rolled back): leave it out rather than fail the whole list.
+    if (r.unit != null && !(UNITS as readonly string[]).includes(r.unit)) continue;
     const ctx = await shelfContext(owner, r.id, db(), { cache });
     const p = await projection(ctx);
     const byKey = new Map(ctx.entities.map((e) => [e.key, e]));

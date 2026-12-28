@@ -86,7 +86,7 @@ extension Bridge {
     }
 
     func shelves() async throws -> [ShelfSummary] {
-        try await call("shelves", [:]).decode()
+        try await call("shelves", ["units": .array(Unit.supported.map { .string($0.rawValue) })]).decode()
     }
 
     func openShelf(_ id: String) async throws -> ShelfView {

@@ -46,7 +46,7 @@ extension Unit {
         case .book: "book.closed"
         case .movie: "film"
         case .show, .season, .episode: "tv"
-        case .item: "square.stack"
+        case .item, .unknown: "square.stack"
         }
     }
 
@@ -57,7 +57,7 @@ extension Unit {
         case .show: "shows"
         case .season: "seasons"
         case .episode: "episodes"
-        case .item: "items"
+        case .item, .unknown: "items"
         }
     }
 

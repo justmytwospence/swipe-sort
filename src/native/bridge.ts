@@ -22,6 +22,9 @@ import { libraryPage, libraryDetail, updateBooks } from "./library";
 
 export const BRIDGE_VERSION = 1;
 
+/** What an app that doesn't say which units it knows can decode: the ones there were before it could say. Never add to it. */
+const LEGACY_UNITS: readonly string[] = ["book", "movie", "show", "season", "episode", "item"] satisfies Unit[];
+
 // ---------------------------------------------------------------------------------------- shapes
 
 export type WireConnection = { available: boolean; state: Connection["state"]; username: string | null; lastSyncedAt: string | null };
@@ -219,6 +222,12 @@ function providerOf(args: Args): ProviderId {
   return args.provider;
 }
 
+function unitsOf(args: Args): readonly string[] {
+  if (args.units == null) return LEGACY_UNITS;
+  if (!Array.isArray(args.units) || args.units.some((u) => typeof u !== "string")) throw new BridgeError("bad_request", "units must be a list of unit names.");
+  return args.units;
+}
+
 // ---------------------------------------------------------------------------------------- state
 
 type BridgeState = {
@@ -226,6 +235,8 @@ type BridgeState = {
   open: Map<string, () => void>;
   /** The app asked for the pile list: push it whenever it reloads. */
   pushShelves: boolean;
+  /** The units the app can decode: piles of any other unit are never sent. */
+  units: readonly string[];
   /** The last of each push, so an unchanged value is not sent twice. */
   last: Map<string, string>;
   /** The account the open piles belong to. */
@@ -245,6 +256,8 @@ function push(message: { type: string } & Record<string, unknown>, dedupeKey?: s
   }
   void postNative(message);
 }
+
+const summaries = (shelves: ShelfSummary[], units: readonly string[]) => shelves.filter((s) => units.includes(s.unit)).map(toSummary);
 
 function closeAll() {
   if (!bridge) return;
@@ -302,12 +315,13 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
     return again ? toMe(again) : null;
   },
 
-  async shelves() {
-    if (bridge) bridge.pushShelves = true;
+  async shelves(args) {
+    const units = unitsOf(args);
+    if (bridge) Object.assign(bridge, { pushShelves: true, units });
     await freshShelves();
     const { shelves, error } = shelvesState();
     if (!shelves) throw new BridgeError("load_failed", error ?? "Your piles couldn't be loaded.");
-    return shelves.map(toSummary);
+    return summaries(shelves, units);
   },
 
   async openShelf(args) {
@@ -459,7 +473,7 @@ declare global {
 export function installBridge(): () => void {
   if (typeof window === "undefined") return () => {};
   if (bridge) return uninstallBridge;
-  const state: BridgeState = { open: new Map(), pushShelves: false, last: new Map(), account: null, syncing: false, teardown: [] };
+  const state: BridgeState = { open: new Map(), pushShelves: false, units: LEGACY_UNITS, last: new Map(), account: null, syncing: false, teardown: [] };
   bridge = state;
 
   let libraryRevision = 0;
@@ -478,7 +492,7 @@ export function installBridge(): () => void {
     }),
     onShelvesChange(() => {
       const { shelves } = shelvesState();
-      if (state.pushShelves && shelves) push({ type: "shelves", shelves: shelves.map(toSummary) }, "shelves");
+      if (state.pushShelves && shelves) push({ type: "shelves", shelves: summaries(shelves, state.units) }, "shelves");
     }),
     onSyncChange(() => {
       const sync = syncState();
