@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Pencil, Play as PlayIcon, Search, Share2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { Action, EntityKey, RoundRequest, Tier } from "@/domain/types";
+import { TierValue, type Action, type EntityKey, type RoundRequest, type Tier } from "@/domain/types";
 import { useShelf, type ShelfSnapshot } from "@/client/store";
 import { useMe } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
@@ -30,7 +30,11 @@ export function ShelfPage({ id }: { id: string }) {
   const router = useRouter();
   const raw = params.get("view");
   const view: View = raw && ["ranking", "tiers", "insights", "excluded", "play", "quick"].includes(raw) ? (raw as View) : "ranking";
-  const immersive = view === "play" || view === "quick";
+  // `?view=play&tier=A` sorts within A. A tier that doesn't exist goes to the board, not to a session outside it.
+  const rawTier = view === "play" ? params.get("tier") : null;
+  const tier = TierValue.safeParse(rawTier);
+  const shown: View = rawTier != null && !tier.success ? "tiers" : view;
+  const immersive = shown === "play" || shown === "quick";
   const clearShare = () => {
     const rest = new URLSearchParams(params);
     rest.delete("share");
@@ -38,14 +42,14 @@ export function ShelfPage({ id }: { id: string }) {
   };
   return (
     <Shell immersive={immersive}>
-      <Workspace id={id} view={view} chart={parseChart(params.get("chart"))} shareRequested={!immersive && params.get("share") === "1"} clearShare={clearShare} />
+      <Workspace id={id} view={shown} within={tier.success ? tier.data : null} chart={parseChart(params.get("chart"))} shareRequested={!immersive && params.get("share") === "1"} clearShare={clearShare} />
     </Shell>
   );
 }
 
 const noop = () => () => {};
 
-function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string; view: View; chart: ChartId; shareRequested: boolean; clearShare: () => void }) {
+function Workspace({ id, view, within, chart, shareRequested, clearShare }: { id: string; view: View; within: Tier | null; chart: ChartId; shareRequested: boolean; clearShare: () => void }) {
   const s = useShelf(id);
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   const router = useRouter();
@@ -59,6 +63,8 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The tier just sorted: the board shows what the comparisons say about its order. */
+  const [sorted, setSorted] = useState<Tier | null>(null);
   const copy = useCopy(s);
   const openShare = useCallback(() => setShareOpen(true), []);
   // `?share=1` opens the dialog once the pile is here, once per visit. A browser then drops the
@@ -75,7 +81,7 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
     }
   }, [shareRequested, loaded, clearShare]);
 
-  const setView = useCallback((v: View) => router.replace(`/s/${id}${v === "ranking" ? "" : `?view=${v}`}`, { scroll: false }), [router, id]);
+  const setView = useCallback((v: View, t?: Tier) => router.replace(`/s/${id}${v === "ranking" ? "" : `?view=${v}${t ? `&tier=${t}` : ""}`}`, { scroll: false }), [router, id]);
   // Each chart is its own history entry, so back and forward step between charts.
   const setChart = useCallback((c: ChartId) => router.push(`/s/${id}?view=insights&chart=${c}`, { scroll: false }), [router, id]);
   const dispatch = useCallback((a: Action) => s.store.dispatch(a), [s.store]);
@@ -86,7 +92,7 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
       try {
         await s.store.startRound(req);
         setInspect(null);
-        setView(to);
+        setView(to, req.compareTier);
       } catch (e) {
         toast(e instanceof ApiError ? e.message : "Couldn't start. Check your connection.");
       } finally {
@@ -100,8 +106,8 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
   const compare = useCallback((k: EntityKey) => start({ goal: "focus", focus: k, fresh: true }), [start]);
   const compareTier = useCallback((t: Tier) => start({ goal: "continue", compareTier: t, fresh: true }), [start]);
   const undo = useCallback(() => {
-    if (!dispatch({ t: "undo" })) toast("Nothing to undo");
-  }, [dispatch, toast]);
+    if (!s.store.dispatch({ t: "undo" }, view === "play" && within ? { within } : {})) toast("Nothing to undo");
+  }, [s.store, view, within, toast]);
 
   const place = useCallback(
     (keys: EntityKey[], position: number) => {
@@ -209,19 +215,37 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
       </div>
     );
 
+  const leavePlay = () => {
+    if (!within) return setView("ranking");
+    setTierMode("mine");
+    setSorted(s.round?.compareTier === within && s.round.choices > 0 ? within : null);
+    setView("tiers");
+  };
+  // Only the session this page is for: the pile has one, and another device (or a tier, or Quick
+  // tier) may have started its own since. An ordinary Compare starts over by itself, once.
+  if (view === "play" && ((s.round.compareTier ?? null) !== within || s.round.goal === "quick"))
+    return (
+      <PlayStarter
+        key={within ?? "all"}
+        tier={within}
+        members={within ? s.active.filter((k) => s.state.tiers.get(k) === within).length : s.active.length}
+        noun={copy.plural}
+        busy={busy}
+        notice={<SetAside snap={s} />}
+        onStart={() => void (within ? compareTier(within) : continueRanking())}
+        onBack={leavePlay}
+      />
+    );
   if (view === "play") {
     const prompt = s.round.prompt;
     return (
       <>
         <Play
           snap={s}
+          notice={<SetAside snap={s} />}
           shelfName={shelf.name}
           question={shelf.question}
-          onExit={() => {
-            if (!s.round?.compareTier) return setView("ranking");
-            setTierMode("mine");
-            setView("tiers");
-          }}
+          onExit={leavePlay}
           onChoose={(r) => prompt && dispatch({ t: "judge", a: prompt.a, b: prompt.b, r })}
           onSkip={() => prompt && dispatch({ t: "skip", a: prompt.a, b: prompt.b })}
           onSkipSide={(key, other) => dispatch({ t: "skipSide", key, other })}
@@ -261,15 +285,7 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
 
   return (
     <div className="workspace">
-      {s.staleCount > 0 && (
-        <div className="banner" role="alert">
-          <span>{s.message}</span>
-          <span className="spacer" />
-          <button className="btn small" onClick={() => s.store.dismissConflict()}>
-            Got it
-          </button>
-        </div>
-      )}
+      <SetAside snap={s} />
       <header className="ws-head">
         <div className="ws-title">
           <ShelfSwitcher id={id} name={shelf.name} />
@@ -355,6 +371,8 @@ function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string
               }}
               onInspect={setInspect}
               onCompareTier={(t) => void compareTier(t)}
+              sorted={sorted}
+              onSortedDone={() => setSorted(null)}
               onQuick={() => void quick()}
             />
           )}
@@ -621,6 +639,65 @@ function Help({ open, onClose, copy }: { open: boolean; onClose: () => void; cop
         </button>
       </div>
     </Dialog>
+  );
+}
+
+/** Comparisons a conflict turned away: save the ones that still make sense, or let them go. */
+function SetAside({ snap }: { snap: ShelfSnapshot & { store: ReturnType<typeof useShelf>["store"] } }) {
+  if (!snap.staleCount) return null;
+  const ready = snap.aside.filter((x) => x.ready);
+  const name = (k: EntityKey) => snap.entities.get(k)?.name ?? "an item";
+  const [only] = snap.aside;
+  const said = snap.staleCount === 1 && only ? (only.r === "tie" ? `You called ${name(only.a)} and ${name(only.b)} a tie.` : `You chose ${name(only.r === "a" ? only.a : only.b)} over ${name(only.r === "a" ? only.b : only.a)}.`) : null;
+  return (
+    <div className="banner" role="alert">
+      <span>
+        {snap.aside.some((x) => x.within) ? "This pair changed. Review before continuing." : snap.message} {said}
+        {!ready.length && ` ${snap.staleCount === 1 ? "It" : "They"} can't be saved any more, because of what changed.`}
+      </span>
+      <span className="spacer" />
+      {ready.length > 0 && (
+        <button className="btn small primary" onClick={() => snap.store.keepAside()}>
+          {snap.staleCount === 1 ? "Save it" : `Save ${ready.length === snap.staleCount ? "them" : ready.length}`}
+        </button>
+      )}
+      <button className="btn small" onClick={() => snap.store.dismissConflict()}>
+        {ready.length ? "Discard" : "Got it"}
+      </button>
+    </div>
+  );
+}
+
+/** Play when the pile's current session is another one. */
+function PlayStarter(p: { tier: Tier | null; members: number; noun: string; busy: boolean; notice: React.ReactNode; onStart: () => void; onBack: () => void }) {
+  const enough = p.members >= 2;
+  const [auto] = useState(!p.tier && enough);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (!auto) return;
+    p.onStart();
+    setStarted(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const waiting = p.busy || (auto && !started);
+  return (
+    <div className="play-starter">
+      {p.notice}
+      <div className="recap">
+        <h1>{p.tier ? `Sort within ${p.tier}` : "Compare"}</h1>
+        <p className="faint">
+          {waiting ? "Starting…" : !enough ? `Add at least two ${p.noun}${p.tier ? ` to ${p.tier}` : ""} to compare.` : `This pile's last session was a different one. Your choices are saved.${p.tier ? " These choices also affect the overall ranking." : ""}`}
+        </p>
+        <div className="recap-actions">
+          <button className="btn brass" onClick={p.onStart} disabled={waiting || !enough}>
+            {p.tier ? `Sort within ${p.tier}` : "Compare"}
+          </button>
+          <button className="btn" onClick={p.onBack}>
+            {p.tier ? "Back to tiers" : "See pile"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

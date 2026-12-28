@@ -101,6 +101,34 @@
   overflow-wrap: anywhere;
 }
 
+.play-scope {
+  margin: 0;
+  padding: 0 var(--gutter) 10px;
+  text-align: center;
+  font-size: 13px;
+}
+.play-ask:has(.play-scope) .play-q {
+  padding-bottom: 2px;
+}
+/* A notice under the header takes a row of its own. */
+.play:has(> .banner) {
+  grid-template-rows: auto auto auto minmax(180px, 1fr) auto;
+}
+.play:has(> .banner) > .recap {
+  grid-row: 3 / -1;
+}
+.play-starter {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.play-starter .recap {
+  flex: 1;
+}
+
 /* ---------------------------------------------------------------- the pair */
 .play-surface {
   min-height: 0;

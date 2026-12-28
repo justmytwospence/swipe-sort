@@ -1,6 +1,6 @@
 "use client";
 import { ArrowLeft, ArrowRight, MoreHorizontal, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Entity, EntityKey, Prompt, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
@@ -16,6 +16,8 @@ export type PlayProps = {
   snap: ShelfSnapshot;
   shelfName: string;
   question: string;
+  /** Shown under the header: comparisons waiting for you to save or discard. */
+  notice?: ReactNode;
   onExit: () => void;
   onChoose: (r: "a" | "b" | "tie") => void;
   onSkip: () => void;
@@ -34,7 +36,7 @@ const goalLabel = (s: ShelfSnapshot, shelfName: string, copy: UiCopy) => {
   const r = s.round!;
   if (r.goal === "top") return `Finding your top ${r.topN}`;
   if (r.goal === "focus" && r.focus) return `Placing ${s.entities.get(r.focus)?.name ?? copy.aOne}`;
-  if (r.compareTier) return `Comparing tier ${r.compareTier}`;
+  if (r.compareTier) return `${r.compareTier} only`;
   return shelfName;
 };
 
@@ -119,6 +121,7 @@ export function Play(p: PlayProps) {
     [snap.entities, snap.state.tiers, p, toast],
   );
   const scoped = !!round.compareTier;
+  const canUndo = scoped ? snap.canUndoSession : snap.canUndo;
   const itemActions = (key: EntityKey): MenuItem[] => {
     const side = prompt?.a === key ? "a" : "b";
     return [
@@ -256,7 +259,7 @@ export function Play(p: PlayProps) {
               {saveProblem}
             </span>
           )}
-          <button className="btn quiet icon" onClick={undo} disabled={!snap.canUndo} aria-label="Undo (Z)" title="Undo (Z)">
+          <button className="btn quiet icon" onClick={undo} disabled={!canUndo} aria-label="Undo (Z)" title="Undo (Z)">
             <Undo2 size={18} />
           </button>
           <button className="btn quiet icon" onClick={p.onHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
@@ -264,12 +267,16 @@ export function Play(p: PlayProps) {
           </button>
         </div>
       </header>
+      {p.notice}
 
       {!shown && !snap.thinking ? (
         <Exhausted snap={snap} copy={copy} onEdit={p.onEdit} onRestore={p.onRestoreView} onExit={p.onExit} />
       ) : (
         <>
-          <h1 className="play-q">{p.question}</h1>
+          <div className="play-ask">
+            <h1 className="play-q">{p.question}</h1>
+            {scoped && <p className="play-scope faint">These choices also affect the overall ranking.</p>}
+          </div>
           <div className={`play-surface ${lean ? "leaning" : ""}`} ref={surface}>
             {a && b && shown ? (
               <>
@@ -384,9 +391,10 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
 function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnapshot; copy: UiCopy; onEdit: () => void; onRestore: () => void; onExit: () => void }) {
   const few = snap.active.length < 2;
   const tier = snap.round?.compareTier;
+  const alone = !!tier && snap.active.filter((k) => snap.state.tiers.get(k) === tier).length < 2;
   return (
     <div className="recap">
-      <h1>{few ? `Add at least two ${copy.plural} to compare.` : tier ? `No more pairs in ${tier}.` : "No more pairs this session."}</h1>
+      <h1>{few ? `Add at least two ${copy.plural} to compare.` : alone ? `Add at least two ${copy.plural} to ${tier} to compare.` : tier ? `No more pairs in ${tier}.` : "No more pairs this session."}</h1>
       <div className="recap-actions">
         {few ? (
           <>
