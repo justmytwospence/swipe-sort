@@ -3,7 +3,7 @@
 
 import { PGlite } from "@electric-sql/pglite";
 import { randomBytes, randomUUID } from "node:crypto";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
@@ -59,15 +59,19 @@ export async function freshDb(): Promise<PgliteDatabase> {
   return database;
 }
 
-/** A database at the pre-SwipeSort schema (001 only), to test upgrades; `migrate(db)` finishes it. */
-export async function legacyDb(): Promise<PgliteDatabase> {
-  const dir = mkdtempSync(join(tmpdir(), "swipesort-001-"));
-  copyFileSync(join(process.cwd(), "db", "001_initial.sql"), join(dir, "001_initial.sql"));
+/** A database with only the first `last` migrations applied, to test upgrades; `migrate(db)` finishes it. */
+export async function dbThrough(last: number): Promise<PgliteDatabase> {
+  const dir = mkdtempSync(join(tmpdir(), "swipesort-db-"));
+  const from = join(process.cwd(), "db");
+  for (const f of readdirSync(from)) if (Number(f.slice(0, 3)) <= last) copyFileSync(join(from, f), join(dir, f));
   const database = new PgliteDatabase(new PGlite());
   await migrate(database, dir);
   setDatabase(database);
   return database;
 }
+
+/** The pre-SwipeSort schema (001 only). */
+export const legacyDb = () => dbThrough(1);
 
 // ---------------------------------------------------------------------------
 // Fixtures
