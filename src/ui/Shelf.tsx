@@ -8,6 +8,7 @@ import { useShelf, type ShelfSnapshot } from "@/client/store";
 import { useMe } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { ApiError } from "@/client/api";
+import { platform } from "@/client/native";
 import { Shell } from "./Shell";
 import { Ranking } from "./Ranking";
 import { Inspector } from "./Inspector";
@@ -26,18 +27,25 @@ const VIEWS: View[] = ["ranking", "tiers", "insights", "excluded"];
 
 export function ShelfPage({ id }: { id: string }) {
   const params = useSearchParams();
+  const router = useRouter();
   const raw = params.get("view");
   const view: View = raw && ["ranking", "tiers", "insights", "excluded", "play", "quick"].includes(raw) ? (raw as View) : "ranking";
+  const immersive = view === "play" || view === "quick";
+  const clearShare = () => {
+    const rest = new URLSearchParams(params);
+    rest.delete("share");
+    router.replace(`/s/${id}${rest.size ? `?${rest}` : ""}`, { scroll: false });
+  };
   return (
-    <Shell immersive={view === "play" || view === "quick"}>
-      <Workspace id={id} view={view} chart={parseChart(params.get("chart"))} />
+    <Shell immersive={immersive}>
+      <Workspace id={id} view={view} chart={parseChart(params.get("chart"))} shareRequested={!immersive && params.get("share") === "1"} clearShare={clearShare} />
     </Shell>
   );
 }
 
 const noop = () => () => {};
 
-function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId }) {
+function Workspace({ id, view, chart, shareRequested, clearShare }: { id: string; view: View; chart: ChartId; shareRequested: boolean; clearShare: () => void }) {
   const s = useShelf(id);
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   const router = useRouter();
@@ -53,6 +61,19 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
   const [busy, setBusy] = useState(false);
   const copy = useCopy(s);
   const openShare = useCallback(() => setShareOpen(true), []);
+  // `?share=1` opens the dialog once the pile is here, once per visit. A browser then drops the
+  // parameter, so a reload or Back doesn't reopen it; the app keeps it, because its Share sheet is
+  // this page and nothing else.
+  const loaded = !!(s.payload && s.projection && s.round);
+  const shareHandled = useRef(false);
+  useEffect(() => {
+    if (!shareRequested) shareHandled.current = false;
+    else if (loaded && !shareHandled.current) {
+      shareHandled.current = true;
+      setShareOpen(true);
+      if (platform() === "web") clearShare();
+    }
+  }, [shareRequested, loaded, clearShare]);
 
   const setView = useCallback((v: View) => router.replace(`/s/${id}${v === "ranking" ? "" : `?view=${v}`}`, { scroll: false }), [router, id]);
   // Each chart is its own history entry, so back and forward step between charts.
@@ -156,6 +177,37 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
     );
   if (!s.payload || !s.projection || !s.round) return <WorkspaceSkeleton />;
   const shelf = s.payload.shelf;
+  const shareDialog = (
+    <ShareDialog
+      unit={copy.unit}
+      open={shareOpen}
+      onClose={() => setShareOpen(false)}
+      shelfId={id}
+      shelfName={shelf.name}
+      question={shelf.question}
+      topN={s.projection.topN}
+      publishing={me?.publishing ?? false}
+      current={s.payload.share}
+      onChanged={() => {
+        void s.store.reload();
+        void reloadShelves();
+      }}
+    />
+  );
+
+  // The app's Share sheet: only the dialog, and a way back into it, never a ranking behind it.
+  if (shareRequested && platform() !== "web")
+    return (
+      <div className="page">
+        <div className="page-inner">
+          <h1>Share</h1>
+          <button className="btn" onClick={openShare}>
+            Open sharing
+          </button>
+        </div>
+        {shareDialog}
+      </div>
+    );
 
   if (view === "play") {
     const prompt = s.round.prompt;
@@ -317,21 +369,7 @@ function Workspace({ id, view, chart }: { id: string; view: View; chart: ChartId
       <TopDialog open={topOpen} onClose={() => setTopOpen(false)} initial={est.topN} max={Math.max(1, s.active.length - 1)} onStart={(n) => (setTopOpen(false), void start({ goal: "top", topN: n, fresh: true }))} />
       <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} />
       <Help open={helpOpen} onClose={() => setHelpOpen(false)} copy={copy} />
-      <ShareDialog
-        unit={copy.unit}
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        shelfId={id}
-        shelfName={shelf.name}
-        question={shelf.question}
-        topN={est.topN}
-        publishing={me?.publishing ?? false}
-        current={s.payload.share}
-        onChanged={() => {
-          void s.store.reload();
-          void reloadShelves();
-        }}
-      />
+      {shareDialog}
     </div>
   );
 }
