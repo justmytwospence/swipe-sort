@@ -460,7 +460,7 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.ins-table th button {
+.ins-table thead th button {
   all: unset;
   display: block;
   padding: 8px 12px;
@@ -468,10 +468,10 @@
   color: var(--ink-2);
   font-size: 12px;
 }
-.ins-table th button:hover {
+.ins-table thead th button:hover {
   color: var(--ink);
 }
-.ins-table th button:focus-visible {
+.ins-table thead th button:focus-visible {
   outline: 2px solid var(--accent);
 }
 .ins-table td {
@@ -491,6 +491,19 @@
 }
 .ins-link:focus-visible {
   outline: 2px solid var(--accent);
+}
+.ins-data thead th {
+  padding: 8px 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.ins-data tbody th {
+  position: static;
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+  background: none;
+  font-weight: 400;
+  white-space: normal;
 }
 .ins-kind {
   display: inline-block;
@@ -967,13 +980,14 @@
   .ins-tabs a {
     min-height: 44px;
   }
-  .ins-table th button {
+  .ins-table thead th button {
     min-height: 44px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
   }
-  .ins-table td {
+  .ins-table td,
+  .ins-data tbody th {
     padding-block: 12px;
   }
   .ins-link {
