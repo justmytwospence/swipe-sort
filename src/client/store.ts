@@ -4,8 +4,8 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { replay, undoTarget, type ShelfState } from "@/domain/events";
-import { afterAction, answersPrompt, eligibleForRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
-import type { Action, Entity, EntityKey, Projection, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
+import { afterAction, answersPrompt, eligibleForRound, promptAllowed, sessionUndoTarget, tierRetiresPrompt, undoRound, validScopedPair } from "@/domain/round";
+import type { Action, Entity, EntityKey, Projection, Prompt, Round, RoundRequest, StoredEvent, Tier } from "@/domain/types";
 import { place, placementTargets } from "@/engine/placement";
 import type { ShelfPayload } from "@/server/shelves";
 import { ApiError, get, OfflineError, post } from "./api";
@@ -25,9 +25,13 @@ export type ShelfSnapshot = {
   status: SaveStatus;
   message: string | null;
   staleCount: number;
+  /** The comparisons behind `staleCount`, and whether each can still be saved as it is. */
+  aside: { a: EntityKey; b: EntityKey; r: "a" | "b" | "tie"; within: Tier | null; ready: boolean }[];
   entities: Map<EntityKey, Entity>;
   active: EntityKey[];
   canUndo: boolean;
+  /** Undo inside the current session within a tier, which stops where the session began. */
+  canUndoSession: boolean;
   loadError: string | null;
 };
 
@@ -71,7 +75,8 @@ class ShelfStore {
   private sending = false;
   private status: SaveStatus = "loading";
   private message: string | null = null;
-  private staleCount = 0;
+  /** Comparisons a conflict turned away, kept until you save or discard them. */
+  private aside: Pending[] = [];
   private thinking = false;
   private loadError: string | null = null;
   private worker: Worker | null = null;
@@ -115,10 +120,12 @@ class ShelfStore {
       thinking: this.thinking,
       status: this.status,
       message: this.message,
-      staleCount: this.staleCount,
+      staleCount: this.aside.length,
+      aside: this.aside.flatMap((p) => (p.action.t === "judge" ? [{ a: p.action.a, b: p.action.b, r: p.action.r, within: p.within ?? null, ready: this.stillPossible(p) }] : [])),
       entities,
       active,
       canUndo: undoTarget(this.events) != null,
+      canUndoSession: !!this.round && sessionUndoTarget(this.events, this.round) != null,
       loadError: this.loadError,
     };
   }
@@ -135,10 +142,12 @@ class ShelfStore {
       this.owner = owner;
       const payload = await get<ShelfPayload>(`/api/shelves/${this.id}`);
       const stored = await loadPending(owner, this.id);
-      this.adopt(payload, stored);
+      const landed = new Set(payload.events.map((e) => e.actionId));
+      this.aside = stored.filter((p) => p.aside && !landed.has(p.actionId));
+      this.adopt(payload, stored.filter((p) => !p.aside));
       this.loadError = null;
       this.emit();
-      this.recompute(false);
+      this.recompute(this.retireInvalidPair());
       void this.flush();
     } catch (e) {
       this.loadError = e instanceof ApiError && e.status === 404 ? "This pile doesn't exist or isn't yours." : e instanceof OfflineError ? "You're offline. Reconnect to open this pile." : "This pile couldn't be loaded.";
@@ -147,18 +156,62 @@ class ShelfStore {
     }
   }
 
+  /**
+   * Take what changed elsewhere when you come back to the page. Queued work goes first, and anything
+   * done meanwhile wins: the pile on screen is replaced only when nothing here is waiting. A failure
+   * leaves it as it was.
+   */
+  async refresh(): Promise<void> {
+    await this.flush();
+    const busy = () => !this.payload || this.queue.length > 0 || this.sending || this.thinking;
+    if (busy()) return;
+    const { events, round } = this;
+    const payload = await get<ShelfPayload>(`/api/shelves/${this.id}`).catch(() => null);
+    if (!payload || busy() || this.events !== events || this.round !== round) return;
+    if (payload.shelf.revision === this.payload!.shelf.revision && payload.libraryRevision === this.payload!.libraryRevision && JSON.stringify(payload.round) === JSON.stringify(round)) return;
+    this.adopt(payload, []);
+    this.message = this.asideMessage();
+    this.emit();
+    this.recompute(this.retireInvalidPair());
+  }
+
+  /** Whether a comparison set aside still makes sense: both items in the pile, and in its tier. */
+  private stillPossible(p: Pending): boolean {
+    if (p.action.t !== "judge") return false;
+    const active = new Set(this.activeKeys());
+    return [p.action.a, p.action.b].every((k) => active.has(k) && (!p.within || this.state.tiers.get(k) === p.within));
+  }
+
+  private asideMessage(): string | null {
+    const n = this.aside.length;
+    return n ? `${n} comparison${n === 1 ? "" : "s"} from this device couldn't be saved because the pile changed on another device.` : null;
+  }
+
+  /** Within a tier, drop a pair that is no longer in it. True when a new one has to be chosen. */
+  private retireInvalidPair(): boolean {
+    if (!this.round || validScopedPair(this.round, this.activeKeys(), this.state.tiers)) return false;
+    this.round = { ...this.round, prompt: null };
+    this.thinking = true;
+    this.emit();
+    return true;
+  }
+
   /** Make the server's state authoritative and re-apply still-pending local actions on top. */
   private adopt(payload: ShelfPayload, pending: Pending[]) {
     this.payload = payload;
     const applied = new Set(payload.events.map((e) => e.actionId));
     const remaining = pending.filter((p) => !applied.has(p.actionId));
     this.events = [...payload.events];
-    for (const p of remaining) this.events.push({ seq: ++this.localSeq, actionId: p.actionId, action: p.action, at: new Date(p.at).toISOString() });
+    for (const p of remaining) this.events.push({ seq: ++this.localSeq, actionId: p.actionId, action: marked(p.action, p.within), at: new Date(p.at).toISOString() });
     this.state = replay(this.events);
     this.round = payload.round;
     this.projection = payload.projection;
     this.queue = remaining;
-    this.status = remaining.length ? "saving" : "saved";
+    this.status = this.restStatus();
+  }
+
+  private restStatus(): SaveStatus {
+    return this.queue.length ? "saving" : this.aside.length ? "conflict" : "saved";
   }
 
   private activeKeys(): EntityKey[] {
@@ -198,11 +251,13 @@ class ShelfStore {
     }
     if (res.phase === "plan" && res.id === this.promptFor && this.round) {
       const eligible = eligibleForRound(this.round, this.activeKeys(), this.state.tiers);
-      this.round = { ...this.round, prompt: promptAllowed(this.round, res.prompt, eligible) ? res.prompt : null };
+      const planned = promptAllowed(this.round, res.prompt, eligible) ? res.prompt : null;
+      // An undo while this pair was being chosen has already put the last one back.
+      if (this.thinking) this.round = { ...this.round, prompt: planned };
       this.thinking = false;
       const waiting = this.queue.find((q) => q.awaitingPrompt);
       if (waiting) {
-        waiting.nextPrompt = this.round.prompt;
+        waiting.nextPrompt = planned;
         waiting.awaitingPrompt = false;
         void this.persist();
         void this.flush();
@@ -211,18 +266,24 @@ class ShelfStore {
     this.emit();
   }
 
-  /** Apply an action locally, then queue it for the server. Returns false when it can't apply now. */
-  dispatch(input: Action): boolean {
+  /**
+   * Apply an action locally, then queue it for the server. Returns false when it can't apply now.
+   * `within` is the tier session on screen: Undo there stops where the session began.
+   */
+  dispatch(input: Action, o: { within?: Tier } = {}): boolean {
     if (!this.payload || !this.round) return false;
     let action = input;
     if (answersPrompt(action) && !this.round.prompt) return false;
     if (action.t === "undo") {
-      const ref = undoTarget(this.events);
+      const ref = o.within ? sessionUndoTarget(this.events, this.round) : undoTarget(this.events);
       if (ref == null) return false;
       const local = { t: "undo" as const, ref };
       this.round = undoRound(this.round, ref);
-      this.pushLocal(local, { t: "undo" });
-      this.recompute(!!this.round && !this.round.prompt && !this.round.recap && this.round.goal !== "quick");
+      this.pushLocal(local, { t: "undo" }, { within: o.within });
+      this.retireInvalidPair();
+      this.thinking = !this.round.prompt && !this.round.recap && this.round.goal !== "quick";
+      this.emit();
+      this.recompute(this.thinking);
       return true;
     }
     if (action.t === "place" && this.projection) {
@@ -235,21 +296,24 @@ class ShelfStore {
     const needsPrompt = answersPrompt(action) || action.t === "exclude" || action.t === "restore" || tierRetiresPrompt(this.round, action);
     const next = afterAction(this.round, seq, action, null);
     // afterAction clears the prompt when it was answered or an on-screen book was excluded.
+    const within = answersPrompt(action) ? this.round.compareTier ?? undefined : undefined;
     const wantsPrompt = needsPrompt && !next.recap && next.goal !== "quick" && next.prompt === null;
     this.round = next;
-    this.thinking = wantsPrompt;
+    // Another action while a pair is still being chosen leaves that choice under way.
+    this.thinking = wantsPrompt || (this.thinking && next.prompt === null);
     // The server gets our client-side copy of the action without local-only fields it recomputes.
     const wire: Action = action.t === "place" ? { t: "place", keys: action.keys, position: action.position } : action;
-    this.pushLocal(action, wire, wantsPrompt);
+    this.pushLocal(marked(action, within), wire, { awaitingPrompt: wantsPrompt, within, seq });
     this.recompute(wantsPrompt);
     return true;
   }
 
-  private pushLocal(local: Action, wire: Action, awaitingPrompt = false) {
+  /** `seq` is the one the round recorded for this action, so an undo finds it there. */
+  private pushLocal(local: Action, wire: Action, o: { awaitingPrompt?: boolean; within?: Tier; seq?: number } = {}) {
     const actionId = crypto.randomUUID();
-    this.events = [...this.events, { seq: ++this.localSeq, actionId, action: local, at: new Date().toISOString() }];
+    this.events = [...this.events, { seq: o.seq ?? ++this.localSeq, actionId, action: local, at: new Date().toISOString() }];
     this.state = replay(this.events);
-    this.queue.push({ actionId, action: wire, nextPrompt: null, at: Date.now(), awaitingPrompt });
+    this.queue.push({ actionId, action: wire, nextPrompt: null, at: Date.now(), awaitingPrompt: o.awaitingPrompt ?? false, ...(o.within ? { within: o.within } : {}) });
     this.status = "saving";
     this.emit();
     void this.persist();
@@ -258,7 +322,8 @@ class ShelfStore {
 
   private persist() {
     if (!this.owner) return Promise.resolve();
-    return savePending(this.owner, this.id, this.queue.map(({ actionId, action, nextPrompt, at }) => ({ actionId, action, nextPrompt, at })));
+    const plain = ({ awaitingPrompt: _, ...p }: QueueItem): Pending => p; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return savePending(this.owner, this.id, [...this.aside, ...this.queue].map(plain));
   }
 
   async flush(): Promise<void> {
@@ -274,6 +339,8 @@ class ShelfStore {
             revision: this.payload.shelf.revision,
             action: item.action,
             nextPrompt: item.nextPrompt,
+            ...(item.within ? { within: item.within } : {}),
+            ...(item.reviewed ? { reviewed: true } : {}),
           });
           this.payload = { ...this.payload, shelf: { ...this.payload.shelf, revision: delta.revision } };
           this.events = this.events.map((e) => (e.actionId === item.actionId ? delta.event : e));
@@ -281,8 +348,8 @@ class ShelfStore {
           this.queue.shift();
           if (!this.queue.length && !this.thinking) this.round = mergeRound(this.round, delta.round);
           // A landed write must not hide an unacknowledged conflict banner (it shows while staleCount > 0).
-          this.status = this.queue.length ? "saving" : this.staleCount ? "conflict" : "saved";
-          if (!this.staleCount) this.message = null;
+          this.status = this.restStatus();
+          if (!this.aside.length) this.message = null;
           await this.persist();
           this.emit();
         } catch (e) {
@@ -320,27 +387,49 @@ class ShelfStore {
     }, ms);
   }
 
-  /** After a conflict: take the server's state; keep pending edits that still apply; set aside stale comparisons. */
+  /**
+   * After a conflict: take the server's state and keep the pending edits that still apply. Comparisons
+   * are set aside for you to save or discard (`keepAside`, `dismissConflict`); skips are just dropped.
+   */
   private async resync() {
     const payload = await get<ShelfPayload>(`/api/shelves/${this.id}`);
     const applied = new Set(payload.events.map((e) => e.actionId));
     const remaining = this.queue.filter((q) => !applied.has(q.actionId));
-    const stale = remaining.filter((q) => answersPrompt(q.action));
+    const stale = remaining.filter((q) => q.action.t === "judge");
     const keep = remaining.filter((q) => !answersPrompt(q.action) && q.action.t !== "undo");
-    this.staleCount += stale.length;
+    this.aside = [...this.aside, ...stale.map(({ actionId, action, at, within }): Pending => ({ actionId, action, nextPrompt: null, at, aside: true, ...(within ? { within } : {}) }))];
     this.adopt(payload, keep);
-    this.status = this.staleCount ? "conflict" : keep.length ? "saving" : "saved";
-    this.message = this.staleCount ? `${this.staleCount} comparison${this.staleCount === 1 ? "" : "s"} from this device couldn't be saved because the pile changed on another device.` : null;
+    if (this.aside.length) this.status = "conflict";
+    this.message = this.asideMessage();
+    this.thinking = false;
     await this.persist();
     this.emit();
-    this.recompute(false);
+    this.recompute(this.retireInvalidPair());
   }
 
+  /** Discard the comparisons a conflict set aside. */
   dismissConflict() {
-    this.staleCount = 0;
+    this.settleAside([]);
+  }
+
+  /** Save the comparisons a conflict set aside, those whose two items can still be compared. */
+  keepAside() {
+    this.settleAside(this.aside.filter((p) => this.stillPossible(p)));
+  }
+
+  private settleAside(keep: Pending[]) {
+    this.aside = [];
     this.message = null;
-    this.status = this.queue.length ? "saving" : "saved";
+    for (const { actionId, action, at, within } of keep) {
+      this.events = [...this.events, { seq: ++this.localSeq, actionId, action: marked(action, within), at: new Date(at).toISOString() }];
+      this.queue.push({ actionId, action, nextPrompt: null, at, reviewed: true, ...(within ? { within } : {}) });
+    }
+    this.state = replay(this.events);
+    this.status = this.restStatus();
     this.emit();
+    void this.persist();
+    if (keep.length) this.recompute(false);
+    void this.flush();
   }
 
   async idle(): Promise<void> {
@@ -381,6 +470,9 @@ class ShelfStore {
   }
 }
 
+/** What the server will store for a comparison made within a tier: it leaves a hand-made order alone. */
+const marked = (action: Action, within?: Tier): Action => (action.t === "judge" && within ? { ...action, scoped: true } : action);
+
 /** Prefer the server's round, but keep our prompt when it is the same pair. */
 function mergeRound(local: Round | null, server: Round): Round {
   if (!local) return server;
@@ -404,7 +496,7 @@ export function useShelf(id: string) {
   const store = useMemo(() => shelfStore(id), [id]);
   const snap = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   useEffect(() => {
-    const onVisible = () => document.visibilityState === "visible" && void store.flush();
+    const onVisible = () => document.visibilityState === "visible" && void store.refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [store]);

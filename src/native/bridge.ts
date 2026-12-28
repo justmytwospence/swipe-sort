@@ -16,7 +16,7 @@ import { freshShelves, onShelvesChange, reloadShelves, shelvesState, type ShelfS
 import { linkOutcome, signInOutcome } from "@/client/signin";
 import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } from "@/client/store";
 import { onTraktSyncChange, runTraktSync, traktAutoSync, traktSyncState } from "@/client/trakt";
-import { Action, RoundRequest, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
+import { Action, RoundRequest, TierValue, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
 import { copyForUnit } from "@/ui/copy";
 import { libraryPage, libraryDetail, updateBooks } from "./library";
 
@@ -58,6 +58,10 @@ export type ShelfView = {
   staleCount: number;
   thinking: boolean;
   canUndo: boolean;
+  /** Undo inside a session within a tier (`undo` with `within`), which stops where the session began. */
+  canUndoSession: boolean;
+  /** Comparisons a conflict set aside (`staleCount` of them) that `keepAside` can still save. */
+  keepable: number;
   entities: WireEntity[];
   order: string[];
   unplaced: string[];
@@ -145,6 +149,8 @@ export function toView(id: string, snap: ShelfSnapshot): ShelfView {
     staleCount: snap.staleCount,
     thinking: snap.thinking,
     canUndo: snap.canUndo,
+    canUndoSession: snap.canUndoSession,
+    keepable: snap.aside.filter((x) => x.ready).length,
     entities: snap.active.flatMap((k) => {
       const e = snap.entities.get(k);
       return e ? [toEntity(e)] : [];
@@ -355,7 +361,19 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
   },
 
   async undo(args) {
-    return shelfStore(idOf(args)).dispatch({ t: "undo" });
+    const within = TierValue.optional().safeParse(args.within ?? undefined);
+    if (!within.success) throw new BridgeError("bad_request", "within must be a tier.");
+    return shelfStore(idOf(args)).dispatch({ t: "undo" }, { within: within.data });
+  },
+
+  async keepAside(args) {
+    shelfStore(idOf(args)).keepAside();
+    return null;
+  },
+
+  async discardAside(args) {
+    shelfStore(idOf(args)).dismissConflict();
+    return null;
   },
 
   async reloadShelf(args) {
@@ -471,10 +489,10 @@ export function installBridge(): () => void {
     }),
     onTraktSyncChange(() => push(syncPush("trakt", traktSyncState()), "sync:trakt")),
   );
-  // Flush queued actions when the app comes back to the foreground.
+  // Back in the foreground: send what is queued, then take what changed on other devices.
   const onVisible = () => {
     if (document.visibilityState !== "visible" || !bridge) return;
-    for (const id of bridge.open.keys()) void shelfStore(id).flush();
+    for (const id of bridge.open.keys()) void shelfStore(id).refresh();
   };
   document.addEventListener("visibilitychange", onVisible);
   state.teardown.push(() => document.removeEventListener("visibilitychange", onVisible));

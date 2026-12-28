@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pairId } from "@/domain/events";
 import { compute } from "@/client/compute";
 import { bindAccount, clearAllPending, loadPending, savePending } from "@/client/pending";
-import { resetStoreAccount, setIdentityLoader, setStoreAccount, shelfStore } from "@/client/store";
+import { dropStore, resetStoreAccount, setIdentityLoader, setStoreAccount, shelfStore } from "@/client/store";
 import { loadMe, type Me } from "@/client/library";
 import { FakeServer, installDomPolyfills } from "./ui-support";
 
@@ -35,12 +35,13 @@ afterEach(() => {
 });
 
 /** A store that has finished loading and computing its first projection. */
-async function ready(id = newId()) {
+const ready = (id = newId()) => readyAs(id, "saved");
+async function readyAs(id: string, status: "saved" | "conflict") {
   const store = shelfStore(id);
   await vi.waitFor(() => {
     const s = store.snapshot();
     expect(s.payload).not.toBeNull();
-    expect(s.status).toBe("saved");
+    expect(s.status).toBe(status);
   });
   return { store, id };
 }
@@ -171,7 +172,8 @@ describe("shelf store", () => {
       expect(server.events.some((e) => e.action.t === "tier" && e.action.keys[0] === "b:5")).toBe(true);
     });
     await vi.waitFor(() => expect(store.snapshot().staleCount).toBe(1));
-    await vi.waitFor(async () => expect(await loadPending(ACCOUNT, store.id)).toEqual([]));
+    // Kept on this device until it is saved or discarded.
+    await vi.waitFor(async () => expect((await loadPending(ACCOUNT, store.id)).map((p) => [p.action, p.aside])).toEqual([[judge, true]]));
 
     const s = store.snapshot();
     expect(s.status).toBe("conflict");
@@ -184,6 +186,56 @@ describe("shelf store", () => {
 
     store.dismissConflict();
     expect(store.snapshot().staleCount).toBe(0);
+    expect(store.snapshot().status).toBe("saved");
+    await vi.waitFor(async () => expect(await loadPending(ACCOUNT, store.id)).toEqual([]));
+  });
+
+  it("can save a comparison a conflict set aside, even after a reload, unless one of its items has gone", async () => {
+    const { store } = await ready();
+    server.externalAction({ t: "tier", keys: ["b:6"], tier: "S", before: null });
+    store.dispatch({ ...judge });
+    await vi.waitFor(() => expect(store.snapshot().aside).toEqual([{ a: "b:1", b: "b:2", r: "a", within: null, ready: true }]));
+    // A new page finds it again.
+    dropStore(store.id);
+    const { store: again } = await readyAs(store.id, "conflict");
+    expect(again.snapshot().staleCount).toBe(1);
+    const { prompt } = again.snapshot().round!;
+    again.keepAside();
+    await vi.waitFor(() => expect(again.snapshot().status).toBe("saved"));
+    expect(server.events.filter((e) => e.action.t === "judge")).toHaveLength(1);
+    expect(again.snapshot().staleCount).toBe(0);
+    expect(server.posts.at(-1)!.reviewed).toBe(true);
+    // It answered the pair that was still on screen, so the next one follows.
+    expect(server.round.prompt).not.toEqual(prompt);
+
+    server.externalAction({ t: "exclude", keys: [server.round.prompt!.a] });
+    const { prompt: gone } = again.snapshot().round!;
+    again.dispatch({ t: "judge", a: gone!.a, b: gone!.b, r: "a" });
+    await vi.waitFor(() => expect(again.snapshot().aside.map((x) => x.ready)).toEqual([false]));
+    again.keepAside();
+    await vi.waitFor(() => expect(again.snapshot().status).toBe("saved"));
+    expect(server.events.filter((e) => e.action.t === "judge")).toHaveLength(1);
+  });
+
+  it("puts the last pair back when undone before it was sent", async () => {
+    const { store } = await ready();
+    server.offline = true;
+    store.dispatch({ ...judge });
+    await vi.waitFor(() => expect(store.snapshot().round?.prompt).not.toBeNull());
+    expect(store.dispatch({ t: "undo" })).toBe(true);
+    expect(store.snapshot().round?.prompt).toEqual({ a: "b:1", b: "b:2" });
+    expect(store.snapshot().round?.count).toBe(0);
+    expect(store.snapshot().thinking).toBe(false);
+  });
+
+  it("refresh takes another device's changes once nothing is queued, and keeps the pile when offline", async () => {
+    const { store } = await ready();
+    server.externalAction({ t: "tier", keys: ["b:6"], tier: "S", before: null });
+    await store.refresh();
+    expect(store.snapshot().state.tiers.get("b:6")).toBe("S");
+    server.offline = true;
+    await store.refresh();
+    expect(store.snapshot().loadError).toBeNull();
     expect(store.snapshot().status).toBe("saved");
   });
 

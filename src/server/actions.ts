@@ -3,7 +3,7 @@ import { db, type Queryable } from "./db";
 import { HttpError } from "./http";
 import { defaultTopN, projection, projectContext, shelfContext, type ShelfContext } from "./shelves";
 import { undoTarget } from "@/domain/events";
-import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, newRound, promptAllowed, tierRetiresPrompt, undoRound } from "@/domain/round";
+import { afterAction, answersPrompt, eligibleForRound, matchesPrompt, newRound, promptAllowed, sessionUndoTarget, tierRetiresPrompt, undoRound, validScopedPair } from "@/domain/round";
 import type { Action, ActionRequest, EntityKey, Prompt, Round, RoundRequest, StoredEvent } from "@/domain/types";
 import { place, placementTargets } from "@/engine/placement";
 import { next, scheduleSeed } from "@/engine/schedule";
@@ -49,7 +49,7 @@ export async function startRound(owner: string, shelfId: string, req: RoundReque
     const topN = Math.max(1, Math.min(req.topN ?? defaultTopN(ctx.shelf.config, ctx.active.length), Math.max(1, ctx.active.length - 1)));
     const untiered = [...p.order, ...p.unplaced].filter((k) => active.has(k) && !ctx.state.tiers.has(k));
     const tiered = [...p.order, ...p.unplaced].filter((k) => active.has(k) && ctx.state.tiers.has(k));
-    const round = newRound({ goal: req.goal, focus: req.goal === "focus" ? req.focus ?? null : null, topN, startOrder: p.order, quick: req.goal === "quick" ? [...untiered, ...tiered] : [], compareTier });
+    const round = newRound({ goal: req.goal, focus: req.goal === "focus" ? req.focus ?? null : null, topN, startOrder: p.order, quick: req.goal === "quick" ? [...untiered, ...tiered] : [], compareTier, startSeq: ctx.shelf.next_seq });
     round.prompt = serverPrompt(ctx, round);
     await saveRound(tx, owner, shelfId, round);
     return round;
@@ -64,8 +64,7 @@ export async function repairScopedPrompt(owner: string, shelfId: string): Promis
   return db().transaction(async (tx) => {
     const ctx = await shelfContext(owner, shelfId, tx, { lock: true });
     const round = ctx.round;
-    if (!round?.compareTier || !round.prompt) return round;
-    if (promptAllowed(round, round.prompt, eligibleForRound(round, ctx.active, ctx.state.tiers))) return round;
+    if (!round || validScopedPair(round, ctx.active, ctx.state.tiers)) return round;
     const repaired: Round = { ...round, prompt: null };
     repaired.prompt = serverPrompt(ctx, repaired);
     await saveRound(tx, owner, shelfId, repaired);
@@ -90,13 +89,22 @@ export async function append(owner: string, shelfId: string, req: ActionRequest)
     const active = new Set(ctx.active);
     const known = new Set([...ctx.entities.map((e) => e.key), ...ctx.suspended]);
     let action: Action = req.action;
+    /** Kept after a conflict: evidence about two items, not an answer to the current question. */
+    const elsewhere = !!req.within && round.compareTier !== req.within;
+    const aside = !!req.reviewed && action.t === "judge" && (elsewhere || !matchesPrompt(round, action));
+    if (elsewhere && !aside) throw new HttpError(409, "stale_scope", "Another session has started in this pile.", { round });
 
     switch (action.t) {
       case "judge":
       case "skip":
       case "skipSide":
-        if (!matchesPrompt(round, action)) throw new HttpError(409, "stale_prompt", "That comparison is no longer the current one.", { round });
+        if (!aside && (!matchesPrompt(round, action) || !validScopedPair(round, ctx.active, ctx.state.tiers))) throw new HttpError(409, "stale_prompt", "That comparison is no longer the current one.", { round });
         if (action.t !== "skipSide" && (!active.has(action.a) || !active.has(action.b))) throw new HttpError(422, "invalid", "Those items are not both in this pile.");
+        if (action.t === "judge") {
+          const scope = aside ? req.within : round.compareTier;
+          if (scope && [action.a, action.b].some((k) => ctx.state.tiers.get(k) !== scope)) throw new HttpError(422, "invalid", "Those items are not both in this tier.");
+          action = { t: "judge", a: action.a, b: action.b, r: action.r, ...(scope ? { scoped: true as const } : {}) };
+        }
         break;
       case "exclude":
         if (action.keys.some((k) => !known.has(k) || ctx.state.excluded.has(k))) throw new HttpError(422, "invalid", "Some of those items can't be excluded.");
@@ -116,7 +124,7 @@ export async function append(owner: string, shelfId: string, req: ActionRequest)
         break;
       }
       case "undo": {
-        const ref = undoTarget(ctx.events);
+        const ref = req.within ? sessionUndoTarget(ctx.events, round) : undoTarget(ctx.events);
         if (ref == null) throw new HttpError(422, "nothing_to_undo", "Nothing to undo.");
         action = { t: "undo", ref };
         break;
@@ -139,7 +147,9 @@ export async function append(owner: string, shelfId: string, req: ActionRequest)
     after.active = ctx.entities.map((e) => e.key).filter((k) => !after.state.excluded.has(k));
     const eligibleAfter = (r: Round) => eligibleForRound(r, after.active, after.state.tiers);
 
-    if (action.t === "undo") {
+    if (aside) {
+      // The session on screen goes on as it was.
+    } else if (action.t === "undo") {
       round = undoRound(round, action.ref!);
       if (round.prompt && !promptAllowed(round, round.prompt, eligibleAfter(round))) round = { ...round, prompt: serverPrompt(after, round) };
     } else {
