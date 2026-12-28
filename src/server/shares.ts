@@ -7,7 +7,7 @@ import { projection, shelfContext, shelfRow } from "./shelves";
 import type { AnyPublicShelf, PublicEntry, PublicMediaEntry, PublicMediaShelf, PublicShelf, ShareOptions, Tier, Unit } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import { isMedia, unitOf, type MediaItem } from "@/domain/media";
-import { artworkUrls, serveSharedPoster } from "./trakt-images";
+import { artworkUrls, serveSharedPoster } from "./artwork";
 
 export const coverId = (url: string) => sha256(`cover:${url}`).slice(0, 32);
 
@@ -17,7 +17,7 @@ export type Built = {
   digest: string;
   revision: number;
   omitted: { nonPublic: number; unplaced: number; excluded: number };
-  /** Server only: public poster image id to Trakt artwork URL. Stored with the share, never returned to a browser. */
+  /** Server only: public poster image id to its source's artwork URL. Stored with the share, never returned to a browser. */
   sources: Record<string, string>;
   /** Owner preview only: public poster image id to the owner's own `/api/artwork/:id`. Never stored. */
   previewArt: Record<string, string>;
@@ -66,22 +66,21 @@ export async function buildPublic(owner: string, shelfId: string, options: Share
 /**
  * The allowlist for movie, TV and imported piles, per unit: movie and show give title and year;
  * season and episode give the show name and numbers; an imported item gives its title and subtitle
- * lines. Posters (Trakt units only) are opaque image ids; imported images are hotlinks chosen by the
- * importer and are never published. Watch dates, plays, ratings, watchlist state and ids stay out.
+ * lines. Posters (from a service only) are opaque image ids; imported images are hotlinks chosen by the
+ * importer and are never published. Any other unit gives what a movie does. Watch dates, plays, ratings, watchlist state and ids stay out.
  */
 function mediaEntry(item: MediaItem, rank: number | null, tier: Tier | null, imageId: string | null): PublicMediaEntry {
   const base = { rank, tier, title: item.title };
   const poster = { poster: imageId ? { imageId } : null };
   switch (item.unit) {
-    case "movie":
-    case "show":
-      return { ...base, year: item.releaseYear, ...poster };
     case "season":
       return { ...base, show: item.show?.name ?? item.title, season: item.seasonNumber, ...poster };
     case "episode":
       return { ...base, show: item.show?.name ?? "", season: item.seasonNumber, episode: item.episodeNumber, ...poster };
-    default:
+    case "item":
       return { ...base, subtitle: item.subtitle.slice(0, 4) };
+    default:
+      return { ...base, year: item.releaseYear, ...poster };
   }
 }
 
@@ -96,8 +95,7 @@ async function buildPublicMedia(owner: string, ctx: Awaited<ReturnType<typeof sh
     options.scope.kind === "tiers"
       ? TIERS.flatMap((t) => ctx.state.tierOrder.filter((k) => ctx.state.tiers.get(k) === t && ctx.active.includes(k) && allowed(k)).map((k): [string, Tier | null, number | null] => [k, t, null]))
       : order.map((k, i): [string, Tier | null, number | null] => [k, null, i + 1]);
-  const trakt = ctx.unit !== "item";
-  const urls = trakt ? await artworkUrls(owner, placed.map(([k]) => itemOf(k)!.id)) : new Map<number, string>();
+  const urls = await artworkUrls(owner, placed.map(([k]) => itemOf(k)!.id));
   const sources: Record<string, string> = {};
   const previewArt: Record<string, string> = {};
   const entries = placed.map(([k, tier, rank]) => {

@@ -3,13 +3,13 @@ import { z } from "zod";
 import { beginLink, beginLogin, completeLogin, deleteAccount, describeAccount, logout, openLinkTicket, redeemHandoff, requireAccount, setDisplayName, setHandedness, unlinkProvider, type Account } from "./auth";
 import { finishPasskey, PasskeyResponse, passkeyOptions, removePasskey } from "./passkeys";
 import { append, startRound } from "./actions";
+import { serveArtwork } from "./artwork";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
 import { createImport } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
 import { serverSources } from "./sources";
-import { serveArtwork } from "./trakt-images";
 import { ActionRequest, CLASSIFICATIONS, FORMS, RoundRequest, ShareOptions, ShelfConfig, ShelfInput } from "@/domain/types";
 import { IMPORT_MAX_BODY_BYTES, ImportRequest } from "@/domain/import";
 import { MEDIA_UNITS } from "@/domain/media";
@@ -86,7 +86,7 @@ for (const path of ["sync", "sync/:source"]) {
     return json(await sync.step(account, action));
   });
 }
-/** Owner-only cached Trakt artwork for one media row; never accepts a URL. 404 means "use the typeset cover". */
+/** Owner-only cached artwork for one media row; never accepts a URL. 404 means "use the typeset cover". */
 add("GET", "artwork/:id", ({ account, params }) => serveArtwork(account.id, params[0]));
 const LibraryQuery = z
   .object({ unit: z.enum(["book", ...MEDIA_UNITS]).default("book"), importId: z.string().uuid().optional() })
