@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useInput, useSizeClass } from "./adaptive";
+import { isDragActive } from "./dragState";
 
 // ------------------------------------------------------------------ scroll lock
 
@@ -391,6 +392,7 @@ export type ItemMenuHandlers = {
   onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
   onPointerUp: () => void;
   onPointerCancel: () => void;
+  onTouchEnd: (e: React.TouchEvent<HTMLElement>) => void;
   onClickCapture: (e: React.MouseEvent<HTMLElement>) => void;
 };
 
@@ -399,11 +401,19 @@ export type ItemMenuHandlers = {
  * context-menu key or Shift+F10, and, with `longPress`, a long press on touch. Bind the handlers to
  * the item with `bind(key)` and render `element` once. On compact touch it is an action sheet, like
  * every menu. This is how a list offers the non-drag way to move an item ("Move to…").
+ *
+ * `longPress: "release"` is for items a finger can also drag. A touch drag starts sooner than a long
+ * press, so the menu opens when a held finger lifts without having moved. `bind` can override the
+ * option for one kind of item.
  */
-export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?: boolean; onOpen?: () => void } = {}) {
+export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?: boolean | "release"; onOpen?: () => void } = {}) {
   const [at, setAt] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  /** `lift` is set once a "release" press has been held long enough. */
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; lift?: () => void } | null>(null);
+  const finger = useRef(false);
+  // The lift opened the menu: its touchend must not go on to click whatever is now under the finger.
+  const opened = useRef(false);
   // After a long press the finger's lift can still click the item: swallow that one click. It is
   // forgotten at the next pointerdown, or a moment after the lift if no click came (a cancelled touch).
   const swallow = useRef(false);
@@ -438,9 +448,11 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
     opener.current = el;
     setAt({ x, y, items: buildRef.current(key) });
   };
-  const bind = (key: K): ItemMenuHandlers => ({
+  const bind = (key: K, longPress = opts.longPress): ItemMenuHandlers => ({
     onContextMenu: (e) => {
       e.preventDefault();
+      // Android raises this during a long press that may yet become a drag: the lift decides.
+      if (longPress === "release" && (finger.current || (e.nativeEvent as PointerEvent).pointerType === "touch" || isDragActive())) return;
       openAt(key, e.clientX, e.clientY, e.currentTarget);
     },
     onKeyDown: (e) => {
@@ -452,8 +464,10 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
     },
     onPointerDown: (e) => {
       swallow.current = false;
+      opened.current = false;
       settle();
-      if (!opts.longPress || e.pointerType !== "touch") return;
+      finger.current = e.pointerType === "touch";
+      if (!longPress || !finger.current) return;
       if (press.current) return stop(); // a second finger: a pinch or a scroll, not a press
       stop();
       const [x, y, el] = [e.clientX, e.clientY, e.currentTarget];
@@ -461,9 +475,16 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
         x,
         y,
         timer: setTimeout(() => {
+          const open = () => {
+            swallow.current = true;
+            openAt(key, x, y, el);
+          };
+          if (longPress === "release") {
+            if (press.current) press.current.lift = open;
+            return;
+          }
           press.current = null;
-          swallow.current = true;
-          openAt(key, x, y, el);
+          open();
         }, LONG_PRESS_MS),
       };
     },
@@ -471,8 +492,19 @@ export function useItemMenu<K>(build: (key: K) => MenuItem[], opts: { longPress?
       const p = press.current;
       if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) stop();
     },
-    onPointerUp: lifted,
+    onPointerUp: () => {
+      const lift = press.current?.lift;
+      if (lift) {
+        opened.current = true;
+        lift();
+      }
+      lifted();
+    },
     onPointerCancel: lifted,
+    onTouchEnd: (e) => {
+      if (opened.current) e.preventDefault();
+      opened.current = false;
+    },
     onClickCapture: (e) => {
       if (!swallow.current) return;
       swallow.current = false;
