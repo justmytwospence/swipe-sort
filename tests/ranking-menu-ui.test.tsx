@@ -230,4 +230,8 @@ describe("workspace.css", () => {
     expect(narrow).toMatch(/\.row-handle \{\s*width: 44px;/);
   });
 
+  it("switches its layout only on size classes", () => {
+    const widths = [...css.matchAll(/@media \((?:max|min)-width: (\d+)px\)/g)].map((m) => m[1]);
+    expect(widths.filter((w) => !["599", "600", "839", "840", "1199", "1200"].includes(w))).toEqual([]);
+  });
 });
