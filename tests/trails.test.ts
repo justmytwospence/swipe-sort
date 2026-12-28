@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+// Trails and hikes: duplicates, suggested groups, one entry per trail or outing, and sheet rows.
+import { describe, expect, it } from "vitest";
+import { parseGpx } from "@/client/gpx";
+import { toSheet } from "@/client/import";
+import { buildHikes, buildTrails, collapseDuplicates, detectTrailColumns, publicName, suggestGroups, trailsFromSheet, trailSubtitle, type TrailInput } from "@/domain/trails";
+
+type XY = [number, number];
+const LAT = 40.123456;
+const LON = -105.654321;
+/** Metres east and north of a made-up trailhead. */
+const place = ([x, y]: XY) => ({ lat: LAT + y / 111_195, lon: LON + x / (111_195 * Math.cos((LAT * Math.PI) / 180)) });
+/** Points every 25 m or so along the corners, each moved up to `noise` metres. */
+function path(corners: XY[], noise = 0): XY[] {
+  const out: XY[] = [corners[0]];
+  for (let i = 1; i < corners.length; i++) {
+    const [a, b] = [corners[i - 1], corners[i]];
+    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 25));
+    for (let k = 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  return out.map(([x, y], i) => [x + noise * Math.sin(i * 1.7), y + noise * Math.cos(i * 2.3)]);
+}
+const LOOP: XY[] = [[0, 0], [0, 1500], [1500, 1500], [1500, 0], [0, 0]];
+const OTHER_LOOP: XY[] = [[0, 0], [0, -1500], [-1500, -1500], [-1500, 0], [0, 0]];
+const LINE: XY[] = [[0, 0], [800, 1200], [900, 3000]];
+
+const point = (tag: string, start?: string) => (p: XY, i: number) => {
+  const { lat, lon } = place(p);
+  return `<${tag} lat="${lat}" lon="${lon}"><ele>${2000 + i}</ele>${start ? `<time>${new Date(Date.parse(start) + i * 20_000).toISOString()}</time>` : ""}</${tag}>`;
+};
+const route = (name: string, pts: XY[]) => `<rte><name>${name}</name>${pts.map(point("rtept")).join("")}</rte>`;
+const track = (name: string, pts: XY[], start?: string) => `<trk><name>${name}</name><trkseg>${pts.map(point("trkpt", start)).join("")}</trkseg></trk>`;
+const read = (...body: string[]) => parseGpx(`<gpx xmlns="http://www.topografix.com/GPX/1/1">${body.join("")}</gpx>`).entries;
+
+const plan = () => route("Skyline Loop", path(LOOP));
+const first = () => track("Skyline Loop 2024-05-01", path(LOOP, 8), "2024-05-01T16:00:00Z");
+const second = () => track("Morning Hike", path(LOOP, 6), "2024-06-12T16:00:00Z");
+const three = () => read(plan(), first(), second());
+const rows = (...raw: string[][]) => {
+  const sheet = toSheet(raw);
+  return trailsFromSheet(sheet, true, detectTrailColumns(raw[0]));
+};
+const row = (over: Partial<TrailInput>): TrailInput => ({ identity: `text:${JSON.stringify(over)}`, kind: "text", name: null, region: null, difficulty: null, distanceM: null, gainM: null, completed: null, date: null, segments: [], ...over });
+
+describe("a planned route and two recordings", () => {
+  it("is one trail and two hikes once the suggestion is confirmed", () => {
+    const entries = three();
+    const { groups } = suggestGroups(entries);
+    expect(groups).toEqual([{ name: "Skyline Loop", members: [entries[0].identity, expect.any(String), expect.any(String)], reversed: [] }]);
+
+    const confirmed = groups.map((g) => g.members);
+    const trails = buildTrails(entries, confirmed);
+    expect(trails.entries).toHaveLength(1);
+    expect(trails.entries[0]).toMatchObject({ identity: entries[0].identity, name: "Skyline Loop", subtitle: "3.7 mi · 790 ft gain", facets: { completed: true, date: "2024-06-12" } });
+    expect(trails.counts).toEqual({ input: 3, duplicates: 0, merged: 2, skipped: 0, ambiguous: 0 });
+
+    const hikes = buildHikes(entries, confirmed);
+    expect(hikes.entries.map((e) => [e.name, e.facets.date])).toEqual([["Skyline Loop, outing 1", "2024-05-01"], ["Skyline Loop, outing 2", "2024-06-12"]]);
+    expect(hikes.counts).toMatchObject({ merged: 0, skipped: 1 });
+  });
+
+  it("never applies a suggestion by itself", () => {
+    expect(buildTrails(three()).entries).toHaveLength(3);
+    expect(buildHikes(three()).entries.map((e) => e.name)).toEqual(["Skyline Loop", "Morning Hike"]);
+  });
+
+  it("collapses the same file imported twice", () => {
+    const once = three();
+    const twice = [...three(), ...three()];
+    const groups = suggestGroups(twice).groups;
+    expect(groups).toEqual(suggestGroups(once).groups);
+    const confirmed = groups.map((g) => g.members);
+    for (const build of [buildTrails, buildHikes]) {
+      expect(build(twice, confirmed).entries).toEqual(build(once, confirmed).entries);
+      expect(build(twice, confirmed).counts.duplicates).toBe(3);
+      expect(build(twice, confirmed).warnings[0]).toBe("3 exact duplicates were merged.");
+    }
+  });
+
+  it("finds the same trail again from any one of its files, in any order", () => {
+    const entries = three();
+    const confirmed = [suggestGroups(entries).groups[0].members];
+    const id = buildTrails(entries, confirmed).entries[0].identity;
+    for (const e of read(second())) expect(buildTrails([e], confirmed).entries[0].identity).toBe(id);
+    const flipped = [...three()].reverse();
+    expect(suggestGroups(flipped)).toEqual(suggestGroups(entries));
+    expect(buildTrails(flipped, confirmed).entries).toEqual(buildTrails(entries, confirmed).entries);
+    expect(buildHikes(flipped, confirmed).entries).toEqual(buildHikes(entries, confirmed).entries);
+  });
+
+  it("publishes no coordinate, time or date", () => {
+    const entries = [...three(), ...read(track(`Camp ${place([0, 0]).lat}, ${place([0, 0]).lon} at 08:15`, path(LINE), "2024-07-04T14:15:00Z"))];
+    const s = suggestGroups(entries);
+    const confirmed = s.groups.map((g) => g.members);
+    for (const b of [buildTrails(entries, confirmed), buildHikes(entries, confirmed)]) {
+      const open = JSON.stringify([b.entries.map((e) => [e.name, e.subtitle]), b.warnings, b.counts, s.warnings]);
+      expect(open).not.toMatch(/40\.1|105\.6|2024|08:15|16:00/);
+      expect(open).toContain("Camp");
+      expect(JSON.stringify(b.entries.map((e) => e.facets))).not.toMatch(/40\.1|105\.6|T\d\d:/);
+    }
+  });
+});
+
+describe("suggested groups", () => {
+  it("keep a different loop from the same trailhead apart, even with the same name", () => {
+    expect(suggestGroups(read(route("Trailhead Loop", path(LOOP)), route("Trailhead Loop", path(OTHER_LOOP)))).groups).toEqual([]);
+    // Half shared, same length: the south side differs.
+    const inner: XY[] = [[0, 0], [0, 1500], [-1500, 1500], [-1500, 0], [0, 0]];
+    expect(suggestGroups(read(route("Trailhead Loop", path(LOOP)), route("Trailhead Loop", path(inner)))).groups).toEqual([]);
+  });
+
+  it("include a reversed route and say so", () => {
+    for (const shape of [LOOP, LINE]) {
+      const [a, b] = read(route("Ridge", path(shape)), track("Afternoon Walk", path([...shape].reverse(), 5), "2024-05-01T16:00:00Z"));
+      expect(suggestGroups([b, a]).groups).toEqual([{ name: "Ridge", members: [a.identity, b.identity], reversed: [b.identity] }]);
+    }
+  });
+
+  it("don't call an out and back reversed, or a loop started elsewhere", () => {
+    const there: XY[] = [...LINE, ...[...LINE].reverse().slice(1)];
+    const later: XY[] = [[1500, 1500], [1500, 0], [0, 0], [0, 1500], [1500, 1500]];
+    for (const [a, b] of [[there, there], [LOOP, later]]) {
+      const [g] = suggestGroups(read(route("Ridge", path(a)), track("Ridge", path(b, 5), "2024-05-01T16:00:00Z"))).groups;
+      expect(g.members).toHaveLength(2);
+      expect(g.reversed).toEqual([]);
+    }
+  });
+
+  it("match rows by specific name, region and distance", () => {
+    const n = (...r: Partial<TrailInput>[]) => suggestGroups(r.map(row)).groups.map((g) => g.members.length);
+    expect(n({ name: "Bear Lake" }, { name: "bear  lake 5/1/2024", region: "Colorado" })).toEqual([2]);
+    expect(n({ name: "Bear Lake", region: "Utah" }, { name: "Bear Lake", region: "Colorado" })).toEqual([]);
+    expect(n({ name: "Bear Lake", distanceM: 5000 }, { name: "Bear Lake", distanceM: 9000 })).toEqual([]);
+    expect(n({ name: "Morning Hike", date: "2024-05-01" }, { name: "Morning Hike", date: "2024-05-02" })).toEqual([]);
+  });
+
+  it("leave a row that fits two trails for the user", () => {
+    const s = suggestGroups([...read(route("Trailhead Loop", path(LOOP)), route("Trailhead Loop", path(OTHER_LOOP))), row({ name: "Trailhead Loop" })]);
+    expect(s).toEqual({ groups: [], ambiguous: 1, warnings: ["1 entry matches more than one trail by name and stayed separate."] });
+  });
+
+  it("count an entry confirmed in two groups and keep the first", () => {
+    const [a, b, c] = [row({ name: "A" }), row({ name: "B" }), row({ name: "C" })];
+    const t = buildTrails([a, b, c], [[a.identity, b.identity, "gone"], [b.identity, c.identity]]);
+    expect(t.entries.map((e) => e.name)).toEqual(["A", "C"]);
+    expect(t.counts).toMatchObject({ merged: 1, ambiguous: 1 });
+  });
+});
+
+describe("names and subtitles", () => {
+  it.each([
+    ["Skyline Loop 2024-05-01", "Skyline Loop"],
+    ["2024-05-01_Skyline Loop.gpx", "Skyline Loop"],
+    ["20240501_081233 Skyline", "Skyline"],
+    ["Skyline (May 1st, 2024)", "Skyline"],
+    ["Skyline on 5/1/24 8:15 AM", "Skyline"],
+    ["Skyline - 1 May 2024 - North", "Skyline - North"],
+    ["Skyline 2024", "Skyline"],
+    ["Skyline 2024-05-01T08:12:33Z", "Skyline"],
+    ["Lake 40.12345, -105.65432", "Lake"],
+    ["Lake 40° 7' 24\" N 105° 39' W", "Lake"],
+    ["May Lake", "May Lake"],
+    ["March to the Sea", "March to the Sea"],
+    ["Point 1982", "Point 1982"],
+    ["Route 66 -- East", "Route 66 -- East"],
+    ["Walk On", "Walk On"],
+  ])("%s → %s", (raw, name) => expect(publicName(raw)).toBe(name));
+
+  it("stay within 200 characters, numbered or not", () => {
+    const long = "é".repeat(300);
+    const b = buildHikes([row({ name: long, completed: true, date: "2024-05-01" }), row({ name: long, completed: true, date: "2024-05-02" })]);
+    expect(b.entries.map((e) => e.name.length)).toEqual([200, 200]);
+    expect(b.entries[1].name).toMatch(/, outing 2$/);
+    expect(publicName("2024-05-01")).toBeNull();
+    expect(buildTrails([row({ name: "2024-05-01" })]).entries[0].name).toBe("Untitled trail");
+  });
+
+  it("show only what is known", () => {
+    expect(trailSubtitle(8369, 366)).toBe("5.2 mi · 1,200 ft gain");
+    expect(trailSubtitle(8369, 366, "metric")).toBe("8.4 km · 365 m gain");
+    expect(trailSubtitle(8369, null)).toBe("5.2 mi");
+    expect(trailSubtitle(null, null)).toBeNull();
+  });
+});
+
+describe("sheet rows", () => {
+  it("find their columns by header", () => {
+    expect(detectTrailColumns(["Trail Name", "Distance (km)", "Elevation Gain ft", "Date Completed", "Area", "Difficulty", "Status"])).toEqual({ name: 0, distance: 1, gain: 2, date: 3, region: 4, difficulty: 5, completed: 6 });
+    expect(detectTrailColumns(["title", "Miles", "elevationGain"])).toEqual({ name: 0, distance: 1, gain: 2, date: null, region: null, difficulty: null, completed: null });
+    expect(detectTrailColumns(["Foo", "Rating"]).name).toBeNull();
+  });
+
+  it("stay usable with only a name, and a saved trail isn't completed", () => {
+    const r = rows(["Name", "Date", "Completed"], ["Bear Lake", "", ""], ["Emerald Lake", "2024-05-01", ""], ["Mills Lake", "", "no"], ["Sky Pond", "2024-06-01", "yes"], ["", "2024-06-01", ""]);
+    expect(r.errors).toEqual([{ line: 6, message: "Name is missing." }]);
+    expect(r.entries.map((e) => e.completed)).toEqual([null, null, false, true]);
+    const trails = buildTrails(r.entries);
+    expect(trails.entries.map((e) => [e.name, e.subtitle])).toEqual([["Bear Lake", null], ["Emerald Lake", null], ["Mills Lake", null], ["Sky Pond", null]]);
+    const hikes = buildHikes(r.entries);
+    expect(hikes.entries.map((e) => e.name)).toEqual(["Sky Pond"]);
+    expect(hikes.counts.skipped).toBe(3);
+  });
+
+  it("read units from the cell, then the header, then the default", () => {
+    const r = rows(["Name", "Distance (km)", "Gain"], ["A", "10", "1,200"], ["B", "5.2 mi", "300 m"], ["C", "8,5", ""], ["D", "far", "0"], ["E", "0", "-"]);
+    expect(r.entries.map((e) => [e.distanceM, e.gainM])).toEqual([[10000, 366], [8369, 300], [8500, null], [null, 0], [null, null]]);
+    expect(r.warnings).toEqual(["2 distances or gains have no unit and were read as miles or feet.", "1 distance couldn't be read and was left blank.", "1 elevation gain couldn't be read and was left blank."]);
+    expect(r.warnings.join()).not.toContain("far");
+  });
+
+  it("read dates, and leave a day that could be a month blank", () => {
+    const dates = (...d: string[]) => rows(["Name", "Date completed"], ...d.map((x, i) => [`T${i}`, x]));
+    expect(dates("2024-05-01", "May 3, 2024", "4 Jun 2024", "2024-13-01").entries.map((e) => [e.date, e.completed])).toEqual([["2024-05-01", true], ["2024-05-03", true], ["2024-06-04", true], [null, null]]);
+    expect(dates("5/1/2024", "5/28/2024").entries.map((e) => e.date)).toEqual(["2024-05-01", "2024-05-28"]);
+    expect(dates("5/1/2024", "28/5/2024").entries.map((e) => e.date)).toEqual(["2024-01-05", "2024-05-28"]);
+    const unclear = dates("5/1/2024", "4/4/2024");
+    expect(unclear.entries.map((e) => [e.date, e.completed])).toEqual([[null, true], ["2024-04-04", true]]);
+    expect(unclear.warnings).toEqual(["1 date could be day or month first and was left blank."]);
+  });
+
+  it("keep their identity when only the status changes, and separate outings by date", () => {
+    const file = (done: string) => rows(["Name", "Distance", "Completed"], ["Bear Lake", "3", done]).entries[0];
+    expect(file("").identity).toBe(file("yes").identity);
+    const log = rows(["Name", "Hiked on"], ["Bear Lake", "2024-07-01"], ["Bear Lake", "2024-05-01"], ["Bear Lake", "2024-05-01"]).entries;
+    expect(collapseDuplicates(log).duplicates).toBe(1);
+    expect(buildHikes(log).entries.map((e) => [e.name, e.facets.date])).toEqual([["Bear Lake, outing 1", "2024-05-01"], ["Bear Lake, outing 2", "2024-07-01"]]);
+  });
+
+  it("add details to a recording instead of a second outing", () => {
+    const listed = rows(["Name", "Region", "Difficulty", "Completed on"], ["Skyline Loop", "Front Range", "HARD", "2024-05-01"], ["Skyline Loop", "Front Range", "hard", "2023-05-01"]).entries;
+    const hikes = buildHikes([...read(first()), ...listed]);
+    expect(hikes.entries.map((e) => [e.name, e.facets.region, e.facets.difficulty, e.facets.date])).toEqual([
+      ["Skyline Loop, outing 1", "Front Range", "Hard", "2023-05-01"],
+      ["Skyline Loop, outing 2", "Front Range", "Hard", "2024-05-01"],
+    ]);
+    expect(hikes.counts.merged).toBe(1);
+  });
+});
