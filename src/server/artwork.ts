@@ -9,7 +9,9 @@ import "server-only";
 import { sha256 } from "./crypto";
 import { db } from "./db";
 import { notFound, rateLimit } from "./http";
+import { blockedIds, coverId } from "./shares";
 import { serverSources } from "./sources";
+import { safeImageUrl } from "@/domain/library";
 import { UNITS, unitSpec, type SourceId } from "@/domain/registry";
 
 export const ARTWORK_MAX_BYTES = 2 * 1024 * 1024;
@@ -138,8 +140,24 @@ export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_C
   if (!/^\d{1,15}$/.test(rawId)) throw notFound();
   const id = Number(rawId);
   const url = (await artworkUrls(owner, [id])).get(id);
-  if (!url) throw notFound();
-  return posterResponse(url, { cap, rateSubject: owner });
+  if (url) return posterResponse(url, { cap, rateSubject: owner });
+  // A pile saved from a template has copies of its creator's artwork. Like any published image they can
+  // be taken down, so a browser keeps them for a day, not a month.
+  const { rows } = await db().query<{ artwork: string }>("SELECT data->>'artwork' AS artwork FROM media_items WHERE account_id = $1 AND id = $2 AND source = 'import' AND data->>'artwork' IS NOT NULL", [owner, id]);
+  if (!rows[0] || (await blockedIds([coverId(rows[0].artwork)])).size) throw notFound();
+  return copiedArt(rows[0].artwork, { cap, rateSubject: owner, cacheControl: "private, max-age=86400" });
+}
+
+/**
+ * Artwork a template published, for its page and the piles saved from it. Posters come from the cache.
+ * Book covers are never fetched or stored here: the browser is sent to Hardcover for them, as it is on
+ * a shared book pile.
+ */
+export async function copiedArt(url: string, options: PosterOptions & { cacheControl: string }): Promise<Response> {
+  if (allowed(url)) return posterResponse(url, options);
+  const cover = safeImageUrl(url);
+  if (!cover) throw notFound();
+  return new Response(null, { status: 302, headers: { Location: cover, "Cache-Control": options.cacheControl } });
 }
 
 /** A poster of a published snapshot, resolved server-side by `shares.ts`. Public and cacheable for a day. */

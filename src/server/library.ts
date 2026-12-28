@@ -36,11 +36,11 @@ export async function libraryPage(owner: string, offset: number, limit: number) 
 
 type MediaRow = { id: string | number; unit: MediaUnit; source: MediaSource; external_key: string; data: MediaData; removed_at: string | null };
 
-/** Browser-safe item: provider artwork becomes the owner-only `/api/artwork/:id`, never the CDN URL. */
+/** Browser-safe item: provider artwork (or a template's copy of it) becomes the owner-only `/api/artwork/:id`, never the CDN URL. */
 export function toMediaItem(r: MediaRow): MediaItem {
   const id = Number(r.id);
   const { artwork, ...data } = MediaData.parse(r.data);
-  const image = r.source === "import" ? data.image : artwork ? { url: `/api/artwork/${id}`, color: null, width: null, height: null } : null;
+  const image = artwork ? { url: `/api/artwork/${id}`, color: null, width: null, height: null } : r.source === "import" ? data.image : null;
   return { ...data, image, id, unit: r.unit, source: r.source, importId: r.source === "import" ? r.external_key.split(":")[0] : null, removed: r.removed_at != null };
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { db } from "./db";
+import { db, type Queryable } from "./db";
 import { getConfig } from "./config";
 import { randomToken, sha256 } from "./crypto";
 import { HttpError, notFound } from "./http";
@@ -156,9 +156,9 @@ export async function revoke(owner: string, shelfId: string): Promise<void> {
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{40,64}$/;
 
 /** The image ids among `ids` that an operator has blocked. */
-async function blockedIds(ids: string[]): Promise<Set<string>> {
+export async function blockedIds(ids: string[], q: Queryable = db()): Promise<Set<string>> {
   if (!ids.length) return new Set();
-  return new Set((await db().query<{ image_id: string }>("SELECT image_id FROM cover_blocks WHERE image_id = ANY($1::text[])", [ids])).rows.map((r) => r.image_id));
+  return new Set((await q.query<{ image_id: string }>("SELECT image_id FROM cover_blocks WHERE image_id = ANY($1::text[])", [ids])).rows.map((r) => r.image_id));
 }
 
 /** Public lookup for any unit. Unknown, revoked and deleted links are indistinguishable. Blocked covers and posters are dropped at render. */
