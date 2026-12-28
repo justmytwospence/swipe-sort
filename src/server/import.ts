@@ -42,24 +42,37 @@ export async function createImport(owner: string, input: ImportRequest): Promise
       return { id: piles[0].id, created: false };
     }
 
-    const data = input.rows.map(rowData);
-    const keys = input.rows.map((r, i) => (r.key ? keyOf(input.importId, r.key) : `${input.importId}:${i}`));
-    const { rows: inserted } = await tx.query<{ id: string; external_key: string }>(
-      `INSERT INTO media_items(account_id, source, unit, external_key, data)
-       SELECT $1, 'import', 'item', u.key, u.data FROM unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS u(key, data, n) ORDER BY u.n
-       RETURNING id, external_key`,
-      [owner, keys, data.map((d) => JSON.stringify(d))],
-    );
-    const byKey = new Map(inserted.map((r) => [r.external_key, Number(r.id)]));
-    const ids = keys.map((k) => byKey.get(k)!);
-
-    const id = randomUUID();
-    const config = defaultConfig({ unit: "item", importId: input.importId, membership: { mode: "frozen", bookIds: ids } });
-    await tx.query("INSERT INTO shelves(id, account_id, name, question, config) VALUES ($1, $2, $3, $4, $5)", [id, owner, input.name.trim(), input.question.trim(), JSON.stringify(config)]);
-    await tx.query("INSERT INTO entities(account_id, shelf_id, key, seed) SELECT $1, $2, k, NULL FROM unnest($3::text[]) AS k ON CONFLICT DO NOTHING", [owner, id, ids.map(mediaKey)]);
-    await tx.query("UPDATE accounts SET library_revision = library_revision + 1 WHERE id = $1", [owner]);
+    const { id } = await insertImportedPile(tx, owner, {
+      importId: input.importId,
+      name: input.name.trim(),
+      question: input.question.trim(),
+      rows: input.rows.map((r, i) => ({ key: r.key ? keyOf(input.importId, r.key) : `${input.importId}:${i}`, data: rowData(r) })),
+    });
     return { id, created: true };
   });
+}
+
+/**
+ * The rows of a new import, the frozen pile over them and its items, in the caller's transaction (which
+ * has made the import record). `ids` are the rows' local ids, in the order given.
+ */
+export async function insertImportedPile(tx: Queryable, owner: string, p: { importId: string; name: string; question: string; rows: { key: string; data: MediaData }[] }): Promise<{ id: string; ids: number[] }> {
+  const keys = p.rows.map((r) => r.key);
+  const { rows: inserted } = await tx.query<{ id: string; external_key: string }>(
+    `INSERT INTO media_items(account_id, source, unit, external_key, data)
+     SELECT $1, 'import', 'item', u.key, u.data FROM unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS u(key, data, n) ORDER BY u.n
+     RETURNING id, external_key`,
+    [owner, keys, p.rows.map((r) => JSON.stringify(r.data))],
+  );
+  const byKey = new Map(inserted.map((r) => [r.external_key, Number(r.id)]));
+  const ids = keys.map((k) => byKey.get(k)!);
+
+  const id = randomUUID();
+  const config = defaultConfig({ unit: "item", importId: p.importId, membership: { mode: "frozen", bookIds: ids } });
+  await tx.query("INSERT INTO shelves(id, account_id, name, question, config) VALUES ($1, $2, $3, $4, $5)", [id, owner, p.name, p.question, JSON.stringify(config)]);
+  await tx.query("INSERT INTO entities(account_id, shelf_id, key, seed) SELECT $1, $2, k, NULL FROM unnest($3::text[]) AS k ON CONFLICT DO NOTHING", [owner, id, ids.map(mediaKey)]);
+  await tx.query("UPDATE accounts SET library_revision = library_revision + 1 WHERE id = $1", [owner]);
+  return { id, ids };
 }
 
 // ---------------------------------------------------------------------------
