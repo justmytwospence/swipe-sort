@@ -1,5 +1,5 @@
 "use client";
-import { DndContext, DragOverlay, type Announcements, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import { DndContext, DragOverlay, type Announcements, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type Collision, type CollisionDetection, type DragEndEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { ArrowLeftRight, Check, Maximize2, Minimize2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Entity, EntityKey, Tier } from "@/domain/types";
@@ -209,8 +209,9 @@ function Board(p: TiersProps) {
   }, [snap.projection, snap.state.tiers, active]);
   const total = TIERS.reduce((n, t) => n + rows[t].length, 0) + untiered.length;
 
+  // Mouse and touch apart: a pointer sensor would claim the finger first, and a swipe would become a drag.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: tierKeys, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );

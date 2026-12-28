@@ -1,5 +1,5 @@
 "use client";
-import { DndContext, DragOverlay, type Announcements, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import { DndContext, DragOverlay, type Announcements, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { GripVertical, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -65,7 +65,12 @@ export function Ranking(p: RankingProps) {
   });
 
   // --------------------------------------------------------------- drag & drop
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: rowKeys }));
+  // Mouse and touch apart: a pointer sensor would claim the finger first, and a swipe would become a drag.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: rowKeys }),
+  );
   useEffect(() => () => setDragActive(false), []);
   const nameOf = (k: EntityKey) => snap.entities.get(k)?.name ?? "item";
   const [dragging, setDragging] = useState<EntityKey | null>(null);
