@@ -259,6 +259,9 @@ function push(message: { type: string } & Record<string, unknown>, dedupeKey?: s
   void postNative(message);
 }
 
+/** The units the app can decode, for anything else that would name one. */
+export const appUnits = (): readonly string[] => bridge?.units ?? LEGACY_UNITS;
+
 const summaries = (shelves: ShelfSummary[], units: readonly string[]) => shelves.filter((s) => units.includes(s.unit)).map(toSummary);
 
 function closeAll() {
@@ -492,7 +495,8 @@ export function installBridge(): () => void {
       const { shelves } = shelvesState();
       if (state.pushShelves && shelves) push({ type: "shelves", shelves: summaries(shelves, state.units) }, "shelves");
     }),
-    ...syncedSources().map(({ id, sync }) =>
+    // The app only knows the services that sign people in.
+    ...syncedSources().filter(({ id }) => isProvider(id)).map(({ id, sync }) =>
       sync.subscribe(() => {
         const now = sync.getState();
         if (id === "hardcover") {

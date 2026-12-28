@@ -13,7 +13,7 @@ export type UnitSpec = {
     /** "book", "movie", "show", "season", "episode", "item". */
     singular: string;
     plural: string;
-    /** Past participle for having finished one: read, watched, seen. */
+    /** Past participle for having finished one: read, watched, played, seen. */
     finished: string;
     /** Default comparison question for a new pile of this unit. */
     question: string;
@@ -41,11 +41,22 @@ export type SourceSpec = {
   /** For whoever runs the server: what to set when it isn't configured. */
   setupHint?: string;
   attribution?: string;
+  /**
+   * Pages of the service that must be linked wherever its data shows, with the attribution linking to
+   * `home`. `{user}`, `{artist}` and `{title}` are filled in; the rest are keyed by unit.
+   */
+  links?: { home: string; user: string } & Record<string, string>;
+  /** What a sync counts, when that isn't the units themselves. */
+  counts?: string;
+  /** Left out of everything unless `gates.ts` opens it. */
+  gated?: true;
 };
 
 const TV = { id: "tv", label: "TV" } as const;
 const SCREEN_FIELDS = ["genre", "releaseYear", "rating", "playCount", "firstWatched", "lastWatched", "watchStatus"] as const;
 const PLAIN_STATUSES = ["watched", "unwatched", "watchlist", "rated"] as const;
+const MUSIC = { id: "music", label: "Music" } as const;
+const PLAY_FIELDS = ["playCount", "firstWatched", "lastWatched"] as const;
 const PROGRESS_STATUSES = ["watched", "unwatched", "inProgress", "caughtUp", "watchlist", "rated"] as const;
 
 export const units = {
@@ -86,6 +97,31 @@ export const units = {
     ruleFields: [...SCREEN_FIELDS, "showId", "seasonNumber"],
     watchStatuses: PLAIN_STATUSES,
   },
+  // An album's or track's `show` is its artist. How often something was played decides what a pile
+  // holds, never where it ranks.
+  artist: {
+    storage: "media",
+    copy: { singular: "artist", plural: "artists", finished: "played", question: "Which artist do you like more?", type: "Music", label: "Artists", pile: "Artists" },
+    collection: MUSIC,
+    ruleFields: PLAY_FIELDS,
+    watchStatuses: [],
+  },
+  album: {
+    storage: "media",
+    parent: "artist",
+    copy: { singular: "album", plural: "albums", finished: "played", question: "Which album do you like more?", type: "Music", label: "Albums", pile: "Albums" },
+    collection: MUSIC,
+    ruleFields: [...PLAY_FIELDS, "showId", "releaseYear"],
+    watchStatuses: [],
+  },
+  track: {
+    storage: "media",
+    parent: "artist",
+    copy: { singular: "track", plural: "tracks", finished: "played", question: "Which track do you like more?", type: "Music", label: "Tracks", pile: "Tracks" },
+    collection: MUSIC,
+    ruleFields: [...PLAY_FIELDS, "showId", "releaseYear"],
+    watchStatuses: [],
+  },
   // Imported rows carry no filterable facts.
   item: {
     storage: "media",
@@ -111,6 +147,23 @@ export const sources = {
     auth: "oauth",
     setupHint: "set TRAKT_CLIENT_ID to the Client ID of your Trakt app",
     attribution: "SwipeSort uses Trakt but is not endorsed or certified by Trakt.",
+  },
+  lastfm: {
+    label: "Last.fm",
+    describe: "Last.fm · Music",
+    units: ["artist", "album", "track"],
+    auth: "username",
+    setupHint: "read the Last.fm section of the README",
+    attribution: "Powered by AudioScrobbler and Last.fm",
+    links: {
+      home: "https://www.last.fm",
+      user: "https://www.last.fm/user/{user}",
+      artist: "https://www.last.fm/music/{artist}",
+      album: "https://www.last.fm/music/{artist}/{title}",
+      track: "https://www.last.fm/music/{artist}/_/{title}",
+    },
+    counts: "plays",
+    gated: true,
   },
   import: { label: "Imported file", describe: "Imported file · Anything", units: ["item"], auth: "file" },
 } as const satisfies Record<string, SourceSpec>;

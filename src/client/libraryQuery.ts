@@ -1,7 +1,7 @@
 import type { Me } from "./library";
 import type { Book } from "@/domain/types";
 import { hasWatchStatus, mediaTitle, type MediaItem, type MediaUnit } from "@/domain/media";
-import { collectionsOf, isConnection, SOURCE_IDS, type Collection, type SourceId } from "@/domain/registry";
+import { collectionsOf, isConnection, SOURCE_IDS, unitSpec, type Collection, type SourceId } from "@/domain/registry";
 import type { WatchStatus } from "@/domain/types";
 
 export type SortKey = "title" | "author" | "added" | "read" | "rating";
@@ -26,7 +26,15 @@ export const FILE_SORTS: { key: MediaSort; label: string; dir: "asc" | "desc" }[
   { key: "title", label: "Title", dir: "asc" },
 ];
 
-/** Collections this account has: Books once Hardcover was linked, Movies and TV once Trakt was, Imports once a file was imported. */
+/** The sorts a unit has, in its own words ("Last played"). One a unit records nothing for is left out. */
+export function mediaSorts(unit: MediaUnit): typeof MEDIA_SORTS {
+  if (unit === "item") return FILE_SORTS;
+  const { copy, ruleFields } = unitSpec(unit);
+  const words: Partial<Record<MediaSort, string>> = { watched: `Last ${copy.finished}`, plays: `Times ${copy.finished}` };
+  return MEDIA_SORTS.filter((s) => s.key !== "rating" || ruleFields.includes("rating")).map((s) => ({ ...s, label: words[s.key] ?? s.label }));
+}
+
+/** Collections this account has: Books once Hardcover was linked, Movies and TV once Trakt was, Music once Last.fm was, Imports once a file was imported. */
 export function collectionOptions(me: Me | null, bookCount: number, imports: number): Collection[] {
   const c = me?.connections;
   const has = (id: SourceId) => {

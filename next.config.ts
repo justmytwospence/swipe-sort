@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { openSources } from "./src/domain/gates";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -16,6 +17,8 @@ const config: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
+  // Inlined into the server and the browser alike: which gated sources exist at all.
+  env: { SWIPESORT_SOURCES: openSources(process.env).join() },
   outputFileTracingExcludes: { "*": ["concept/**", "tests/**", "scripts/**"] },
   async headers() {
     return [

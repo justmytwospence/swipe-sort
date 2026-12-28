@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { patch } from "@/client/api";
 import { booksSnapshot, currentMe, loadMe, mediaSnapshot, reloadLibrary, reloadMedia } from "@/client/library";
-import { collectionOptions, FILE_SORTS, groupLabelUpdates, MEDIA_SORTS, queryBooks, queryMedia, SORTS, type MediaSort, type SortKey } from "@/client/libraryQuery";
+import { collectionOptions, groupLabelUpdates, mediaSorts, queryBooks, queryMedia, SORTS, type MediaSort, type SortKey } from "@/client/libraryQuery";
 import { freshShelves, shelvesState } from "@/client/shelves";
 import { hasWatchStatus, MEDIA_UNITS, mediaTitle, watchStatusesFor, type MediaItem } from "@/domain/media";
 import { CLASSIFICATIONS, CLASSIFICATION_LABEL, FORMS, FORM_LABEL, STATUS_LABEL, type Book, type WatchStatus } from "@/domain/types";
-import { sourceSpec, unitSpec } from "@/domain/registry";
+import { collectionUnits, sourceSpec, unitSpec } from "@/domain/registry";
 import { copyForUnit, WATCH_STATUS_LABEL } from "@/ui/copy";
-import { BridgeError, toEntity } from "./bridge";
+import { appUnits, BridgeError, toEntity } from "./bridge";
 
 const unit = z.enum(["book", ...MEDIA_UNITS]);
 const scope = z.object({ unit, importId: z.uuid().optional() });
@@ -79,7 +79,7 @@ export async function libraryPage(args: unknown) {
   const f = q.filters ?? { statuses: [], forms: [], classes: [], genres: [], unknownForm: false, showRemoved: false };
   const { books, media, revision } = await itemsFor(q, check);
   const isBook = q.unit === "book";
-  const sorts = isBook ? SORTS : q.unit === "item" ? FILE_SORTS : MEDIA_SORTS;
+  const sorts = q.unit === "book" ? SORTS : mediaSorts(q.unit);
   const sort = q.sort ? sorts.find((s) => s.key === q.sort) : sorts[0];
   if (!sort) throw new BridgeError("bad_request", "That sort isn't available in this collection.");
   const watch = q.unit === "book" ? [] : watchStatusesFor(q.unit);
@@ -101,7 +101,7 @@ export async function libraryPage(args: unknown) {
   const genres = genreOptions(isBook ? bookLive : mediaLive);
   if (genres.length && q.unit !== "item") groups.push({ key: "genres", label: "Genre", options: genres });
   const total = isBook ? bookLive.length : mediaLive.length;
-  return { revision, collections: collectionOptions(me, booksSnapshot().books.length, imports.length), imports, sorts, groups, total,
+  return { revision, collections: collectionOptions(me, booksSnapshot().books.length, imports.length).filter((c) => collectionUnits(c).every((u) => appUnits().includes(u))), imports, sorts, groups, total,
     matches: result.length, removed: (isBook ? books.length : media.length) - total,
     next: q.offset + q.limit < result.length ? q.offset + q.limit : null,
     rows: result.slice(q.offset, q.offset + q.limit).map((r) => isBook ? bookRow(r as Book) : mediaRow(r as MediaItem)) };
@@ -120,7 +120,8 @@ export async function libraryDetail(args: unknown) {
   const m = media.find((m) => m.id === q.id);
   if (!m) throw new BridgeError("not_found", "This item is no longer in your library.");
   const parent = unitSpec(m.unit).parent;
-  return { row: mediaRow(m), fields: metadata([["Source", sourceSpec(m.source).label], [copyForUnit(parent).One, parent ? m.show?.name : null], ["Season", m.seasonNumber === 0 ? "Specials" : m.seasonNumber], ["Episode", m.episodeNumber], ["Released", m.releaseYear], ["Times watched", m.source === "import" ? null : m.plays], ["First watched", bookDate(m.firstWatched)], ["Last watched", bookDate(m.lastWatched)], ["Rating", m.rating ? `${m.rating} / ${m.ratingMax}` : null], ["Watchlist", m.watchlisted ? (m.watchlistedAt ? `Since ${bookDate(m.watchlistedAt)}` : "On your watchlist") : null], ["Aired episodes watched", m.airedRegular && m.watchedRegular != null ? `${m.watchedRegular} of ${m.airedRegular}` : null], ["Genres", m.genres.join(", ")]]), book: null };
+  const { times, first, last } = copyForUnit(m.unit);
+  return { row: mediaRow(m), fields: metadata([["Source", sourceSpec(m.source).label], [copyForUnit(parent).One, parent ? m.show?.name : null], ["Season", m.seasonNumber === 0 ? "Specials" : m.seasonNumber], ["Episode", m.episodeNumber], ["Released", m.releaseYear], [times, m.source === "import" ? null : m.plays], [first, bookDate(m.firstWatched)], [last, bookDate(m.lastWatched)], ["Rating", m.rating ? `${m.rating} / ${m.ratingMax}` : null], ["Watchlist", m.watchlisted ? (m.watchlistedAt ? `Since ${bookDate(m.watchlistedAt)}` : "On your watchlist") : null], ["Aired episodes watched", m.airedRegular && m.watchedRegular != null ? `${m.watchedRegular} of ${m.airedRegular}` : null], ["Genres", m.genres.join(", ")]]), book: null };
 }
 
 export async function updateBooks(args: unknown) {
