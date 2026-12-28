@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 // The Share dialog's link step: the system share sheet on a touch screen, a plain copy on a desktop.
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PublicShelf as PublicShelfData } from "@/domain/types";
+import { PublicShelf } from "@/ui/PublicShelf";
 import { ShareDialog } from "@/ui/Share";
 import { FakeServer, installDomPolyfills, PHONE, resetViewport, setViewport } from "./ui-support";
 
@@ -80,5 +83,37 @@ describe("Share link step", () => {
     await Promise.resolve();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
+  });
+});
+
+describe("Share preview", () => {
+  const payload: PublicShelfData = {
+    title: "Pile",
+    question: null,
+    scope: { kind: "ranking" },
+    publishedAt: new Date(0).toISOString(),
+    entries: Array.from({ length: 60 }, (_, i) => ({ rank: i + 1, tier: null, title: `Book ${i + 1}`, authors: [], covers: [], members: 1 })),
+  };
+
+  it("is a focusable scroll region holding every entry, with Publish after it", async () => {
+    setViewport(PHONE);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ payload, digest: "d", revision: 1, omitted: { nonPublic: 0, unplaced: 0, excluded: 0 }, enabled: true }), { status: 200 })));
+    render(<ShareDialog open onClose={() => {}} shelfId="x" shelfName="Pile" question="" topN={5} publishing current={null} onChanged={() => {}} />);
+    const preview = await screen.findByRole("region", { name: "Preview of the public page, scrollable" });
+    expect(preview.getAttribute("tabindex")).toBe("0");
+    expect(within(preview).getAllByRole("listitem")).toHaveLength(60);
+    expect(preview.compareDocumentPosition(screen.getByRole("button", { name: "Publish" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("stays bounded on a phone", () => {
+    const css = readFileSync("src/ui/public.css", "utf8");
+    expect(css).toMatch(/@media \(max-width: 599px\) \{\s*\.pub-mini \{\s*max-height: min\(/);
+    expect(css).not.toMatch(/max-height: none/);
+  });
+
+  it("leaves the public page without a scroll region of its own", () => {
+    render(<PublicShelf shelf={payload} takedownEmail={null} />);
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(document.querySelector(".pub-mini")).toBeNull();
   });
 });

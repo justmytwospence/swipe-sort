@@ -218,10 +218,10 @@
 .pub-mini .pub-q {
   font-size: 14px;
 }
+/* On a phone the preview stays short enough that Publish is a swipe away; it scrolls inside. */
 @media (max-width: 599px) {
   .pub-mini {
-    max-height: none;
-    overflow: visible;
+    max-height: min(45dvh, 400px);
   }
 }
 
