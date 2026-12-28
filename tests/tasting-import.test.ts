@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readImportFile, toSheet } from "@/client/import";
-import { beerRowsFromSheet, detectBeerColumns, readTastingFile, TASTING_MAX_FILE_BYTES, TASTING_MAX_ROWS } from "@/client/tasting-import";
+import { beerRowsFromSheet, detectBeerColumns, detectWineColumns, readTastingFile, TASTING_MAX_FILE_BYTES, TASTING_MAX_ROWS, wineRowsFromSheet } from "@/client/tasting-import";
 import { rollupBeer } from "@/domain/beer";
+import { rollupWine } from "@/domain/wine";
 
 const csv = (lines: string[]) => new File([lines.join("\n")], "log.csv");
 
@@ -46,5 +47,36 @@ describe("beer columns", () => {
     const dates = (values: string[]) => beerRowsFromSheet(toSheet(values.map((v) => [v])), false, { ...detectBeerColumns([]), tasted: 0 }).map((r) => r.tastedOn);
     expect(dates(["3/4/2024", "5 Mar 2024", "2024/1/9", "2/30/2024", "later"])).toEqual(["2024-03-04", "2024-03-05", "2024-01-09", undefined, undefined]);
     expect(dates(["3/4/2024", "13/4/2024"])).toEqual(["2024-04-03", "2024-04-13"]);
+  });
+});
+
+describe("wine columns", () => {
+  const cellar = toSheet([
+    ["Wine ID", "Producer", "Cuv\u00e9e", "Appellation", "Vintage", "Qty", "Date", "Tasted Date", "Location", "Price"],
+    ["7", "Domaine Vale", "Les Pierres", "Chablis", "2015", "1,200", "2020-01-01", "", "Rack 4", "55"],
+    ["8", "Domaine Vale", "Brut", "", "n.v.", "0", "2020-01-01", "3/4/2024", "Rack 5", "30"],
+    ["9", "Domaine Vale", "Red", "", "1001", "", "", "no", "", ""],
+  ]);
+
+  it("detects headers without taking a purchase date, location or price", () => {
+    expect(detectWineColumns(cellar.rows[0])).toEqual({ wineId: 0, producer: 1, name: 2, appellation: 3, vintage: 4, region: null, grape: null, style: null, quantity: 5, tasted: 7 });
+  });
+
+  it("builds cellar rows", () => {
+    const rows = wineRowsFromSheet(cellar, true, detectWineColumns(cellar.rows[0]));
+    expect(rows.map((r) => [r.vintage, r.quantity, r.tasted, r.tastedOn])).toEqual([
+      [2015, 1200, false, undefined],
+      ["NV", 0, true, "2024-03-04"],
+      [null, undefined, false, undefined],
+    ]);
+    expect(rollupWine(rows).entries.map((e) => `${e.name} / ${e.subtitle}`)).toEqual(["Domaine Vale Brut NV / null", "Domaine Vale Les Pierres 2015 / Chablis", "Domaine Vale Red / null"]);
+  });
+
+  it("treats every row of a list without quantities as tasted", () => {
+    const log = toSheet([
+      ["wine_name", "vintage"],
+      ["Brut", ""],
+    ]);
+    expect(wineRowsFromSheet(log, true, detectWineColumns(log.rows[0]))[0]).toMatchObject({ name: "Brut", vintage: null, tasted: true });
   });
 });

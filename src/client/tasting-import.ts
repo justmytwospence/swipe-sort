@@ -3,6 +3,7 @@
 // Nothing here leaves the browser.
 
 import type { BeerRow } from "@/domain/beer";
+import type { Vintage, WineRow } from "@/domain/wine";
 import { readImportFile, type Sheet } from "./import";
 
 /** Raw logs run past the import limits because they are rolled up before importing. */
@@ -97,4 +98,57 @@ export function beerRowsFromSheet(sheet: Sheet, header: boolean, mapping: BeerCo
     abv: decimal(at("abv"), 100),
     tastedOn: date(at("tasted")),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Wine
+
+const WINE = {
+  wineId: ["wineid"],
+  producer: ["producer", "producername", "winery", "wineryname", "domaine", "estate"],
+  name: ["cuvee", "winename", "wine", "name"],
+  appellation: ["appellation", "aoc", "ava", "denomination"],
+  vintage: ["vintage", "year"],
+  region: ["region", "wineregion"],
+  grape: ["grape", "grapes", "grapevariety", "varietal", "variety"],
+  style: ["style", "winestyle", "type", "winetype", "color", "colour"],
+  quantity: ["quantity", "qty", "bottles", "onhand", "quantityonhand"],
+  // No bare "date": in a cellar list it is often the purchase.
+  tasted: ["tasted", "tasteddate", "datetasted", "tastingdate", "lasttasted", "consumed", "consumeddate", "dateconsumed"],
+};
+export type WineColumns = Columns<keyof typeof WINE>;
+
+export const detectWineColumns = (headers: string[]): WineColumns => detect(headers, WINE);
+
+function vintage(v: string | undefined): Vintage {
+  if (!v) return null;
+  if (/^(n\.?v\.?|non[- ]?vintage)$/i.test(v)) return "NV";
+  const year = /^\d{4}$/.test(v) ? Number(v) : 0;
+  return year >= 1700 && year <= 2100 ? year : null;
+}
+
+/**
+ * A list without a quantity column is a tasting log, so every row was tasted. With one it is a cellar
+ * list, where only rows with something in the tasting column (other than a "no") were.
+ */
+export function wineRowsFromSheet(sheet: Sheet, header: boolean, mapping: WineColumns): WineRow[] {
+  const data = records(sheet, header, mapping);
+  const date = dateReader(data.map((r) => r.at("tasted")));
+  return data.map(({ line, at }) => {
+    const tasted = at("tasted");
+    return {
+      line,
+      wineId: at("wineId"),
+      producer: at("producer"),
+      name: at("name"),
+      appellation: at("appellation"),
+      vintage: vintage(at("vintage")),
+      region: at("region"),
+      grape: at("grape"),
+      style: at("style"),
+      quantity: decimal(at("quantity")?.replace(/,(?=\d{3}\b)/g, ""), Number.MAX_SAFE_INTEGER),
+      tasted: mapping.quantity == null || (tasted != null && !/^(no|n|false|0)$/i.test(tasted)),
+      tastedOn: date(tasted),
+    };
+  });
 }
