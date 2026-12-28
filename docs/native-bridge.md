@@ -14,7 +14,7 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 | name | args | result |
 |---|---|---|
 | `me` | `{}` | `Me` or `null` when signed out |
-| `shelves` | `{}` | `ShelfSummary[]` (also starts pushing `shelves`) |
+| `shelves` | `{units?: string[]}` | `ShelfSummary[]` (also starts pushing `shelves`), only piles of the listed `units` |
 | `openShelf` | `{id}` | `ShelfView` (and starts pushing `shelf` for that id) |
 | `closeShelf` | `{id}` | `null` (stops pushing it) |
 | `dispatch` | `{id, action}` | `true` when accepted locally, `false` otherwise |
@@ -38,6 +38,7 @@ The iOS app (and later Android) renders its main screens natively and gets its d
 Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `WKJavaScriptExceptionMessage` reads `<code>: <message>`) is one of `unknown_call`, `bad_request` (args that do not match this table), `offline`, `load_failed` (`shelves` could not load), the server's error code for a refused request (`unauthorized`, `reauth` from `link` when `recentAuth` is false, `not_found`, …), or `failed`. Details per call:
 
 - `me` reloads the account. Signed out (a 401) is `null`, and if an account was loaded the page forgets it and pushes `me: null`. Offline it answers with the last loaded account, or throws `offline` when there is none.
+- `shelves` leaves out piles whose `unit` the app cannot decode, in its result and in every later `shelves` push. `units` is the list the app supports (names this page does not know are ignored); without it the app gets `book`, `movie`, `show`, `season`, `episode` and `item`, the units from before apps could say. The app should still read an unknown `unit` as unknown rather than reject the message.
 - `openShelf` resolves once the pile has loaded or failed to: a missing pile is a `ShelfView` with `status:"error"`, a `loadError`, `round:null` and no entities.
 - `sync` starts the run and returns at once; progress comes as `sync` pushes. The page also imports on its own, as the website's shell does: Hardcover or Trakt on first sign-in or link, when the last sync is over a day old, and to resume an interrupted run (each tried once per account and last-sync time). A Hardcover import that finishes reloads the pile list (the first one makes "All read"), so the app calls `sync` only for an explicit Sync.
 - `signIn` resolves `"signedIn"` only once the new account has loaded (and been pushed); a provider-side refusal (identity taken, disconnected) is `"failed"`. Outside the app (no message handler) both `signIn` and `link` are `"failed"`: the page never redirects.
@@ -49,7 +50,7 @@ Errors: a failed call throws an `Error` whose `code` (and `name`, so WebKit's `W
 ## Pushes (page → native)
 
 - `{type:"me", me: Me | null}` whenever the account changes.
-- `{type:"shelves", shelves: ShelfSummary[]}` whenever the list reloads.
+- `{type:"shelves", shelves: ShelfSummary[]}` whenever the list reloads (filtered by the `units` of the last `shelves` call).
 - `{type:"shelf", id, view: ShelfView}` whenever an open pile's snapshot changes (every local action, ack, recompute).
 - `{type:"sync", provider, running:boolean, fetched:number|null, error:string|null}`.
 - `{type:"libraryChanged", revision:number}` invalidates a native Library page after the shared stores change.

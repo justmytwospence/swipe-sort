@@ -81,8 +81,17 @@ struct Entity: Codable, Hashable, Identifiable, Sendable {
     var byline: String { authors.prefix(2).joined(separator: ", ") }
 }
 
-enum Unit: String, Codable, Sendable {
+enum Unit: String, Codable, CaseIterable, Sendable {
     case book, movie, show, season, episode, item
+    /// A unit newer than this build: one such pile must not cost the reader the whole list.
+    case unknown
+
+    /// What the app tells the page it can show (`shelves`).
+    static let supported = allCases.filter { $0 != .unknown }
+
+    init(from decoder: Decoder) throws {
+        self = Unit(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 }
 
 struct ShelfSummary: Codable, Hashable, Identifiable, Sendable {

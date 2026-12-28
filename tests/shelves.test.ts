@@ -201,6 +201,19 @@ describe("shelves API", () => {
     expect(r.body.shelves[0].size).toBe(9);
   });
 
+  it("lists the other piles past one whose unit only a newer build knows, but not past a broken config", async () => {
+    const known = await create("Known", fictionRule);
+    const newer = await create("Newer", fictionRule);
+    const { db } = await import("@/server/db");
+    const patch = (config: object) => db().query("UPDATE shelves SET config = config || $2::jsonb WHERE id = $1", [newer, JSON.stringify(config)]);
+    await patch({ unit: "hologram" });
+    const r = await call("GET", "/api/shelves", { session });
+    expect(r.status).toBe(200);
+    expect(r.body.shelves.map((s: { id: string }) => s.id)).toEqual([known]);
+    await patch({ unit: "book", topN: "ten" });
+    expect((await call("GET", "/api/shelves", { session })).status).toBe(422);
+  });
+
   it("CRITICAL: overlapping shelves stay independent through votes, tiers and exclusions", async () => {
     const fiction = await create("Fiction", fictionRule, { seed: { kind: "ratings" } });
     const seedSource = await create("Source", fictionRule);
