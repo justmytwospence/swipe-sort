@@ -1,6 +1,7 @@
 // One-click shelf starting points. They only prefill the builder; nothing is created until saved.
 
 import { DEFAULT_QUESTION, defaultConfig, type RuleGroup, type ShelfConfig, type Unit, type WatchStatus } from "./types";
+import { sourceOf, sourceSpec } from "./registry";
 import { mediaCopy, watchStatusesFor } from "./media";
 
 export type Template = { id: string; name: string; blurb: string; question: string; config: ShelfConfig };
@@ -24,21 +25,22 @@ export const templateById = (id: string | null | undefined) => TEMPLATES.find((t
 const statusRule = (status: WatchStatus): RuleGroup => ({ kind: "group", mode: "all", children: [{ field: "watchStatus", op: "any", values: [status] }] });
 
 /**
- * Removable presets for one unit. Screen media default to every imported title (watched or not);
- * Watched, Watchlist, In progress (shows and seasons) and Rated each add one watch-status condition.
+ * Removable presets for one unit. Everything defaults to every imported title (watched or not);
+ * Watched, Watchlist, In progress and Rated each add one watch-status condition, where the unit has it.
  * Imported items have no presets: an import creates its pile directly.
  */
 export function templatesFor(unit: Unit): Template[] {
   if (unit === "book") return TEMPLATES;
-  if (unit === "item") return [];
+  const source = sourceOf(unit);
+  if (!source || sourceSpec(source).auth === "file") return [];
   const copy = mediaCopy(unit);
   const has = new Set(watchStatusesFor(unit));
   const make = (id: string, name: string, blurb: string, rule: RuleGroup): Template => ({ id, name, blurb, question: copy.question, config: defaultConfig({ unit, rule }) });
-  const out: Template[] = [make("all", "All", `Every ${copy.singular} in your library, watched or not.`, { kind: "group", mode: "all", children: [] })];
-  out.push(make("watched", "Watched", `${cap(copy.plural)} with at least one recorded play.`, statusRule("watched")));
-  out.push(make("watchlist", "Watchlist", `${cap(copy.plural)} on your watchlist.`, statusRule("watchlist")));
+  const out: Template[] = [make("all", "All", `Every ${copy.singular} in your library${has.size ? ", watched or not" : ""}.`, { kind: "group", mode: "all", children: [] })];
+  if (has.has("watched")) out.push(make("watched", "Watched", `${cap(copy.plural)} with at least one recorded play.`, statusRule("watched")));
+  if (has.has("watchlist")) out.push(make("watchlist", "Watchlist", `${cap(copy.plural)} on your watchlist.`, statusRule("watchlist")));
   if (has.has("inProgress")) out.push(make("in-progress", "In progress", `Started ${copy.plural} with aired episodes still unwatched.`, statusRule("inProgress")));
-  out.push(make("rated", "Rated", `${cap(copy.plural)} you have rated.`, statusRule("rated")));
+  if (has.has("rated")) out.push(make("rated", "Rated", `${cap(copy.plural)} you have rated.`, statusRule("rated")));
   return out;
 }
 

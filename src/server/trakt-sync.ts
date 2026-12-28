@@ -9,7 +9,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { normalizeTrakt, watchedShowIds, type HistoryRow, type RatingRow, type ShowSeasons, type TraktPages, type TraktSeason, type WatchlistRow } from "@/domain/trakt";
-import type { ScreenUnit } from "@/domain/media";
+import { sources } from "@/domain/registry-data";
 import { sha256 } from "./crypto";
 import { db, type Queryable } from "./db";
 import { promoteMedia } from "./library";
@@ -33,7 +33,6 @@ export const LIST_PHASES = [
 ] as const;
 const PATHS = new Map<string, string>(LIST_PHASES);
 const SEASONS = "show_seasons";
-const UNITS: ScreenUnit[] = ["movie", "show", "season", "episode"];
 
 export type TraktRun = {
   id: string;
@@ -264,5 +263,5 @@ async function promoteRun(tx: Queryable, owner: string, runId: string): Promise<
     else if (phase.startsWith("watchlist_")) pages.watchlist.push(...(list as WatchlistRow[]));
   }
   const snapshot = normalizeTrakt(pages, { imageAllowed: (url) => artworkAllowed(url) });
-  for (const unit of UNITS) await promoteMedia(tx, owner, "trakt", unit, snapshot[unit]);
+  for (const unit of sources.trakt.units) await promoteMedia(tx, owner, "trakt", unit, snapshot[unit]);
 }

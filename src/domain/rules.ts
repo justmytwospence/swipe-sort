@@ -2,31 +2,13 @@
 
 import type { Book, Clause, RuleGroup, ShelfConfig, Unit } from "./types";
 import { MAX_RULE_CLAUSES, MAX_RULE_DEPTH } from "./types";
+import { unitSpec } from "./registry";
 import { hasWatchStatus, mediaCopy, unitOf, watchStatusesFor, type MediaItem } from "./media";
 
 const lc = (s: string) => s.trim().toLowerCase();
 
-type Field = Clause["field"];
-
-const BOOK_FIELDS: readonly Field[] = ["form", "classification", "genre", "tag", "label", "author", "series", "list", "status", "seriesShape", "pages", "releaseYear", "readCount", "rating", "lastRead", "dateAdded"];
-const SCREEN_FIELDS: readonly Field[] = ["genre", "releaseYear", "rating", "playCount", "firstWatched", "lastWatched", "watchStatus"];
-
-/** Rule fields that exist for a unit. Imported items carry no filterable facts. */
-export function fieldsFor(unit: Unit): readonly Field[] {
-  switch (unit) {
-    case "book":
-      return BOOK_FIELDS;
-    case "movie":
-      return SCREEN_FIELDS;
-    case "show":
-      return [...SCREEN_FIELDS, "showId"];
-    case "season":
-    case "episode":
-      return [...SCREEN_FIELDS, "showId", "seasonNumber"];
-    case "item":
-      return [];
-  }
-}
+/** Rule fields that exist for a unit. */
+export const fieldsFor = (unit: Unit): readonly Clause["field"][] => unitSpec(unit).ruleFields;
 
 /** Depth and size limits, plus (for `unit`) that every clause is a field and value that unit has. */
 export function validateRule(rule: RuleGroup, unit: Unit = "book"): string | null {

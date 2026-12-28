@@ -9,6 +9,7 @@ import { getConfig, traktRedirectUri, USER_AGENT, type Config } from "./config";
 import { db } from "./db";
 import { seal, unseal } from "./crypto";
 import { HttpError } from "./http";
+import { sourceSpec } from "@/domain/registry";
 
 type Grant = { access: string; refresh: string | null };
 
@@ -75,7 +76,7 @@ async function tokenRequest(cfg: Config, payload: Record<string, string>): Promi
 
 export const traktProvider: OAuthProvider = {
   id: "trakt",
-  label: "Trakt",
+  label: sourceSpec("trakt").label,
   configured: (cfg) => !!cfg.trakt,
   authorizeUrl(cfg, { state, challenge }) {
     const url = new URL(cfg.traktApi.authorize);

@@ -1,0 +1,30 @@
+// Types and lookups derived from `registry-data.ts`.
+
+import { sources, units, type SourceSpec, type UnitSpec } from "./registry-data";
+
+export type Unit = keyof typeof units;
+export type SourceId = keyof typeof sources;
+
+type SourceWith<A extends SourceSpec["auth"]> = { [K in SourceId]: (typeof sources)[K]["auth"] extends A ? K : never }[SourceId];
+/** Sources that sign people in: the only ones sign-in methods, re-authentication and automatic names look at. */
+export type ProviderId = SourceWith<"oauth">;
+/** Sources an account connects to, each with a row on Account. */
+export type ConnectionId = SourceWith<"oauth" | "username">;
+
+// The annotations check that every parent and every source's unit is a declared unit.
+const unitSpecs: Record<Unit, UnitSpec & { parent?: Unit }> = units;
+const sourceSpecs: Record<SourceId, SourceSpec & { units: readonly Unit[] }> = sources;
+
+const keys = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as [K, ...K[]];
+export const UNITS = keys(units);
+export const SOURCE_IDS = keys(sources);
+export const PROVIDER_IDS = SOURCE_IDS.filter((id): id is ProviderId => sourceSpecs[id].auth === "oauth");
+export const CONNECTION_IDS = SOURCE_IDS.filter((id): id is ConnectionId => sourceSpecs[id].auth !== "file");
+
+/** A unit's declaration; an unknown or absent unit reads as book, like a pile saved without one. */
+export const unitSpec = (unit: Unit | null | undefined) => unitSpecs[unit ?? "book"] ?? unitSpecs.book;
+export const sourceSpec = (id: SourceId) => sourceSpecs[id];
+
+/** The source a unit's items come from. */
+export const sourceOf = (unit: Unit): SourceId | null => SOURCE_IDS.find((id) => sourceSpecs[id].units.includes(unit)) ?? null;
+export const isProvider = (id: string | null | undefined): id is ProviderId => (PROVIDER_IDS as string[]).includes(id ?? "");

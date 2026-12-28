@@ -6,6 +6,7 @@
 // watchlisted); a show or season rating never creates watched children; specials (season 0) stay
 // separately identifiable and never count toward regular completion; unknown counts stay null.
 
+import type { sources } from "./registry-data";
 import { MediaData, type MediaDataInput } from "./media";
 
 export type TraktIds = { trakt?: unknown; slug?: unknown; imdb?: unknown; tmdb?: unknown; tvdb?: unknown };
@@ -30,7 +31,8 @@ export type TraktPages = {
 };
 
 export type TraktUpsert = { externalKey: string; data: MediaDataInput };
-export type TraktSnapshot = { movie: TraktUpsert[]; show: TraktUpsert[]; season: TraktUpsert[]; episode: TraktUpsert[]; skipped: number };
+export type TraktUnit = (typeof sources.trakt.units)[number];
+export type TraktSnapshot = Record<TraktUnit, TraktUpsert[]> & { skipped: number };
 
 // ---------------------------------------------------------------------------
 // Field helpers
@@ -284,7 +286,7 @@ export function normalizeTrakt(pages: TraktPages, opts: NormalizeOptions = {}): 
   }
 
   const out: TraktSnapshot = { movie: [], show: [], season: [], episode: [], skipped: 0 };
-  const push = (unit: keyof Omit<TraktSnapshot, "skipped">, externalKey: string, data: MediaDataInput) => {
+  const push = (unit: TraktUnit, externalKey: string, data: MediaDataInput) => {
     const ok = MediaData.safeParse(data);
     if (ok.success) out[unit].push({ externalKey, data: ok.data });
     else skipped++;

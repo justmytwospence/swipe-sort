@@ -1,7 +1,8 @@
 import type { Me } from "@/client/library";
+import { PROVIDER_IDS } from "@/domain/registry";
 
 export function automaticName(me: Me): string | null {
-  for (const provider of ["hardcover", "trakt"] as const) {
+  for (const provider of PROVIDER_IDS) {
     const connection = me.connections[provider];
     if (connection.state !== "connected" && connection.state !== "reconnect") continue;
     const name = connection.username?.trim();

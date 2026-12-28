@@ -8,6 +8,7 @@ import { randomToken, seal, sha256, unseal } from "./crypto";
 import { graphql, ME_QUERY, parseMe, ProviderError } from "./hardcover";
 import { assertSameOrigin, body, clientIp, cookieName, cookies, HttpError, json, notFound, rateLimit, setCookie, unauthorized } from "./http";
 import { traktProvider } from "./trakt-auth";
+import { isProvider, PROVIDER_IDS, sourceSpec, type ProviderId } from "@/domain/registry";
 
 const SESSION_DAYS = 30;
 const ATTEMPT_MINUTES = 10;
@@ -39,8 +40,7 @@ type Grant = { access: string; refresh: string | null };
 // Provider registry
 // ---------------------------------------------------------------------------
 
-export type ProviderId = "hardcover" | "trakt";
-export const PROVIDER_IDS: ProviderId[] = ["hardcover", "trakt"];
+export type { ProviderId };
 export type OAuthTokens = { access: string; refresh: string | null; expiresIn: number };
 export type ProviderIdentity = { subject: string; username: string };
 
@@ -87,7 +87,7 @@ const sealHardcover = (cfg: Config, accountId: string, t: OAuthTokens) => seal(c
 
 const hardcoverProvider: OAuthProvider = {
   id: "hardcover",
-  label: "Hardcover",
+  label: sourceSpec("hardcover").label,
   configured: (cfg) => !!cfg.hardcover,
   authorizeUrl(cfg, { state, challenge }) {
     const url = new URL(cfg.provider.authorize);
@@ -163,8 +163,8 @@ const hardcoverProvider: OAuthProvider = {
 export const PROVIDERS: Record<ProviderId, OAuthProvider> = { hardcover: hardcoverProvider, trakt: traktProvider };
 
 function providerOf(id: string): OAuthProvider {
-  if (!(PROVIDER_IDS as string[]).includes(id)) throw notFound();
-  return PROVIDERS[id as ProviderId];
+  if (!isProvider(id)) throw notFound();
+  return PROVIDERS[id];
 }
 
 // ---------------------------------------------------------------------------
@@ -218,17 +218,17 @@ export function requireRecentAuth(account: Account) {
  * Lock the account row and count its usable sign-in methods. Callers run this inside a transaction,
  * so two concurrent removals can never leave an account with none.
  */
-export async function lockMethods(tx: Queryable, accountId: string): Promise<{ passkeys: number; hardcover: boolean; trakt: boolean; total: number }> {
-  const { rows } = await tx.query<{ hardcover: boolean }>(
-    "SELECT hardcover_user_id IS NOT NULL AND hardcover_disconnected_at IS NULL AS hardcover FROM accounts WHERE id = $1 FOR UPDATE",
-    [accountId],
-  );
+export async function lockMethods(tx: Queryable, accountId: string): Promise<{ passkeys: number; total: number }> {
+  const { rows } = await tx.query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE", [accountId]);
   if (!rows[0]) throw unauthorized();
   const pk = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM passkeys WHERE account_id = $1", [accountId]);
-  const tr = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM trakt_connections WHERE account_id = $1 AND disconnected_at IS NULL", [accountId]);
   const passkeys = Number(pk.rows[0].n);
-  const trakt = Number(tr.rows[0].n) > 0;
-  return { passkeys, hardcover: rows[0].hardcover, trakt, total: passkeys + (rows[0].hardcover ? 1 : 0) + (trakt ? 1 : 0) };
+  let providers = 0;
+  for (const id of PROVIDER_IDS) {
+    const link = await PROVIDERS[id].linked(tx, accountId);
+    if (link && !link.disconnected) providers++;
+  }
+  return { passkeys, total: passkeys + providers };
 }
 
 // ---------------------------------------------------------------------------
@@ -511,7 +511,7 @@ export async function redeemHandoff(req: Request): Promise<Response> {
   const invalid = () => new HttpError(400, "invalid_code", "That sign-in has expired. Start again.");
   const row = await takeHandoff(code, "code");
   if (!row || row.expired) throw invalid();
-  const p = (PROVIDER_IDS as string[]).includes(row.provider) ? PROVIDERS[row.provider as ProviderId] : null;
+  const p = isProvider(row.provider) ? PROVIDERS[row.provider] : null;
   const grant = openHandoff<HandoffPayload>(cfg, code, row);
   if (!p || !grant) throw invalid();
   if (!p.configured(cfg)) throw new HttpError(409, "unavailable", `${p.label} isn't available on this server`);
