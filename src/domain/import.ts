@@ -34,6 +34,8 @@ export function importImageUrl(raw: unknown): string | null {
 
 const Text = z.string().trim().max(IMPORT_MAX_TEXT);
 
+const RowKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
+
 export const ImportRow = z
   .object({
     name: Text.min(1),
@@ -43,9 +45,23 @@ export const ImportRow = z
       .max(IMPORT_MAX_URL)
       .refine((v) => v.trim() === "" || importImageUrl(v) != null, "Use an https:// image link without a password")
       .optional(),
+    /** Identifies the same thing in a newer version of the file. Opaque: see `client/importIdentity.ts`. */
+    key: RowKey.optional(),
   })
   .strict();
 export type ImportRow = z.infer<typeof ImportRow>;
+export type KeyedImportRow = ImportRow & { key: string };
+
+/** Keys are given to every row or to none, and never twice. */
+function checkKeys(rows: { key?: string }[], ctx: z.RefinementCtx) {
+  const seen = new Set<string>();
+  const keyed = rows.some((r) => r.key != null);
+  rows.forEach((r, i) => {
+    const message = keyed && r.key == null ? `Row ${i + 1} has no key.` : r.key != null && seen.has(r.key) ? `Row ${i + 1} repeats another row's key.` : null;
+    if (message) ctx.addIssue({ code: "custom", message, path: ["rows", i, "key"] });
+    if (r.key != null) seen.add(r.key);
+  });
+}
 
 export const ImportRequest = z
   .object({
@@ -54,9 +70,32 @@ export const ImportRequest = z
     name: z.string().trim().min(1).max(80),
     question: z.string().trim().min(3).max(160),
     rows: z.array(ImportRow).min(IMPORT_MIN_ROWS).max(IMPORT_MAX_ROWS),
+    /** What read the file (`client/importAdapters.ts`), to offer the same reader for the next version. */
+    adapter: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
+    /** A finished season and the like: updating it needs an explicit yes. */
+    historical: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((r, ctx) => checkKeys(r.rows, ctx));
 export type ImportRequest = z.infer<typeof ImportRequest>;
+
+/** A newer version of the file for one pile. `digest` comes from the preview you agreed to. */
+export const RefreshRequest = z
+  .object({
+    pile: z.string().uuid(),
+    rows: z.array(ImportRow).min(IMPORT_MIN_ROWS).max(IMPORT_MAX_ROWS),
+    /** Rows matched by hand: the stored row and the key it has from now on. */
+    links: z.array(z.object({ id: z.number().int().positive(), key: RowKey }).strict()).max(IMPORT_MAX_ROWS * 2).optional(),
+    confirmHistorical: z.boolean().optional(),
+    requestId: z.string().uuid().optional(),
+    digest: z.string().max(100).optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    checkKeys(r.rows, ctx);
+    if (r.rows.some((x) => x.key == null)) ctx.addIssue({ code: "custom", message: "Every row needs a key.", path: ["rows"] });
+  });
+export type RefreshRequest = z.infer<typeof RefreshRequest>;
 
 /** A row-specific message for one mapped row, or null when it is valid. */
 export function importRowError(row: { name?: unknown; subtitle?: unknown; imageUrl?: unknown }): string | null {

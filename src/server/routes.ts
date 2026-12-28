@@ -6,12 +6,12 @@ import { append, startRound } from "./actions";
 import { serveArtwork } from "./artwork";
 import { assertSameOrigin, body, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
-import { createImport } from "./import";
+import { applyRefresh, createImport, importInfo, previewRefresh } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { createShelf, deleteShelf, editShelf, listShelves, loadShelf, projection, shelfContext } from "./shelves";
 import { serverSources } from "./sources";
 import { ActionRequest, CLASSIFICATIONS, FORMS, RoundRequest, ShareOptions, ShelfConfig, ShelfInput } from "@/domain/types";
-import { IMPORT_MAX_BODY_BYTES, ImportRequest } from "@/domain/import";
+import { IMPORT_MAX_BODY_BYTES, ImportRequest, RefreshRequest } from "@/domain/import";
 import { MEDIA_UNITS } from "@/domain/media";
 import type { SourceId } from "@/domain/registry";
 
@@ -124,6 +124,17 @@ add("POST", "imports", async ({ req, account }) => {
   await rateLimit("action", account.id);
   const r = await createImport(account.id, input);
   return json({ id: r.id }, r.created ? 201 : 200);
+});
+add("GET", "imports/:id", async ({ account, params }) => json(await importInfo(account.id, params[0])));
+add("POST", "imports/:id/preview", async ({ req, account, params }) => {
+  const input = await body(req, RefreshRequest, IMPORT_MAX_BODY_BYTES);
+  await rateLimit("action", account.id);
+  return json(await previewRefresh(account.id, params[0], input));
+});
+add("POST", "imports/:id/refresh", async ({ req, account, params }) => {
+  const input = await body(req, RefreshRequest, IMPORT_MAX_BODY_BYTES);
+  await rateLimit("action", account.id);
+  return json(await applyRefresh(account.id, params[0], input));
 });
 
 // --- shelves --------------------------------------------------------------
