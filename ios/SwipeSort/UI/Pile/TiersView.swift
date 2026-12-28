@@ -33,7 +33,11 @@ struct TiersView: View {
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("tier-mode")
 
+                AsideBar(view: view)
                 if mode == .mine {
+                    if let tier = sortedTier {
+                        SortedTierPanel(tier: tier, row: mine(tier), view: view)
+                    }
                     Button {
                         model.startPlay(view.id, mode: .quick, from: "compare-\(view.id)")
                     } label: {
@@ -84,6 +88,7 @@ struct TiersView: View {
             }
         }
         .onChange(of: mode) { _, _ in selected = nil }
+        .onDisappear { if sortedTier != nil { model.sorted = nil } }
         .onChange(of: view.tiers) { _, _ in
             // Keep the review on its course as tiers change; decided items stay in the list.
             review.keys = review.keys.filter { view.estimates[$0]?.suggested != nil }
@@ -144,8 +149,15 @@ struct TiersView: View {
         selected = next
     }
 
+    private var sortedTier: Tier? { model.sorted?.shelfID == view.id ? model.sorted?.tier : nil }
+
     /// A round of pairs from one tier, over the pile.
     private func compare(_ tier: Tier) {
+        guard mine(tier).count >= 2 else {
+            model.notice = "Add at least two \(view.copy.plural) to \(tier.rawValue) to sort within it."
+            return
+        }
+        model.sorted = nil
         model.startPlay(view.id, mode: .within(tier), from: "compare-\(view.id)")
     }
 
@@ -188,6 +200,60 @@ struct Review: Equatable {
     mutating func move(_ step: Int, decided: Bool = false) {
         let max = decided ? keys.count : Swift.max(0, keys.count - 1)
         index = Swift.max(0, Swift.min(max, index + step))
+    }
+}
+
+/// After sorting within a tier: its order by your comparisons. Nothing moves until you say so.
+private struct SortedTierPanel: View {
+    var tier: Tier
+    var row: [Entity]
+    var view: ShelfView
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let keys = row.map(\.key)
+        let ranked = view.byEstimate(keys)
+        let names = Dictionary(row.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(ranked == keys ? "Row \(tier.rawValue) matches your comparisons." : "\(tier.rawValue) by Your Comparisons")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // One tier change moves at most this many (the server's limit).
+                if ranked != keys, ranked.count <= 1000 {
+                    Button("Apply to Row") {
+                        Haptics.play("select")
+                        model.dispatch(view.id, .tier(keys: ranked, tier: tier, before: nil))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("sorted-apply")
+                }
+                Button("Close", systemImage: "xmark") { model.sorted = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
+                    .accessibilityLabel(ranked == keys ? "Done" : "Keep my order")
+                    .accessibilityIdentifier("sorted-close")
+            }
+            if ranked != keys {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 14) {
+                        ForEach(Array(ranked.enumerated()), id: \.element) { index, key in
+                            Text("\(Text("\(index + 1)").foregroundStyle(.secondary)) \(names[key] ?? "")")
+                                .font(.footnote)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sorted-tier")
     }
 }
 
@@ -284,9 +350,8 @@ struct TierRow: View {
         } else if let tier, let onCompare, !showsDifference {
             Button { onCompare(tier) } label: { letter(comparable: entities.count >= 2) }
                 .buttonStyle(.plain)
-                .disabled(entities.count < 2)
-                .accessibilityLabel("Compare within \(tier.rawValue)")
-                .accessibilityHint(entities.count < 2 ? "Put at least two \(view.copy.plural) in this tier first." : "")
+                .accessibilityLabel("Sort within \(tier.rawValue), \(entities.count)")
+                .accessibilityHint(entities.count < 2 ? "Add at least two \(view.copy.plural) first." : "")
                 .accessibilityIdentifier("compare-tier-\(tier.rawValue)")
         } else {
             letter(comparable: false)

@@ -41,7 +41,9 @@ struct PlayView: View {
                         .buttonStyle(.glass)
                 }
             } else if let view, started {
-                if session.mode == .quick {
+                if superseded(view) {
+                    otherSession(view)
+                } else if session.mode == .quick {
                     QuickTierView(view: view, onDetails: { details = $0 }, onDone: { dismiss() })
                 } else {
                     compare(view)
@@ -57,8 +59,40 @@ struct PlayView: View {
             ItemSheet(shelfID: session.shelfID, entity: entity, allowsTierEditing: scopeTier == nil)
         }
         .task { await begin() }
-        .onDisappear { model.close(session.shelfID) }
+        .onDisappear {
+            if let scopeTier, let round = view?.round, round.compareTier == scopeTier, round.choices > 0 {
+                model.sorted = .init(shelfID: session.shelfID, tier: scopeTier)
+            }
+            model.close(session.shelfID)
+        }
         .statusBarHidden(false)
+    }
+
+    // MARK: Another session
+
+    /// The pile has one session: another device may have started its own since this one opened.
+    private func superseded(_ view: ShelfView) -> Bool {
+        guard let round = view.round else { return false }
+        return session.mode == .quick ? round.goal != .quick : round.goal == .quick || round.compareTier != scopeTier
+    }
+
+    private func otherSession(_ view: ShelfView) -> some View {
+        VStack(spacing: 0) {
+            AsideBar(view: view)
+            ContentUnavailableView {
+                Label("Another Session Started", systemImage: "rectangle.on.rectangle")
+            } description: {
+                Text("This pile's last session was a different one. Your choices are saved.")
+            } actions: {
+                Button(scopeTier.map { "Sort Within \($0.rawValue)" } ?? "Start Again") {
+                    Task { await start(view) }
+                }
+                .buttonStyle(.glassProminent)
+                .accessibilityIdentifier("play-restart")
+                Button("Close") { dismiss() }
+                    .buttonStyle(.glass)
+            }
+        }
     }
 
     // MARK: Compare
@@ -68,6 +102,7 @@ struct PlayView: View {
         let round = view.round
         VStack(spacing: 0) {
             topBar(done: round?.count ?? 0)
+            AsideBar(view: view)
             // Compact, so the cards get the room.
             VStack(spacing: 4) {
                 Text(view.question)
@@ -78,10 +113,18 @@ struct PlayView: View {
                     .accessibilityAddTraits(.isHeader)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 if let scopeTier {
-                    Text("Comparing tier \(scopeTier.rawValue)")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("play-scope")
+                    VStack(spacing: 2) {
+                        Text("\(scopeTier.rawValue) only")
+                            .font(.footnote.weight(.semibold))
+                        if !typeSize.isAccessibilitySize {
+                            Text("These choices also affect the overall ranking.")
+                                .font(.caption)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(scopeTier.rawValue) only. These choices also affect the overall ranking.")
+                    .accessibilityIdentifier("play-scope")
                 } else if !typeSize.isAccessibilitySize {
                     Text("Swipe toward your pick")
                         .font(.footnote)
@@ -118,11 +161,13 @@ struct PlayView: View {
             ProgressView()
         } else if view.entities.count < 2 {
             ContentUnavailableView("Add at least two \(view.copy.plural) to compare.", systemImage: "square.stack")
+        } else if let scopeTier, view.entities.count(where: { view.tiers[$0.key] == scopeTier }) < 2 {
+            ContentUnavailableView("Add at least two \(view.copy.plural) to \(scopeTier.rawValue) to compare.", systemImage: "square.stack")
         } else {
             ContentUnavailableView {
-                Label("No More Pairs This Session", systemImage: "checkmark.circle")
+                Label(scopeTier.map { "No More Pairs in \($0.rawValue)" } ?? "No More Pairs This Session", systemImage: "checkmark.circle")
             } actions: {
-                Button("See Pile") { dismiss() }
+                Button(scopeTier == nil ? "See Pile" : "Back to Tiers") { dismiss() }
                     .buttonStyle(.glass)
             }
             .transition(.opacity)
@@ -171,7 +216,7 @@ struct PlayView: View {
         return HStack(spacing: 0) {
             Button {
                 Haptics.play("impact")
-                model.undo(view.id)
+                model.undo(view.id, within: scopeTier)
             } label: {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.body.weight(.semibold))
@@ -179,7 +224,7 @@ struct PlayView: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
-            .disabled(!view.canUndo)
+            .disabled(!(scopeTier == nil ? view.canUndo : view.canUndoSession ?? view.canUndo))
             .accessibilityLabel("Undo")
             .accessibilityIdentifier("play-undo")
 
@@ -251,6 +296,11 @@ struct PlayView: View {
         guard let view = model.views[session.shelfID], view.loadError == nil else { return }
         // Every cover at card size, so no pair ever appears before its art.
         ImageLoader.prefetch(view.entities.compactMap(\.cover?.url), origin: model.bridge.origin, width: 190)
+        await start(view)
+        started = true
+    }
+
+    private func start(_ view: ShelfView) async {
         let round = view.round
         switch session.mode {
         case .quick:
@@ -267,7 +317,34 @@ struct PlayView: View {
                 await model.startRound(view.id, .continue)
             }
         }
-        started = true
+    }
+}
+
+/// Comparisons a conflict turned away: save those that still make sense, or let them go.
+struct AsideBar: View {
+    var view: ShelfView
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if view.staleCount > 0, let keepable = view.keepable {
+            HStack(spacing: 12) {
+                Text("This pair changed. Review before continuing.")
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if keepable > 0 {
+                    Button("Save \(keepable)") { model.settleAside(view.id, keep: true) }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("aside-keep")
+                }
+                Button(keepable > 0 ? "Discard" : "OK") { model.settleAside(view.id, keep: false) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("aside-discard")
+            }
+            .padding(12)
+            .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 14))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+        }
     }
 }
 

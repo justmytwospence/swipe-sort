@@ -111,8 +111,13 @@ extension Bridge {
     }
 
     @discardableResult
-    func undo(_ id: String) async throws -> Bool {
-        try await call("undo", ["id": .string(id)]).bool ?? false
+    func undo(_ id: String, within tier: Tier? = nil) async throws -> Bool {
+        try await call("undo", ["id": .string(id), "within": tier.map { .string($0.rawValue) } ?? .null]).bool ?? false
+    }
+
+    /// Save or drop the comparisons a conflict set aside.
+    func settleAside(_ id: String, keep: Bool) async throws {
+        _ = try await call(keep ? "keepAside" : "discardAside", ["id": .string(id)])
     }
 
     func reloadShelf(_ id: String) async throws {
