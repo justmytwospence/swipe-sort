@@ -49,15 +49,16 @@ describe("manifest", () => {
 });
 
 describe("service worker", () => {
-  it("never matches /api, /share", () => {
-    for (const p of ["/api/me", "/api/", "/api", "/share/abc", "/share"]) expect(sw.isNeverCached(p)).toBe(true);
-    for (const p of ["/", "/library", "/s/1", "/apipe", "/sharing"]) expect(sw.isNeverCached(p)).toBe(false);
+  it("never matches /api, /share or /t", () => {
+    for (const p of ["/api/me", "/api/", "/api", "/share/abc", "/share", "/t/abc", "/t/save"]) expect(sw.isNeverCached(p)).toBe(true);
+    for (const p of ["/", "/library", "/s/1", "/apipe", "/sharing", "/tiers"]) expect(sw.isNeverCached(p)).toBe(false);
   });
   it("handles only same-origin GET navigations outside those paths", () => {
     const o = "https://x.test";
     expect(sw.shouldHandle(nav("https://x.test/library"), o)).toBe(true);
     expect(sw.shouldHandle(nav("https://x.test/api/me"), o)).toBe(false);
     expect(sw.shouldHandle(nav("https://x.test/share/t"), o)).toBe(false);
+    expect(sw.shouldHandle(nav("https://x.test/t/t"), o)).toBe(false);
     expect(sw.shouldHandle(nav("https://x.test/api/me", "GET", "cors"), o)).toBe(false);
     expect(sw.shouldHandle(nav("https://x.test/library", "POST"), o)).toBe(false);
     expect(sw.shouldHandle(nav("https://other.test/"), o)).toBe(false);

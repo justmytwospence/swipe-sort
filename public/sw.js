@@ -1,6 +1,6 @@
 /* SwipeSort service worker. It exists for installability and one offline page.
  * It never stores a page or API response: only the offline page and the app icons are cached, so a
- * signed-in view, /api/* and /share/* can never be served from here, and a deploy can never leave a
+ * signed-in view, /api/*, /share/* and /t/* can never be served from here, and a deploy can never leave a
  * stale app behind (navigations always go to the network; /_next assets are content-hashed and
  * left to the browser). Bump VERSION to drop the cache. */
 const VERSION = "v2";
@@ -10,7 +10,7 @@ const PRECACHE = [OFFLINE, "/icons/icon-192.png", "/icons/icon-512.png"];
 
 /** Paths the worker must never answer from a cache. */
 function isNeverCached(pathname) {
-  return /^\/(api|share)(\/|$)/.test(pathname);
+  return /^\/(api|share|t)(\/|$)/.test(pathname);
 }
 
 /** Only page navigations get the offline fallback. */
