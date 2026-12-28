@@ -3,7 +3,8 @@ import { call, freshDb, loginCallback, seedAccount, sessionFor, startLogin, stub
 import { db, type Database } from "@/server/db";
 import { getConfig } from "@/server/config";
 import { traktSyncPage } from "@/server/trakt-sync";
-import { artworkAllowed, ARTWORK_MAX_BYTES, isWebp, serveArtwork } from "@/server/trakt-images";
+import { ARTWORK_MAX_BYTES, isWebp, serveArtwork } from "@/server/artwork";
+import { artworkAllowed } from "@/server/trakt-images";
 import { absoluteImageUrl, normalizeTrakt } from "@/domain/trakt";
 import { hasWatchStatus, mediaTitle, type MediaItem } from "@/domain/media";
 

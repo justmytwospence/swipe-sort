@@ -1,5 +1,6 @@
 import "server-only";
-// What the server does for each source in the registry: report its connection, sync it a page at a time.
+// What the server does for each source in the registry: report its connection, sync it a page at a time,
+// find its artwork.
 // Everything is called through the module, never captured, because `auth.ts` and the sync drivers import
 // each other.
 
@@ -9,6 +10,7 @@ import { db } from "./db";
 import { rateLimit } from "./http";
 import { startSync, syncPage, syncStatus } from "./sync";
 import { TraktReconnectError } from "./trakt-auth";
+import { artworkAllowed, traktArtwork } from "./trakt-images";
 import { startTraktSync, traktConnection, traktSyncPage, traktSyncStatus, type TraktSyncStatus } from "./trakt-sync";
 import type { SourceId } from "@/domain/registry";
 
@@ -25,6 +27,12 @@ export type ServerSource = {
     status: (account: Account) => Promise<SourceSyncStatus>;
     /** Start a run if asked, then process one page of it. Rate limited per account and source. */
     step: (account: Account, action: "start" | "continue") => Promise<SourceSyncStatus>;
+  };
+  artwork?: {
+    /** The rows' own artwork URLs, server-side only. `artwork.ts` asks the parent for the ones left out. */
+    urls: (owner: string, ids: number[]) => Promise<Map<number, string>>;
+    /** The image allowlist, checked again before any fetch. */
+    allowed: (url: string) => boolean;
   };
 };
 
@@ -80,5 +88,6 @@ export const serverSources: Partial<Record<SourceId, ServerSource>> = {
         return traktSyncPage(account.id);
       },
     },
+    artwork: { urls: (owner, ids) => traktArtwork(owner, ids), allowed: (url) => artworkAllowed(url) },
   },
 };
