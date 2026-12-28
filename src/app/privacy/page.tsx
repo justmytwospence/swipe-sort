@@ -35,7 +35,7 @@ export default function Privacy() {
         <p>We never import your reviews, notes, journals or email address.</p>
 
         <h2>What we read from Trakt</h2>
-        <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is shown to you, and on a public page only if you publish a movie or TV pile that includes that title.</p>
+        <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is shown to you, and on a public page only if you publish a movie or TV pile, or a template made from one, that includes that title.</p>
         <p>SwipeSort only reads from Hardcover and Trakt. It never changes your history, ratings, lists or watchlist there.</p>
 
         <h2>Watch status</h2>
@@ -62,12 +62,12 @@ export default function Privacy() {
 
         <h2>What we store</h2>
         <p>
-          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users. Poster images from Trakt are the one exception: each is cached once on our server, shared by everyone whose library contains that title, and shown only to them, or on a public page that includes that title. They aren&apos;t tied to your account.
+          We keep our own copy of the library data above so the app is fast, plus what you create here: piles, your pairwise judgments and tier placements, and any local corrections you make to your library (for example, a book&apos;s form or your own labels). Corrections live only in SwipeSort and are never written back. Everything is stored per account and is not visible to other users. Poster images from Trakt are the one exception: each is cached once on our server, shared by everyone whose library contains that title, and shown only to them, on a public page that includes that title, or in a pile saved from a template that includes it. They aren&apos;t tied to your account.
         </p>
         <p>
           Rank history is reconstructed from your stored decisions using today&apos;s items and starting scores, so it shows how your choices moved the ranking rather than a saved record of past screens. Queued actions may also be held briefly in your browser so they survive a reload; they are cleared when you sign out or another account signs in.
         </p>
-        <p>You can save an optional private display name for your account. Without one, SwipeSort uses your linked Hardcover username, then your linked Trakt username, or “Account” if neither is available. Changing it does not change how you sign in or what appears on public pages.</p>
+        <p>You can save an optional private display name for your account. Without one, SwipeSort uses your linked Hardcover username, then your linked Trakt username, or “Account” if neither is available. Changing it does not change how you sign in. It appears on a public page only if you turn on &ldquo;Show your name&rdquo; when you publish a template, and stays there as it was until you publish a new version or withdraw it.</p>
         <p>Your appearance choice (System, Light or Dark) is saved only in this browser&apos;s local storage. It is never sent to SwipeSort&apos;s servers or tracked.</p>
 
         <h2>How long we keep it</h2>
@@ -97,9 +97,22 @@ export default function Privacy() {
           Shared posters are served by SwipeSort from the same shared cache as your own, and only for entries in the snapshot you published; a poster of a link that was stopped or replaced is not served. Public pages may be cached by browsers for up to a day.
         </p>
 
+        <h2>Templates</h2>
+        <p>
+          A template publishes the items of a pile, not your ranking of them, so other people can rank them for themselves. It shows a title, a question, optional instructions, and each item&apos;s name, second line and permitted artwork, exactly as in the preview you approve. It never shows your ranks, tiers, comparisons, ratings, dates or account, nor books that are private or followers-only on Hardcover unless you include them. The list can still say something about you: anyone with the link can see all of it. Items are listed in a random order.
+        </p>
+        <ul>
+          <li>
+            <b>Making one.</b> The link is unguessable, search engines are asked not to index the page, and we store only a fingerprint of it. A new version keeps the link; people who started an earlier version keep that one. Withdrawing a template, or deleting its pile or your account, ends the link immediately. We keep a withdrawn template&apos;s record, which nobody can open, until you delete the pile or your account. Piles other people already saved from it are theirs and stay.
+          </li>
+          <li>
+            <b>Ranking one.</b> You don&apos;t need an account. Your choices, and a copy of the list, stay in this browser&apos;s local storage until you save them or start over. If you sign in with a service to save, neither we nor the service are told in that step which template it was for. Saving makes a private pile in your account and a private note of which template version it came from, so that saving twice doesn&apos;t make two. Whoever made the template is never told who opened, ranked or saved it, or how many did.
+          </li>
+        </ul>
+
         <h2>Deleting your data</h2>
         <p>
-          From <a href="/account">Account</a>, &ldquo;Delete my SwipeSort data&rdquo; removes your account, passkeys, piles, judgments, imported items, public links and our copy of your libraries, and asks Hardcover and Trakt to revoke our access. It does not touch anything on Hardcover or Trakt. Shared poster images stay in the cache because they belong to no account. Backups of the database roll off on the provider&apos;s normal retention schedule.
+          From <a href="/account">Account</a>, &ldquo;Delete my SwipeSort data&rdquo; removes your account, passkeys, piles, judgments, imported items, public links, templates and our copy of your libraries, and asks Hardcover and Trakt to revoke our access. It does not touch anything on Hardcover or Trakt. Shared poster images stay in the cache because they belong to no account. Backups of the database roll off on the provider&apos;s normal retention schedule.
         </p>
 
         <h2>Hardcover and Trakt</h2>
