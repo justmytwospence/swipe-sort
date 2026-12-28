@@ -32,7 +32,10 @@ export default function Copyright() {
           Movie and TV posters come from <a href="https://trakt.tv">Trakt</a>. As Trakt requires, SwipeSort keeps a cached copy of each poster. It is shown to the account that synced it and on the public page of a shared movie or TV pile that includes that title, and only there: the page can only request posters of entries in its own published snapshot. SwipeSort uses Trakt but is not endorsed or certified by Trakt.
         </p>
         <p>
-          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them, and a shared imported pile shows typeset covers instead.
+          A template (a pile published for other people to rank) shows the same covers and posters under the same rules, on its page and in the piles people save from it. Book covers still load from Hardcover, and posters from the cached copy.
+        </p>
+        <p>
+          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them, and a shared imported pile, or a template made from one, shows typeset covers instead.
         </p>
 
         <h2>Request a removal</h2>
@@ -42,7 +45,7 @@ export default function Copyright() {
               If you hold rights to a cover image or other content that appears on a SwipeSort page and want it removed, email <a href={`mailto:${email}`}>{email}</a>. Please include:
             </p>
             <ul>
-              <li>the address (URL) of the shared page, or the title and pile concerned,</li>
+              <li>the address (URL) of the shared page or template, or the title and pile concerned,</li>
               <li>the address of the image, if you can tell us which one,</li>
               <li>who you are and how you hold the rights, and</li>
               <li>a way to reach you.</li>
@@ -54,7 +57,7 @@ export default function Copyright() {
 
         <h2>What we do</h2>
         <p>
-          We remove the image from shared pages by blocking it everywhere on this site (book covers and movie or TV posters alike, including the poster route, though a copy already cached by a browser can linger for up to a day), and we can revoke an individual share so its link stops working. Removing something here does not remove it from Hardcover or Trakt; for that, contact them directly.
+          We remove the image from shared pages, templates and the piles saved from templates by blocking it everywhere on this site (book covers and movie or TV posters alike, including the poster routes, though a copy already cached by a browser can linger for up to a day), and we can revoke an individual share or template so its link stops working. Removing something here does not remove it from Hardcover or Trakt; for that, contact them directly.
         </p>
 
         <p className="stamp">
