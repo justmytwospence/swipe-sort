@@ -8,6 +8,7 @@ import { tierByEstimate } from "@/domain/tierOrder";
 import { TIER_THRESHOLDS } from "@/engine/model";
 import type { ShelfSnapshot } from "@/client/store";
 import { EntityCover, preloadCover } from "./Cover";
+import { UnitCredit } from "./UnitCredit";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
@@ -857,6 +858,7 @@ export function QuickTier({ snap, onTier, onSkip, onUndo, onDone }: { snap: Shel
           </div>
         </div>
       )}
+      <UnitCredit units={[copy.unit]} />
     </div>
   );
 }

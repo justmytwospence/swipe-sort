@@ -847,6 +847,16 @@ input[type="radio"] {
 .faint {
   color: var(--ink-3);
 }
+/* A source's linked credit, under whatever shows its data. */
+.credit {
+  margin: 0;
+  padding: 8px var(--gutter);
+  font-size: 12px;
+  text-align: center;
+}
+.credit a {
+  color: inherit;
+}
 .eyebrow {
   font-size: 13px;
   font-weight: 600;

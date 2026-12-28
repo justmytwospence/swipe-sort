@@ -8,6 +8,7 @@ import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
 import { attachSwipe } from "./controls";
 import { EntityCover } from "./Cover";
+import { UnitCredit } from "./UnitCredit";
 import { isGroup, useCopy, type UiCopy } from "./copy";
 import { Dialog, Menu, shortcutAllowed, useItemMenu, useToast, type ItemMenuHandlers, type MenuItem } from "./primitives";
 import "./play.css";
@@ -302,6 +303,7 @@ export function Play(p: PlayProps) {
           )}
         </>
       )}
+      <UnitCredit units={[copy.unit]} />
       {itemMenu.element}
       {tiering && snap.entities.get(tiering) && (
         <Dialog open onClose={() => setTiering(null)} label={`Tier for ${snap.entities.get(tiering)!.name}`}>

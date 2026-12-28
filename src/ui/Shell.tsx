@@ -8,7 +8,7 @@ import { onSignInClick, signInPath } from "@/client/signin";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { clientSources, useAutoSyncs, useSyncs } from "@/client/sources";
 import { useTraktSync } from "@/client/trakt";
-import { CONNECTION_IDS, sourceSpec } from "@/domain/registry";
+import { CONNECTION_IDS, isProvider, sourceSpec } from "@/domain/registry";
 import { accountName } from "./accountName";
 import { Wordmark } from "./Brand";
 import { ToastProvider } from "./primitives";
@@ -102,11 +102,12 @@ function SyncLine() {
   });
   const running = sources.some((s) => s.sync.running);
   const fetched = sources.reduce((n, s) => n + (s.sync.running ? (s.sync.status?.run?.fetched ?? 0) : 0), 0);
-  const onlyBooks = sources.length === 1 && sources[0].id === "hardcover";
+  const only = sources.length === 1 ? sources[0].id : null;
+  const noun = only === "hardcover" ? "books" : ((only && sourceSpec(only).counts) ?? "items");
   // The stalest source decides the label: "Synced 2h ago" only when every source has synced.
   const lasts = sources.map((s) => s.last);
   const last = lasts.every(Boolean) ? (lasts as string[]).reduce((a, b) => (a < b ? a : b), lasts[0] ?? "") : null;
-  const label = running ? `Syncing · ${fetched} ${onlyBooks ? "books" : "items"}` : last ? `Synced ${ago(last)}` : "Sync library";
+  const label = running ? `Syncing · ${fetched} ${noun}` : last ? `Synced ${ago(last)}` : "Sync library";
   const start = () => {
     for (const s of sources) if (!s.sync.running) void s.sync.start();
   };
@@ -131,8 +132,30 @@ function SyncBanner() {
     <>
       <HardcoverBanner />
       <TraktBanner />
+      <UsernameBanners />
     </>
   );
+}
+
+/** Sources that don't sign people in can't lose access: their sync only ever stops. */
+function UsernameBanners() {
+  const me = useMe();
+  const syncs = useSyncs();
+  return CONNECTION_IDS.map((id) => {
+    const sync = syncs[id];
+    if (isProvider(id) || !sync?.error || !me?.connections[id]?.connected) return null;
+    return (
+      <div key={id} className="banner" role="status">
+        <span>
+          {sourceSpec(id).label} sync stopped: {sync.error}
+        </span>
+        <span className="spacer" />
+        <button className="btn small" onClick={() => void sync.start()}>
+          Retry
+        </button>
+      </div>
+    );
+  });
 }
 
 function TraktBanner() {

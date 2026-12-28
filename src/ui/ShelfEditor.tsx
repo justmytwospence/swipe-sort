@@ -18,6 +18,7 @@ import { copyForUnit, typeLabel, type UiCopy } from "./copy";
 import { Cover } from "./Cover";
 import { ImportPile } from "./ImportPile";
 import { boundedName, suggestPileName } from "./pileName";
+import { UnitCredit } from "./UnitCredit";
 import { CoverWall } from "./Library";
 import { useSizeClass } from "./adaptive";
 import { Dialog, Menu, useToast } from "./primitives";
@@ -253,6 +254,7 @@ function Preview(p: PreviewProps) {
           }}
         />
       )}
+      <UnitCredit units={[p.copy.unit]} />
       <p className="ed-preview-note">{p.selecting ? "Choose the covers to combine into one competitor." : "Click a cover to leave it out. Click it again to put it back."}</p>
     </div>
   );
@@ -552,7 +554,7 @@ function DraftEditor(p: DraftProps) {
         const worst = counts.reduce((a, b) => (b.n < a.n ? b : a));
         why = (
           <>
-            The most restrictive condition is <b>“{clauseLabel(worst.c, lookup)}”</b>, which {worst.n === 0 ? `matches none of your ${copy.plural}` : `matches only ${plural(worst.n, copy.singular, copy.plural)}`}. Loosen it, remove it, or change how the conditions combine.
+            The most restrictive condition is <b>“{clauseLabel(worst.c, lookup, unit)}”</b>, which {worst.n === 0 ? `matches none of your ${copy.plural}` : `matches only ${plural(worst.n, copy.singular, copy.plural)}`}. Loosen it, remove it, or change how the conditions combine.
           </>
         );
       }
@@ -564,7 +566,7 @@ function DraftEditor(p: DraftProps) {
         <p className="faint">SwipeSort won&apos;t widen a rule for you. You can still save an empty pile and add {copy.plural} by hand.</p>
       </>
     );
-  }, [n, loaded, items, membership.omitted.length, frozenSet, d.rule, lookup, copy]);
+  }, [n, loaded, items, membership.omitted.length, frozenSet, d.rule, lookup, copy, unit]);
 
   // ---- grouping data (books only)
   const seriesRows = useMemo(() => {

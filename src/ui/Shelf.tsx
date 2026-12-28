@@ -18,6 +18,7 @@ import { QuickTier, Tiers } from "./Tiers";
 import { Insights, parseChart, type ChartId } from "./Insights";
 import { ShareDialog } from "./Share";
 import { EntityCover } from "./Cover";
+import { UnitCredit } from "./UnitCredit";
 import { useCopy, type UiCopy } from "./copy";
 import { Dialog, Menu, shortcutAllowed, useToast } from "./primitives";
 import { isDragActive } from "./dragState";
@@ -385,6 +386,7 @@ function Workspace({ id, view, within, chart, shareRequested, clearShare }: { id
         )}
       </div>
 
+      <UnitCredit units={[copy.unit]} />
       <TopDialog open={topOpen} onClose={() => setTopOpen(false)} initial={est.topN} max={Math.max(1, s.active.length - 1)} onStart={(n) => (setTopOpen(false), void start({ goal: "top", topN: n, fresh: true }))} />
       <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} snap={s} id={id} setView={setView} onContinue={continueRanking} onTop={() => setTopOpen(true)} onQuick={quick} onCompare={compare} onInspect={setInspect} onUndo={undo} onShare={openShare} />
       <Help open={helpOpen} onClose={() => setHelpOpen(false)} copy={copy} />

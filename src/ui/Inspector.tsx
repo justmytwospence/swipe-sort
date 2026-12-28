@@ -5,6 +5,7 @@ import type { EntityKey, Tier } from "@/domain/types";
 import { TIERS } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
 import { useLibrary } from "@/client/library";
+import { ItemLink } from "./Attribution";
 import { EntityCover } from "./Cover";
 import { copyForUnit, goneFrom, isGroup, useCopy, type UiCopy } from "./copy";
 import { mediaIdOf, type MediaItem } from "@/domain/media";
@@ -87,6 +88,7 @@ function InspectorBody(p: InspectorProps) {
               Hardcover <ExternalLink size={12} />
             </a>
           )}
+          {item && <ItemLink item={item} className="faint insp-link" />}
         </div>
         <button className="btn quiet small icon insp-close" onClick={p.onClose} aria-label="Close details">
           <X size={16} />
@@ -242,9 +244,9 @@ function MediaFacts({ item, copy }: { item: MediaItem; copy: UiCopy }) {
     const { parent } = unitSpec(item.unit);
     if (item.show && parent) facts.push([copyForUnit(parent).One, item.show.name]);
     if (item.releaseYear != null) facts.push(["Released", String(item.releaseYear)]);
-    facts.push(["Times watched", String(item.plays)]);
+    facts.push([copy.times, String(item.plays)]);
     const last = day(item.lastWatched);
-    if (last) facts.push(["Last watched", last]);
+    if (last) facts.push([copy.last, last]);
     if (item.watchlisted) facts.push(["Watchlist", "On your watchlist"]);
   }
   if (item.removed) facts.push(["Status", goneFrom(item.source) ?? `${copy.One} removed`]);

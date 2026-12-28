@@ -5,12 +5,14 @@ import { createContext, Fragment, useCallback, useContext, useDeferredValue, use
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useLibrary, reloadLibrary, reloadMedia, useMe, useMediaLibrary, type Me } from "@/client/library";
-import { collectionOptions, queryBooks, queryMedia, groupLabelUpdates, selectionDraft, SORTS, MEDIA_SORTS, FILE_SORTS, type SortKey, type MediaSort } from "@/client/libraryQuery";
+import { collectionOptions, queryBooks, queryMedia, groupLabelUpdates, selectionDraft, SORTS, mediaSorts, type SortKey, type MediaSort } from "@/client/libraryQuery";
 import { useShelves } from "@/client/shelves";
 import { ApiError, patch as apiPatch } from "@/client/api";
 import { hasWatchStatus, isMediaUnit, isSpecial, mediaTitle, watchStatusesFor, type MediaItem, type MediaUnit } from "@/domain/media";
 import { CLASSIFICATION_LABEL, CLASSIFICATIONS, FORM_LABEL, FORMS, STATUS_LABEL, type Book, type Classification, type Form, type Provenance, type WatchStatus } from "@/domain/types";
 import { collectionLabel, collectionUnits, CONNECTION_IDS, PROVIDER_IDS, sourceOf, sourceSpec, unitSpec, type Collection, type ConnectionId, type Unit } from "@/domain/registry";
+import { ItemLink } from "./Attribution";
+import { UnitCredit } from "./UnitCredit";
 import { copyForUnit, goneFrom, WATCH_STATUS_LABEL } from "./copy";
 import { Cover } from "./Cover";
 import { useSizeClass } from "./adaptive";
@@ -869,7 +871,8 @@ const mediaLine = (m: MediaItem) => m.subtitle[0] ?? (m.releaseYear != null ? St
 function MediaDetail({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const title = mediaTitle(item);
   const screen = item.unit !== "item";
-  const { parent } = unitSpec(item.unit);
+  const { parent, ruleFields, watchStatuses } = unitSpec(item.unit);
+  const copy = copyForUnit(item.unit);
   const known = item.airedRegular != null && item.watchedRegular != null && item.airedRegular > 0;
   return (
     <Dialog open onClose={onClose} label={title} wide>
@@ -904,30 +907,36 @@ function MediaDetail({ item, onClose }: { item: MediaItem; onClose: () => void }
                   <dd className="num">{item.episodeNumber}</dd>
                 </div>
               )}
+              {ruleFields.includes("releaseYear") && (
+                <div>
+                  <dt>Released</dt>
+                  <dd className="num">{item.releaseYear ?? "—"}</dd>
+                </div>
+              )}
               <div>
-                <dt>Released</dt>
-                <dd className="num">{item.releaseYear ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Times watched</dt>
+                <dt>{copy.times}</dt>
                 <dd className="num">{item.plays}</dd>
               </div>
               <div>
-                <dt>First watched</dt>
+                <dt>{copy.first}</dt>
                 <dd>{date(item.firstWatched)}</dd>
               </div>
               <div>
-                <dt>Last watched</dt>
+                <dt>{copy.last}</dt>
                 <dd>{date(item.lastWatched)}</dd>
               </div>
-              <div>
-                <dt>Your rating</dt>
-                <dd className="num">{item.rating != null && item.rating > 0 ? `${item.rating} / ${item.ratingMax}` : "—"}</dd>
-              </div>
-              <div>
-                <dt>Watchlist</dt>
-                <dd>{item.watchlisted ? (item.watchlistedAt ? `Since ${date(item.watchlistedAt)}` : "On your watchlist") : "—"}</dd>
-              </div>
+              {ruleFields.includes("rating") && (
+                <div>
+                  <dt>Your rating</dt>
+                  <dd className="num">{item.rating != null && item.rating > 0 ? `${item.rating} / ${item.ratingMax}` : "—"}</dd>
+                </div>
+              )}
+              {watchStatuses.includes("watchlist") && (
+                <div>
+                  <dt>Watchlist</dt>
+                  <dd>{item.watchlisted ? (item.watchlistedAt ? `Since ${date(item.watchlistedAt)}` : "On your watchlist") : "—"}</dd>
+                </div>
+              )}
               {(item.unit === "show" || item.unit === "season") && !isSpecial(item) && (
                 <div>
                   <dt>Aired episodes watched</dt>
@@ -945,6 +954,7 @@ function MediaDetail({ item, onClose }: { item: MediaItem; onClose: () => void }
               ))}
             </div>
           )}
+          <ItemLink item={item} className="lb-link" />
           <div className="dialog-actions">
             <button className="btn" onClick={onClose}>
               Done
@@ -960,7 +970,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
   const { items, loaded, error } = useMediaLibrary(unit, importId);
   const copy = copyForUnit(unit);
   const screen = unit !== "item";
-  const sorts = screen ? MEDIA_SORTS : FILE_SORTS;
+  const sorts = useMemo(() => mediaSorts(unit), [unit]);
   const router = useRouter();
   const phone = useSizeClass() === "compact";
   const gutter = useGutter(phone);
@@ -1100,7 +1110,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
                 </button>
                 <div className="lb-cap">
                   <b>{title}</b>
-                  <i>{m.removed ? (goneFrom(m.source) ?? "Removed") : line || (screen ? (m.plays ? `Watched ${m.plays}×` : m.watchlisted ? "On your watchlist" : "\u00a0") : "\u00a0")}</i>
+                  <i>{m.removed ? (goneFrom(m.source) ?? "Removed") : line || (screen ? (m.plays ? `${copy.finished.charAt(0).toUpperCase()}${copy.finished.slice(1)} ${m.plays}×` : m.watchlisted ? "On your watchlist" : "\u00a0") : "\u00a0")}</i>
                 </div>
               </div>
             );
@@ -1124,6 +1134,7 @@ function MediaLibrary({ unit, importId, switcher }: { unit: MediaUnit; importId:
         </div>
       )}
 
+      <UnitCredit units={[unit]} />
       {detail && <MediaDetail item={detail} onClose={closeDetail} />}
     </div>
   );
