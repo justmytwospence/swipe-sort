@@ -70,6 +70,7 @@ New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of 
 | Kind | Reads |
 |---|---|
 | Sports teams | A roster: team, city, league, season, division and an optional Team ID. Each season is its own pile; one that is over needs a confirmation to change. NBA 2025-26 is built in (`src/domain/rosters`). |
+| Restaurants | Several place lists at once, as sheets or GeoJSON: one item per place, matched by place ID or by name and address. Unsure pairs are yours to join. A saved place doesn't count as visited. |
 
 ## Running against real Hardcover (and Trakt) on a Mac
 
