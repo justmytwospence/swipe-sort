@@ -536,6 +536,58 @@ describe("Tooltip and Escape", () => {
   });
 });
 
+describe("Show as table", () => {
+  const open = (name: string) => {
+    fireEvent.click(button("Show as table"));
+    return within(screen.getByRole("dialog", { name: `${name} table` })).getByRole("table");
+  };
+  const heads = (table: HTMLElement) => within(table).getAllByRole("columnheader").map((c) => c.textContent);
+  const cells = (row: HTMLElement) => [...row.children].map((c) => c.textContent);
+  const scoped = (table: HTMLElement) => {
+    expect([...table.querySelectorAll("thead th")].every((th) => th.getAttribute("scope") === "col")).toBe(true);
+    expect([...table.querySelectorAll("tbody tr")].every((tr) => tr.firstElementChild!.matches('th[scope="row"]'))).toBe(true);
+  };
+
+  it("top N: lists every book with the chance its bar draws", () => {
+    pane(1000, 700, { plot: { width: 900, height: 44 + 3 * 44 } });
+    const onInspect = vi.fn();
+    render(<Harness chart="top" onInspect={onInspect} />);
+    const shown = within(plot()).getAllByRole("listitem")[0].querySelector(".ins-race-p")!.textContent!.replace("Compare", "");
+    const table = open("Top 3 chances");
+    expect(table.querySelector("caption")!.textContent).toBe("Each book’s chance of finishing in your top 3");
+    expect(heads(table)).toEqual(["Title", "Rank", "Chance", "Standing"]);
+    scoped(table);
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(1 + 6);
+    expect(cells(rows[1]).slice(0, 3)).toEqual(["Book 1", "1", shown]);
+    fireEvent.click(within(table).getByRole("button", { name: "Book 4" }));
+    expect(onInspect).toHaveBeenCalledWith("b:4");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("ranges: ranks and 90% ranges, matching the rows", () => {
+    render(<Harness chart="ranges" />);
+    const range = plot().querySelector(".ins-rib-range")!.textContent;
+    const table = open("Rank ranges");
+    expect(table.querySelector("caption")).toBeTruthy();
+    expect(heads(table)).toEqual(["Title", "Rank", "90% range", "Your tier"]);
+    scoped(table);
+    expect(cells(within(table).getAllByRole("row")[1])).toEqual(["Book 1", "1", range, "no tier"]);
+  });
+
+  it("loops: every link of every loop", () => {
+    render(<Harness chart="loops" actions={loops()} />);
+    const table = open("Comparison loops");
+    expect(table.querySelector("caption")).toBeTruthy();
+    expect(heads(table)).toEqual(["Winner", "Loser", "Score", "Loop"]);
+    scoped(table);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(6);
+    expect(rows.map((r) => cells(r)[3])).toEqual(["1", "1", "1", "2", "2", "2"]);
+    expect(cells(rows[0])[2]).toBe("1–0");
+  });
+});
+
 describe("Controls placement", () => {
   const frame = () => document.querySelector(".cf")!.getAttribute("data-layout");
 
@@ -557,7 +609,7 @@ describe("Controls placement", () => {
     expect(screen.queryByRole("complementary", { name: "Chart controls" })).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByText(/all but certain/)).toBeNull();
-    for (const name of ["Details", "Focus chart", "About this chart"]) {
+    for (const name of ["Details", "Show as table", "Focus chart", "About this chart"]) {
       expect(button(name).textContent).toBe("");
     }
     fireEvent.click(button("Details"));

@@ -65,6 +65,11 @@ export function insightsCopy(c: UiCopy) {
     noRanked: `No ranked ${c.plural} yet.`,
     noLoops: "No loops yet. They appear when your comparisons chase each other in a circle.",
     scatterLabel: (n: number) => `Scatter of ${n} ${c.plural}: comparisons made against width of rank range. A table version is available.`,
+    captions: {
+      top: (n: number) => `Each ${c.singular}’s chance of finishing in your top ${n}`,
+      ranges: `The 90% range of ranks each ${c.singular} might hold`,
+      loops: "The comparisons that make up each loop",
+    },
     compareThis: `Compare this ${c.singular}`,
     find: `Find ${c.aOne}`,
     tableSearch: `Search ${c.plural}`,
@@ -132,6 +137,29 @@ function Pager(p: { label: string; start: number; end: number; total: number; pa
         Next
       </button>
     </nav>
+  );
+}
+
+/** A chart's numbers as a table; the first cell of each row is its header. */
+function DataTable(p: { caption: string; head: string[]; children: ReactNode }) {
+  return (
+    <div className="ins-table">
+      <div className="ins-table-scroll" role="region" aria-label={p.caption} tabIndex={0}>
+        <table className="ins-data num">
+          <caption className="sr-only">{p.caption}</caption>
+          <thead>
+            <tr>
+              {p.head.map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{p.children}</tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
@@ -745,6 +773,7 @@ function Race(p: {
   const locked = p.placed.filter((k) => est[k].pTop >= 0.9).length;
   const open = p.placed.filter((k) => est[k].pTop > 0.1 && est[k].pTop < 0.9).length;
   const state = (v: number) => (v >= 0.9 ? "in" : v > 0.1 ? "open" : "out");
+  const standing = { in: "likely in", open: "contested", out: "long shot" };
   const chance = (v: number) => (v >= 0.995 ? "100%" : v <= 0.005 ? "0%" : `${Math.round(v * 100)}%`);
   const find = useFind(snap, p.placed);
   const [plotRef, size] = useChartSize<HTMLDivElement>();
@@ -776,6 +805,22 @@ function Race(p: {
           <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
           {legend}
         </>
+      )}
+      table={(close) => (
+        <DataTable caption={COPY.captions.top(topN)} head={["Title", "Rank", "Chance", "Standing"]}>
+          {find.rows.map((k) => (
+            <tr key={k}>
+              <th scope="row">
+                <button className="ins-link" onClick={() => (close(), p.onInspect(k))}>
+                  {snap.entities.get(k)!.name}
+                </button>
+              </th>
+              <td>{est[k].rank}</td>
+              <td>{chance(est[k].pTop)}</td>
+              <td>{standing[state(est[k].pTop)]}</td>
+            </tr>
+          ))}
+        </DataTable>
       )}
     >
     <div className="ins-frame">
@@ -864,6 +909,7 @@ function LoopView(p: { loops: Loop[]; snap: ShelfSnapshot; onInspect: (k: Entity
   const [plotRef, size] = useChartSize<HTMLDivElement>();
   const ring = size.width > 0 && size.height > 0 ? Math.max(120, Math.floor(Math.min(size.width, size.height))) : 260;
   const go = (i: number) => (setAt(clamp(i, 0, loops.length - 1)), setHot(null));
+  const name = (k: EntityKey) => snap.entities.get(k)!.name;
 
   return (
     <ChartFrame
@@ -875,6 +921,28 @@ function LoopView(p: { loops: Loop[]; snap: ShelfSnapshot; onInspect: (k: Entity
           </button>
           <LoopText loop={loop} snap={snap} hot={hot} setHot={setHot} onInspect={(k) => (close(), p.onInspect(k))} />
         </div>
+      )}
+      table={(close) => (
+        <DataTable caption={COPY.captions.loops} head={["Winner", "Loser", "Score", "Loop"]}>
+          {loops.flatMap((l, i) =>
+            l.edges.map((e) => (
+              <tr key={`${i}:${e.from}:${e.to}`}>
+                <th scope="row">
+                  <button className="ins-link" onClick={() => (close(), p.onInspect(e.from))}>
+                    {name(e.from)}
+                  </button>
+                </th>
+                <td>
+                  <button className="ins-link" onClick={() => (close(), p.onInspect(e.to))}>
+                    {name(e.to)}
+                  </button>
+                </td>
+                <td>{score(e)}</td>
+                <td>{i + 1}</td>
+              </tr>
+            )),
+          )}
+        </DataTable>
       )}
     >
     <div className="ins-frame">
@@ -1056,6 +1124,24 @@ function Ribbon(p: { snap: ShelfSnapshot; placed: EntityKey[]; onInspect: (k: En
           <FindInput value={find.q} onChange={(v) => (find.setQ(v), pg.go(0))} />
           {legend}
         </>
+      )}
+      table={(close) => (
+        <DataTable caption={COPY.captions.ranges} head={["Title", "Rank", "90% range", "Your tier"]}>
+          {find.rows.map((k) => (
+            <tr key={k}>
+              <th scope="row">
+                <button className="ins-link" onClick={() => (close(), p.onInspect(k))}>
+                  {snap.entities.get(k)!.name}
+                </button>
+              </th>
+              <td>{est[k].rank}</td>
+              <td>
+                {est[k].lo}–{est[k].hi}
+              </td>
+              <td>{snap.state.tiers.get(k) ?? "no tier"}</td>
+            </tr>
+          ))}
+        </DataTable>
       )}
     >
     <div className="ins-frame">
