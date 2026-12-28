@@ -114,7 +114,7 @@ export function clientIp(req: Request): string {
   return (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
 }
 
-export const LIMITS = { login: 20, sync: 120, share: 20, action: 300, read: 600 } as const;
+export const LIMITS = { login: 20, sync: 120, share: 20, feed: 60, action: 300, read: 600 } as const;
 
 /** Fixed one-minute windows in Postgres, shared by every function instance. */
 export async function rateLimit(kind: keyof typeof LIMITS, subject: string, q: Queryable = db()): Promise<void> {
