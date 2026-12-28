@@ -261,7 +261,7 @@ export function ShareDialog(p: { unit?: Unit; open: boolean; onClose: () => void
                   </p>
                 </div>
                 {preview ? (
-                  <div className="pub-mini" data-stale={loading || undefined}>
+                  <div className="pub-mini" data-stale={loading || undefined} role="region" aria-label="Preview of the public page, scrollable" tabIndex={0}>
                     <PublicBody shelf={preview.payload} poster={(id) => preview.previewArt?.[id] ?? null} />
                   </div>
                 ) : (
