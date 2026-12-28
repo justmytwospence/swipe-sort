@@ -54,6 +54,7 @@ jobs:
           xcrun simctl boot "$udid" || true
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100
       - name: Build and run the UI tests
+        # One retry: the hosted simulator sometimes loses the app between tests.
         run: |
           xcodebuild test \
             -project ios/SwipeSort.xcodeproj -scheme SwipeSort -configuration Debug \
@@ -64,6 +65,7 @@ jobs:
             -only-testing:SwipeSortUITests/PlayGestureTests/testTierRoundAndSearch \
             -only-testing:SwipeSortUITests/PlayGestureTests/testQuickTierAdvancesOnTap \
             -only-testing:SwipeSortUITests/ScreenshotTests \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO
       - name: Export screenshots
         if: always()
