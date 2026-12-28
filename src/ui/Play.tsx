@@ -27,7 +27,8 @@ export type PlayProps = {
   /** Set (or clear) one item's tier without answering the matchup. */
   onTier: (key: EntityKey, tier: Tier | null) => void;
   onUndo: () => void;
-  onEdit: () => void;
+  /** Not where there is no pile to edit yet. */
+  onEdit?: () => void;
   onRestoreView: () => void;
   onPalette: () => void;
   onHelp: () => void;
@@ -390,7 +391,7 @@ function Candidate(p: { copy: UiCopy; entity: Entity; side: "a" | "b"; style: CS
   );
 }
 
-function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnapshot; copy: UiCopy; onEdit: () => void; onRestore: () => void; onExit: () => void }) {
+function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnapshot; copy: UiCopy; onEdit?: () => void; onRestore: () => void; onExit: () => void }) {
   const few = snap.active.length < 2;
   const tier = snap.round?.compareTier;
   const alone = !!tier && snap.active.filter((k) => snap.state.tiers.get(k) === tier).length < 2;
@@ -400,9 +401,11 @@ function Exhausted({ snap, copy, onEdit, onRestore, onExit }: { snap: ShelfSnaps
       <div className="recap-actions">
         {few ? (
           <>
-            <button className="btn brass" onClick={onEdit}>
-              Edit pile
-            </button>
+            {onEdit && (
+              <button className="btn brass" onClick={onEdit}>
+                Edit pile
+              </button>
+            )}
             {snap.state.excluded.size > 0 && (
               <button className="btn" onClick={onRestore}>
                 Restore {copy.plural}

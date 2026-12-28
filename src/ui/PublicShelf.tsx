@@ -104,9 +104,9 @@ function TierRows({ rows }: { rows: Row[] }) {
 /**
  * The pile itself, without page chrome. The sharing dialog previews exactly this. `poster` maps a
  * public poster id to the address its image loads from: the public artwork route on a published page,
- * the owner's own artwork route in the preview.
+ * the owner's own artwork route in the preview. `children` go between the heading and the entries.
  */
-export function PublicBody({ shelf, poster = () => null }: { shelf: AnyPublicShelf; poster?: Poster }) {
+export function PublicBody({ shelf, poster = () => null, empty, children }: { shelf: AnyPublicShelf; poster?: Poster; empty?: string; children?: ReactNode }) {
   const ranked = shelf.scope.kind !== "tiers";
   const copy = copyForUnit(shelf.unit);
   const rows: Row[] = (shelf.entries as (PublicEntry | PublicMediaEntry)[]).map((e) => ({ e, v: viewOf(shelf.unit, e, poster) }));
@@ -120,7 +120,8 @@ export function PublicBody({ shelf, poster = () => null }: { shelf: AnyPublicShe
         <h1 className="pub-h1">{shelf.title}</h1>
         {shelf.question && <p className="pub-q">{shelf.question}</p>}
       </header>
-      {!rows.length && <p className="muted pub-empty">{copy.isBook ? "Nothing in this pile yet." : `No ${copy.plural} in this pile yet.`}</p>}
+      {children}
+      {!rows.length && <p className="muted pub-empty">{empty ?? (copy.isBook ? "Nothing in this pile yet." : `No ${copy.plural} in this pile yet.`)}</p>}
       {ranked ? <RankList rows={rows} start={1} /> : <TierRows rows={rows} />}
     </div>
   );
