@@ -34,6 +34,9 @@ final class AppModel {
     /// The page is up but could not reach the site to say who is signed in (`me` threw `offline`).
     private(set) var accountOffline = false
     var play: PlaySession?
+    /// The pile and tier just sorted: its board offers the order your comparisons give it.
+    var sorted: SortedTier?
+    struct SortedTier: Equatable { var shelfID: String; var tier: Tier }
     private(set) var libraryRevision = 0
     var libraryHidesContinue = false
     var requestedConnection: Provider?
@@ -308,8 +311,12 @@ final class AppModel {
         await run { try await self.bridge.quickSkip(id) }
     }
 
-    func undo(_ id: String) {
-        Task { await run { _ = try await self.bridge.undo(id) } }
+    func undo(_ id: String, within tier: Tier? = nil) {
+        Task { await run { _ = try await self.bridge.undo(id, within: tier) } }
+    }
+
+    func settleAside(_ id: String, keep: Bool) {
+        Task { await run { try await self.bridge.settleAside(id, keep: keep) } }
     }
 
     func reload(_ id: String) async {

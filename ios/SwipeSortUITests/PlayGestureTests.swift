@@ -101,8 +101,15 @@ final class PlayGestureTests: FixtureTestCase {
         letter.tap()
         XCTAssertTrue(app.descendants(matching: .any)["play-scope"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["card-a"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["play-tie"].tap()
+        settle(1)
         app.buttons["play-close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["quick-tier"].waitForExistence(timeout: 5), "back on the board")
+        // Its order by comparisons is offered, never applied on its own.
+        let close = app.buttons["sorted-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertFalse(app.buttons["sorted-close"].waitForExistence(timeout: 1))
 
         let pile = launch(screen: "pile")
         let section = pile.descendants(matching: .any)["pile-section"].firstMatch

@@ -154,6 +154,23 @@ struct ShelfView: Codable, Equatable, Sendable {
     var tierOrder: [EntityKey]
     var excluded: [EntityKey]
     var round: Round?
+    /// Undo inside a session within a tier; absent from older pages.
+    var canUndoSession: Bool?
+    /// Comparisons a conflict set aside that can still be saved; absent from older pages.
+    var keepable: Int?
+
+    /// `keys` (a tier's row, in its order) as your comparisons rank them, with those never compared
+    /// last (`src/domain/tierOrder.ts`).
+    func byEstimate(_ keys: [EntityKey]) -> [EntityKey] {
+        let unplaced = Set(unplaced)
+        let ranked = keys.filter { !unplaced.contains($0) && estimates[$0] != nil }
+        let known = Set(ranked)
+        let sorted = ranked.enumerated().sorted { a, b in
+            let (x, y) = (estimates[a.element]!.mean, estimates[b.element]!.mean)
+            return x == y ? a.offset < b.offset : x > y
+        }
+        return sorted.map(\.element) + keys.filter { !known.contains($0) }
+    }
 }
 
 // MARK: - Requests (encoding only)
