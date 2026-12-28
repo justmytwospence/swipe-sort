@@ -241,6 +241,9 @@ button.tier-tab[aria-disabled] {
   cursor: grab;
   border-radius: 3px;
   touch-action: manipulation;
+  /* Held, it drags or opens its menu: no iOS callout or selection over it. */
+  -webkit-touch-callout: none;
+  user-select: none;
   transition: opacity 0.14s;
 }
 .tile:hover {

@@ -148,7 +148,7 @@ export function Ranking(p: RankingProps) {
     onDragCancel: ({ active }) => `Cancelled. ${nameOf(String(active.id))} stays at position ${order.indexOf(String(active.id)) + 1} of ${N}.`,
   };
 
-  // The row's menu: the way to move a row without dragging it. It acts on the selection when the row is part of it.
+  // The menu of a row or an unranked cover: the way to move it without dragging. It acts on the selection when the item is part of it.
   const itemMenu = useItemMenu<EntityKey>((k) => {
     const ids = p.selected.includes(k) ? p.selected : [k];
     return [
@@ -186,7 +186,7 @@ export function Ranking(p: RankingProps) {
             </div>
             <div className="unranked-row">
               {unplaced.slice(0, 60).map((k) => (
-                <TrayItem key={k} entity={snap.entities.get(k)!} selected={p.selected.includes(k)} onClick={(shift) => (shift ? toggle(k, -1, false) : p.onInspect(k))} />
+                <TrayItem key={k} entity={snap.entities.get(k)!} selected={p.selected.includes(k)} onClick={(shift) => (shift ? toggle(k, -1, false) : p.onInspect(k))} menu={itemMenu.bind(k, "release")} />
               ))}
               {unplaced.length > 60 && <span className="faint num">+{unplaced.length - 60} more</span>}
             </div>
@@ -378,10 +378,23 @@ function Row(r: RowProps) {
   );
 }
 
-function TrayItem({ entity, selected, onClick }: { entity: Entity; selected: boolean; onClick: (shift: boolean) => void }) {
+function TrayItem({ entity, selected, onClick, menu }: { entity: Entity; selected: boolean; onClick: (shift: boolean) => void; menu: ItemMenuHandlers }) {
   const { attributes, listeners, setNodeRef } = useDraggable({ id: entity.key });
   return (
-    <button ref={setNodeRef} {...listeners} {...attributes} className={`unranked-item ${selected ? "sel" : ""}`} onClick={(e) => onClick(e.shiftKey)} title={entity.name} aria-label={`${entity.name}, not ranked yet`}>
+    <button
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      {...menu}
+      onKeyDown={(e) => {
+        menu.onKeyDown(e);
+        if (!e.defaultPrevented) listeners?.onKeyDown?.(e);
+      }}
+      className={`unranked-item ${selected ? "sel" : ""}`}
+      onClick={(e) => onClick(e.shiftKey)}
+      title={entity.name}
+      aria-label={`${entity.name}, not ranked yet`}
+    >
       <EntityCover entity={entity} width={52} />
     </button>
   );

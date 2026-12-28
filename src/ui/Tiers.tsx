@@ -11,7 +11,7 @@ import { EntityCover, preloadCover } from "./Cover";
 import { useCopy } from "./copy";
 import { haptic } from "@/client/native";
 import { handednessOf, useMe } from "@/client/library";
-import { DRAG_INSTRUCTIONS, isDragActive, setDragActive } from "./dragState";
+import { DRAG_INSTRUCTIONS, setDragActive } from "./dragState";
 import { Dialog, Menu, shortcutAllowed, useItemMenu, useToast, type ItemMenuHandlers } from "./primitives";
 import { useSizeClass } from "./adaptive";
 import { moveReview, pruneReview, reviewKeys, type Review, type ReviewScope } from "./tierReview";
@@ -274,8 +274,8 @@ function Board(p: TiersProps) {
       p.onTier(ids, t, null);
     }
   };
-  // A tile's menu (right-click, or the context-menu key on a focused tile): the way to move it without
-  // dragging. It acts on the selection when the tile is part of it.
+  // A tile's menu (right-click, the context-menu key, or a held and lifted finger): the way to move it
+  // without dragging. It acts on the selection when the tile is part of it.
   const itemMenu = useItemMenu<EntityKey>((k) => {
     const ids = p.selected.includes(k) ? p.selected : [k];
     const move = (t: Tier | null) => () => {
@@ -289,7 +289,7 @@ function Board(p: TiersProps) {
       ...TIERS.map((t) => ({ label: `Move to ${t} tier`, onSelect: move(t) })),
       { label: "Move to no tier", onSelect: move(null) },
     ];
-  });
+  }, { longPress: "release" });
   const tileClick = (k: EntityKey, shift: boolean) => {
     if (shift || p.selected.length) p.setSelected(p.selected.includes(k) ? p.selected.filter((x) => x !== k) : [...p.selected, k]);
     else if (compact) setPlacing(k);
@@ -487,7 +487,6 @@ function UnplacedTray({ keys, snap, selected, dragging, onTile, menu, noun }: La
 function Tile({ entity, selected, dimmed, onClick, menu }: { entity: Entity; selected: boolean; dimmed: boolean; onClick: (shift: boolean) => void; menu: ItemMenuHandlers }) {
   const drag = useDraggable({ id: entity.key });
   const drop = useDroppable({ id: `tile:${entity.key}` });
-  const pointer = useRef("");
   return (
     <button
       ref={(n) => {
@@ -496,15 +495,7 @@ function Tile({ entity, selected, dimmed, onClick, menu }: { entity: Entity; sel
       }}
       {...drag.listeners}
       {...drag.attributes}
-      onPointerDownCapture={(e) => {
-        pointer.current = e.pointerType;
-      }}
-      onContextMenu={(e) => {
-        // Android raises contextmenu at the end of a long press: that is the start of a touch drag (or just a
-        // press), not a request for the menu, which a finger reaches through the selection bar instead.
-        if (pointer.current === "touch" || (e.nativeEvent as PointerEvent).pointerType === "touch" || isDragActive()) return e.preventDefault();
-        menu.onContextMenu(e);
-      }}
+      {...menu}
       onKeyDown={(e) => {
         menu.onKeyDown(e);
         if (!e.defaultPrevented) drag.listeners?.onKeyDown?.(e);

@@ -189,6 +189,9 @@
   border-radius: 2px;
   flex: none;
   touch-action: manipulation;
+  /* Held, it drags or opens its menu: no iOS callout or selection over it. */
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .unranked-item.sel {
   outline: 2px solid var(--accent);

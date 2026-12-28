@@ -272,7 +272,47 @@ describe("My tiers", () => {
     expect(props.onTier).not.toHaveBeenCalled();
   });
 
-  it("ignores the contextmenu event Android raises at the end of a touch long press, but not a mouse right-click after it", () => {
+  it("opens the tile menu when a held finger lifts without having moved, not while it is down", async () => {
+    setViewport(PHONE);
+    const { props } = setup();
+    const tile = await touch();
+    await wait(600);
+    expect(screen.queryByRole("menu")).toBeNull();
+    let lift = true;
+    await act(async () => {
+      fireEvent.pointerUp(tile, finger);
+      lift = fireEvent.touchEnd(tile);
+    });
+    await wait(50); // dnd-kit holds clicks back for a moment after a drag
+    // The lift's touchend is cancelled, so no click reaches the sheet that just opened under it.
+    expect(lift).toBe(false);
+    expect(isDragActive()).toBe(false);
+    expect(document.querySelector(".action-sheet")).not.toBeNull();
+    fireEvent.click(tile);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to B tier" }));
+    expect(props.onTier).toHaveBeenCalledExactlyOnceWith(["b:4"], "B");
+  });
+
+  it("cancels the menu once the finger moves, and never opens it for a tap", async () => {
+    setup();
+    const tile = await touch();
+    await wait(600);
+    fireEvent.pointerMove(tile, { ...finger, clientX: 80 });
+    fireEvent.pointerUp(tile, { ...finger, clientX: 80 });
+    await act(async () => void fireEvent.touchEnd(tile));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(tile, finger);
+    await wait(100);
+    fireEvent.pointerUp(tile, finger);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(tile, finger);
+    await wait(600);
+    fireEvent.pointerCancel(tile, finger);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("ignores the contextmenu event Android raises during a touch long press, but not a mouse right-click after it", () => {
     setup();
     const tile = screen.getByRole("button", { name: "Book 4, Author 4" });
     fireEvent.pointerDown(tile, { pointerId: 1, pointerType: "touch" });

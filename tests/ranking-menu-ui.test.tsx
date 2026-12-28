@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Ranking's non-drag ways to move a row: a keyboard-focusable handle and a menu on every row with "Move to…".
-// And what a finger does: drag from the grip.
+// And what a finger does: drag from the grip, hold an unranked cover.
 import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
@@ -168,17 +168,57 @@ describe("Ranking by touch", () => {
     expect(onPlace).not.toHaveBeenCalled();
   });
 
-
-describe("workspace.css", () => {
-  const css = readFileSync("src/ui/workspace.css", "utf8");
-
-  it("keeps the grip in narrow panes, with a 44px target", () => {
-    const narrow = css.slice(css.indexOf("@container ws (max-width: 679px)"), css.indexOf("/* ------------------------------------------------------------------ inspector"));
-    expect(narrow).not.toMatch(/\.row-handle,\s*\.row-range[^{]*\{\s*display: none/);
-    expect(narrow).toMatch(/\.row-handle \{\s*width: 44px;/);
+  it("opens an unranked cover's menu when a held finger lifts, with 'Move to…'", async () => {
+    setViewport(PHONE);
+    vi.useFakeTimers();
+    const { onPlace, onInspect } = ranking();
+    const item = screen.getByRole("button", { name: "Book 5, not ranked yet" });
+    await act(async () => {
+      fireEvent.pointerDown(item, finger);
+      fireEvent.touchStart(item, at(40));
+    });
+    await wait(160);
+    expect(isDragActive()).toBe(true);
+    await wait(440);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => {
+      fireEvent.pointerUp(item, finger);
+      fireEvent.touchEnd(item);
+    });
+    await wait(50); // dnd-kit holds clicks back for a moment after a drag
+    expect(isDragActive()).toBe(false);
+    expect(document.querySelector(".action-sheet")).not.toBeNull();
+    expect(onPlace).not.toHaveBeenCalled();
+    fireEvent.click(item);
+    expect(onInspect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }));
+    const dialog = screen.getByRole("dialog", { name: "Move to position" });
+    fireEvent.change(within(dialog).getByRole("spinbutton"), { target: { value: "2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    expect(onPlace).toHaveBeenCalledExactlyOnceWith(["b:5"], 2);
   });
 
-});
+  it("opens no menu for an unranked cover once the finger moves", async () => {
+    vi.useFakeTimers();
+    ranking();
+    const item = screen.getByRole("button", { name: "Book 5, not ranked yet" });
+    fireEvent.pointerDown(item, finger);
+    await wait(600);
+    fireEvent.pointerMove(item, { ...finger, clientY: 90 });
+    fireEvent.pointerUp(item, { ...finger, clientY: 90 });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens an unranked cover's menu from the keyboard and by right-click", () => {
+    ranking();
+    const item = screen.getByRole("button", { name: "Book 6, not ranked yet" });
+    fireEvent.keyDown(item, { key: "ContextMenu" });
+    expect(screen.getByRole("menuitem", { name: "Move to…" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.pointerDown(item, { pointerId: 2, pointerType: "mouse" });
+    fireEvent.contextMenu(item);
+    expect(screen.getByRole("menuitem", { name: "Move to…" })).toBeTruthy();
+  });
 });
 
 describe("workspace.css", () => {
