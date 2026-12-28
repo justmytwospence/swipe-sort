@@ -497,11 +497,31 @@
 /* Narrow panes (inspector open, icon rail, phones): rank, cover, title, author and tier only. */
 @container ws (max-width: 679px) {
   .rank-row {
-    grid-template-columns: 28px 32px minmax(0, 1fr) 30px;
+    grid-template-columns: 28px 44px minmax(0, 1fr) 30px;
     gap: 6px;
     padding: 0 2px;
   }
+  /* The grip and the rank share a 44px cell, so the grip gets a full touch target without taking the
+     title's room: the dots sit at its left edge and the number, out of the finger's way, at its right. */
   .row-handle,
+  .row-rank {
+    grid-area: 1 / 2;
+  }
+  .row-handle {
+    width: 44px;
+    height: 100%;
+    justify-content: start;
+    margin-left: -4px;
+  }
+  .row-rank {
+    font-size: 16px;
+    justify-self: end;
+    pointer-events: none;
+  }
+  .row-book {
+    gap: 8px;
+    padding: 4px 0;
+  }
   .row-range,
   .row-ev,
   .list-legend {
