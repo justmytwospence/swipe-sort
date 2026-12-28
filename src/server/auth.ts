@@ -236,7 +236,9 @@ export async function lockMethods(tx: Queryable, accountId: string): Promise<{ p
 // OAuth attempts: login and linking share one path
 // ---------------------------------------------------------------------------
 
-const RETURN_PATHS = new Set(["/", "/account", "/library"]);
+/** Where a guest who ranked a template comes back to save it. Their browser knows which one; we don't. */
+const SAVE_PATH = "/t/save";
+const RETURN_PATHS = new Set(["/", "/account", "/library", SAVE_PATH]);
 
 type Attempt = {
   provider: string;
@@ -329,7 +331,7 @@ function openHandoff<T>(cfg: Config, code: string, row: HandoffRow): T | null {
   }
 }
 
-const signinPath = (p: OAuthProvider, reason: string) => `/?signin=${reason}${p.id === "hardcover" ? "" : `&provider=${p.id}`}`;
+const signinPath = (p: OAuthProvider, reason: string, returnTo?: string) => `${returnTo === SAVE_PATH ? SAVE_PATH : "/"}?signin=${reason}${p.id === "hardcover" ? "" : `&provider=${p.id}`}`;
 
 /** GET /api/auth/start and /api/auth/trakt/start: sign in (or sign up) with a provider. */
 export async function beginLogin(req: Request, providerId: ProviderId = "hardcover"): Promise<Response> {
@@ -337,8 +339,8 @@ export async function beginLogin(req: Request, providerId: ProviderId = "hardcov
   const p = PROVIDERS[providerId];
   await rateLimit("login", clientIp(req));
   const native = nativeParam(new URL(req.url));
-  if (!p.configured(cfg)) return redirect(native ? nativeUrl(cfg, { error: "unavailable" }) : signinPath(p, "unavailable"));
   const requested = new URL(req.url).searchParams.get("return") ?? "/";
+  if (!p.configured(cfg)) return redirect(native ? nativeUrl(cfg, { error: "unavailable" }) : signinPath(p, "unavailable", requested));
   const { url, cookie } = await createAttempt(cfg, p, { intent: "login", returnTo: RETURN_PATHS.has(requested) ? requested : "/", native });
   return redirect(url, [cookie]);
 }
@@ -410,10 +412,11 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
   const clearBinding = setCookie(cookieName("bs_oauth"), "", 0);
   let intent: "login" | "link" = "login";
   let native: Native | null = null;
+  let returnTo: string | undefined;
   const fail = (reason: string) =>
     native
       ? redirect(nativeUrl(cfg, { error: reason }), [clearBinding])
-      : redirect(intent === "link" ? `/account?link=${reason}&provider=${p.id}` : signinPath(p, reason), [clearBinding]);
+      : redirect(intent === "link" ? `/account?link=${reason}&provider=${p.id}` : signinPath(p, reason, returnTo), [clearBinding]);
 
   const state = url.searchParams.get("state");
   // The state is single-use: consume it before anything else, even on a provider error.
@@ -428,6 +431,7 @@ export async function completeLogin(req: Request, providerId: ProviderId = "hard
     : undefined;
   if (attempt?.intent === "link") intent = "link";
   native = attempt?.native ?? null;
+  returnTo = attempt?.return_to;
   if (url.searchParams.get("error")) return fail(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
   if (!state) return fail("failed");
   const binding = cookies(req).get(cookieName("bs_oauth"));
@@ -530,8 +534,8 @@ export async function redeemHandoff(req: Request): Promise<Response> {
   }
 
   const accountId = await loginIdentity(cfg, p, identity, tokens);
-  if (accountId === "disconnected") return json({ returnTo: signinPath(p, "disconnected") });
-  if (!accountId) return json({ returnTo: signinPath(p, "failed") });
+  if (accountId === "disconnected") return json({ returnTo: signinPath(p, "disconnected", row.return_to) });
+  if (!accountId) return json({ returnTo: signinPath(p, "failed", row.return_to) });
   return json({ returnTo: row.return_to || "/" }, 200, { "Set-Cookie": await issueSession(accountId) });
 }
 

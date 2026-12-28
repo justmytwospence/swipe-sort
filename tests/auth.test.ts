@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
-import { call, failTokenEndpoint, freshDb, legacyDb, loginCallback, ORIGIN, recordFetches, signIn, startLogin, stubProvider, testEnv, type Stub } from "./support";
+import { call, failTokenEndpoint, freshDb, legacyDb, loginCallback, ORIGIN, recordFetches, setCookieValue, signIn, startLogin, stubProvider, testEnv, type Stub } from "./support";
 import { db } from "@/server/db";
 import { availability, ConfigError, getConfig } from "@/server/config";
 import { seal, sha256, unseal } from "@/server/crypto";
 import { migrate } from "@/server/migrations";
+import { dispatch } from "@/server/routes";
 import { accessToken, ReconnectError } from "@/server/auth";
 import { defaultConfig } from "@/domain/types";
 
@@ -40,6 +41,29 @@ describe("beginLogin", () => {
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Path=/");
+  });
+});
+
+describe("saving a guest's ranking", () => {
+  const start = async (to: string) => {
+    const res = await dispatch(new Request(`${ORIGIN}/api/auth/start?return=${encodeURIComponent(to)}`), ["auth", "start"]);
+    return { state: new URL(res.headers.get("location")!).searchParams.get("state")!, binding: setCookieValue(res.headers, "bs_oauth")! };
+  };
+  const returns = async () => (await db().query<{ return_to: string }>("SELECT return_to FROM oauth_attempts")).rows.map((r) => r.return_to);
+
+  it("comes back to one fixed page; a template's own address is never stored", async () => {
+    const { state, binding } = await start("/t/save");
+    expect(await returns()).toEqual(["/t/save"]);
+    expect((await loginCallback({ code: "x", state, iss: ISS }, binding)).location).toBe("/t/save");
+    await start(`/t/${"a".repeat(43)}`);
+    expect(await returns()).toEqual(["/"]);
+  });
+
+  it("comes back there when sign-in is cancelled, where the ranking still is", async () => {
+    const save = await start("/t/save");
+    expect((await loginCallback({ error: "access_denied", state: save.state }, save.binding)).location).toBe("/t/save?signin=denied");
+    const home = await start("/library");
+    expect((await loginCallback({ error: "access_denied", state: home.state }, home.binding)).location).toBe("/?signin=denied");
   });
 });
 
