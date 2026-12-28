@@ -161,6 +161,7 @@ Neon point-in-time recovery is the backup mechanism; set its retention window de
 
 - **Event-sourced piles.** A pile is an append-only log of actions (choices, ties, skips, exclusions, tier placements, edits). Rankings, tiers and the next prompt are projections replayed from the log, so undo is an event and clients can queue actions safely and retry idempotently.
 - **One typed pipeline.** Each pile compares one unit, fixed at creation: books, movies, TV shows, seasons, episodes or imported items. Books keep their Hardcover library and keys (`b:`, `s:`, `g:`); everything else is a local media item keyed `m:<id>`. The ranking engine never sees the difference.
+- **Sources and units.** `src/domain/registry-data.ts` declares every unit (words, rule fields, parent, Library tab) and every source (units it brings, how it connects); types, copy, pickers and tabs derive from it. `src/server/sources.ts` and `src/client/sources.ts` attach what each source does: report its connection, sync, find artwork, sign in.
 - **Model.** Each item gets a latent quality score. Choices and ties are modeled with an ordered-logistic likelihood; the posterior is a Gaussian fit by Laplace approximation, giving a score and an uncertainty per item.
 - **Scheduler.** The next pair is chosen by expected information gain under that posterior, so early choices separate items quickly and later ones settle close calls.
 - **Benchmark.** `pnpm bench` simulates readers with known preferences and reports how fast the ranking converges, for tuning the model and scheduler.

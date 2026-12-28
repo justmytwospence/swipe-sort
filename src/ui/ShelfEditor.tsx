@@ -4,16 +4,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Ellipsis, Eye, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ApiError, del, get, patch, post } from "@/client/api";
-import { useLibrary, useMe, useMediaLibrary, type Me, type ProviderId } from "@/client/library";
+import { useLibrary, useMe, useMediaLibrary, type Me } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
 import { linkProvider } from "@/client/signin";
 import { group, mediaEntities, primarySeries } from "@/domain/entities";
 import { matchesClause, matchesMediaClause, resolve, resolveMedia, validateRule, type Membership } from "@/domain/rules";
 import { TEMPLATES, templateById, templateFor, templatesFor, type Template } from "@/domain/templates";
-import { isMedia, isTvUnit, itemSubtitle, itemTitle, unitOf, type LibraryItem, type MediaItem, type MediaUnit } from "@/domain/media";
+import { isMedia, itemSubtitle, itemTitle, unitOf, type LibraryItem, type MediaItem, type MediaUnit } from "@/domain/media";
 import { DEFAULT_QUESTION, UNITS, type Book, type Clause, type Grouping, type RuleGroup, type Seed, type ShelfConfig, type Unit } from "@/domain/types";
+import { collectionLabel, collectionOf, collectionsOf, collectionUnits, CONNECTION_IDS, isConnection, isFileUnit, isProvider, SOURCE_IDS, sourceOf, sourceSpec, type Collection, type ConnectionId } from "@/domain/registry";
 import type { ShelfPayload } from "@/server/shelves";
-import { copyForUnit, type UiCopy } from "./copy";
+import { copyForUnit, typeLabel, type UiCopy } from "./copy";
 import { Cover } from "./Cover";
 import { ImportPile } from "./ImportPile";
 import { boundedName, suggestPileName } from "./pileName";
@@ -91,10 +92,6 @@ function toConfig(d: Draft): ShelfConfig {
 export function parseUnit(raw: string | null | undefined): Unit | null {
   return raw && (UNITS as readonly string[]).includes(raw) ? (raw as Unit) : null;
 }
-
-/** The provider a unit's library comes from; imported items need none. */
-const providerFor = (unit: Unit): ProviderId | null => (unit === "book" ? "hardcover" : unit === "item" ? null : "trakt");
-const PROVIDER_LABEL: Record<ProviderId, string> = { hardcover: "Hardcover", trakt: "Trakt" };
 
 /** Starting points for a new pile of a unit (books: the template list; others: the watch presets). */
 function startingTemplate(unit: Unit, templateId: string | null | undefined): Template | null {
@@ -263,50 +260,37 @@ function Preview(p: PreviewProps) {
 
 // ---------------------------------------------------------------- type picker & connect
 
-type Choice = "book" | "movie" | "tv" | "item";
-const CHOICES: { value: Choice; label: string }[] = [
-  { value: "book", label: "Books" },
-  { value: "movie", label: "Movies" },
-  { value: "tv", label: "TV" },
-  { value: "item", label: "Import file" },
-];
-const TV_OPTIONS: { value: MediaUnit; label: string }[] = [
-  { value: "show", label: "Shows" },
-  { value: "season", label: "Seasons" },
-  { value: "episode", label: "Episodes" },
-];
-const choiceOf = (u: Unit): Choice => (isTvUnit(u) ? "tv" : (u as Choice));
+const CHOICES = [...new Set(SOURCE_IDS.flatMap(collectionsOf))].map((c) => ({ value: c, label: isFileUnit(collectionUnits(c)[0]) ? "Import file" : collectionLabel(c) }));
 
-/** Books / Movies / TV / Import file, plus Shows / Seasons / Episodes once TV is chosen. */
+/** What to rank (Books, Movies, TV, Import file…), plus the exact unit once a type has several (Shows, Seasons, Episodes). */
 function TypePicker({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => void }) {
-  const choice = choiceOf(unit);
+  const choice = collectionOf(unit);
+  const units = collectionUnits(choice);
   return (
     <div className="ed-type">
-      <Seg<Choice> label="Pile type" value={choice} options={CHOICES} onChange={(c) => onChange(c === "tv" ? (isTvUnit(unit) ? unit : "show") : c)} />
-      {choice === "tv" && <Seg<MediaUnit> label="Compare" value={unit as MediaUnit} options={TV_OPTIONS} onChange={onChange} />}
+      <Seg<Collection> label="Pile type" value={choice} options={CHOICES} onChange={(c) => onChange(c === choice ? unit : collectionUnits(c)[0])} />
+      {units.length > 1 && <Seg<Unit> label="Compare" value={unit} options={units.map((u) => ({ value: u, label: copyForUnit(u).label }))} onChange={onChange} />}
     </div>
   );
 }
 
 /** The type of a pile that already exists: shown, never changed. */
-function TypeLabel({ unit }: { unit: Unit }) {
-  const c = copyForUnit(unit);
-  return <p className="ed-type-label faint">{c.type === "TV" ? `TV · ${c.label}` : c.type}</p>;
-}
+const TypeLabel = ({ unit }: { unit: Unit }) => <p className="ed-type-label faint">{typeLabel(unit)}</p>;
 
 /** Shown instead of the draft when the chosen type's service isn't connected yet. */
-function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit: Unit; onImport?: () => void }) {
+function ConnectFirst({ provider, unit, onImport }: { provider: ConnectionId; unit: Unit; onImport?: () => void }) {
   const me = useMe();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The server wants a fresh sign-in before linking: verify on the service's Account row.
   const [reauthAsked, setReauth] = useState(false);
   const reauth = reauthAsked || me?.account.recentAuth === false;
-  const label = PROVIDER_LABEL[provider];
+  const { label } = sourceSpec(provider);
   const copy = copyForUnit(unit);
   const available = me?.connections?.[provider]?.available ?? false;
   const row = `/account#connection-${provider}`;
   const connect = async () => {
+    if (!isProvider(provider)) return;
     setBusy(true);
     setError(null);
     try {
@@ -327,12 +311,17 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
           : `${label} is not configured on this server, so there are no ${copy.plural} to rank yet.`}
       </p>
       <div className="ed-connect-actions">
-        {available && !reauth && (
+        {available && !isProvider(provider) && (
+          <Link className="btn primary" href={row}>
+            Connect {label}
+          </Link>
+        )}
+        {available && isProvider(provider) && !reauth && (
           <button type="button" className="btn primary" disabled={busy} onClick={() => void connect()}>
             {busy ? "Connecting…" : `Connect ${label}`}
           </button>
         )}
-        {available && reauth && (
+        {available && isProvider(provider) && reauth && (
           <Link className="btn primary" href={row}>
             Verify your sign-in to connect {label}
           </Link>
@@ -357,18 +346,17 @@ function ConnectFirst({ provider, unit, onImport }: { provider: ProviderId; unit
   );
 }
 
-/** Books for Hardcover accounts, Movies for Trakt-only ones; books until the account is known. */
+/** The first type of the first service the account ever connected (books before movies); books until the account is known. */
 function defaultUnit(me: Me | null): Unit {
   const c = me?.connections;
-  if (c && c.hardcover?.state === "none" && c.trakt && c.trakt.state !== "none") return "movie";
-  return "book";
+  const id = c && CONNECTION_IDS.find((s) => c[s] && c[s].state !== "none");
+  return id ? sourceSpec(id).units[0] : "book";
 }
 
 /** A connection that was never made: the type needs a Connect step before drafting. */
-function needsConnect(me: Me | null, unit: Unit): ProviderId | null {
-  const provider = providerFor(unit);
-  if (!provider || !me?.connections) return null;
-  return me.connections[provider]?.state === "none" ? provider : null;
+function needsConnect(me: Me | null, unit: Unit): ConnectionId | null {
+  const source = sourceOf(unit);
+  return isConnection(source) && me?.connections?.[source]?.state === "none" ? source : null;
 }
 
 // ---------------------------------------------------------------- editor
@@ -787,7 +775,7 @@ function DraftEditor(p: DraftProps) {
   const presets = isBook ? TEMPLATES : templatesFor(unit);
   const presetMatch = presets.find((t) => t.id !== "blank" && sameRule(t.config.rule, d.rule))?.id;
   const hasRules = unit !== "item";
-  const ratings = isBook ? "Hardcover stars" : "Trakt ratings";
+  const ratings = isBook ? "Hardcover stars" : `${sourceSpec(sourceOf(unit)).label} ratings`;
 
   return (
     <div className="page ed-page" data-native-controls={nativeControls || undefined}>

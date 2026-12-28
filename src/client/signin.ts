@@ -6,13 +6,13 @@
 // or links from the web view's own session.
 import { ApiError, post } from "./api";
 import type { ProviderId } from "./library";
+import { clientSources } from "./sources";
 import { nativeAuthPlatform, openAuthSession, type AuthSessionOutcome } from "./native";
-
-const START: Record<ProviderId, string> = { hardcover: "/api/auth/start", trakt: "/api/auth/trakt/start" };
 
 /** The provider's sign-in route, coming back to `returnTo` (the server accepts a few known pages). */
 export function signInPath(provider: ProviderId, returnTo?: string): string {
-  return returnTo ? `${START[provider]}?return=${encodeURI(returnTo)}` : START[provider];
+  const path = clientSources[provider].signInPath;
+  return returnTo ? `${path}?return=${encodeURI(returnTo)}` : path;
 }
 
 /** How a sign-in or link started here ended: the page is moving on, or the user backed out and it stays. */

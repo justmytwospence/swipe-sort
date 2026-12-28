@@ -2,12 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, RefreshCw } from "lucide-react";
 import { api, ApiError, del, patch, post } from "@/client/api";
-import { handednessOf, loadMe, useMe, useSync, type Connection, type Handedness, type Me, type ProviderId } from "@/client/library";
+import { handednessOf, loadMe, useMe, type Connection, type Handedness, type Me, type ProviderId } from "@/client/library";
 import { removePasskey, runPasskey, PasskeyError } from "@/client/passkeys";
 import { linkProvider, onSignInClick, signInPath } from "@/client/signin";
 import { forgetAccount } from "@/client/pending";
 import { resetStoreAccount } from "@/client/store";
-import { useTraktSync } from "@/client/trakt";
+import { useSyncs, type SyncDriver } from "@/client/sources";
+import { mediaCopy } from "@/domain/media";
+import { CONNECTION_IDS, isProvider, PROVIDER_IDS, sourceSpec, type ConnectionId, type SourceId } from "@/domain/registry";
 import { accountName, automaticName } from "./accountName";
 import { Dialog } from "./primitives";
 import { ago } from "./Shell";
@@ -56,20 +58,11 @@ const KEYS: { title: string; rows: [string[], string][] }[] = [
   },
 ];
 
-const LABEL: Record<ProviderId, string> = { hardcover: "Hardcover", trakt: "Trakt" };
-/** What each service brings, shown as the connection row's heading. */
-const DESCRIBE: Record<ProviderId, string> = { hardcover: "Hardcover · Books", trakt: "Trakt · Movies and TV" };
-/** For whoever runs the server: what to set when a service isn't configured. */
-const SETUP: Record<ProviderId, string> = {
-  hardcover: "set HARDCOVER_CLIENT_ID and HARDCOVER_CLIENT_SECRET from your Hardcover developer app",
-  trakt: "set TRAKT_CLIENT_ID to the Client ID of your Trakt app",
-};
+const labelOf = (id: SourceId) => sourceSpec(id).label;
 /** Deep-link targets on this page: the Connections section and one row per service. */
-const ANCHORS = new Set(["connections", "connection-hardcover", "connection-trakt"]);
+const ANCHORS = new Set(["connections", ...CONNECTION_IDS.map((id) => `connection-${id}`)]);
 /** The service a fresh sign-in was for, so the page comes back to its Connect action. */
 const NEXT_LINK = "bs_link_next";
-
-type SyncDriver = ReturnType<typeof useSync>;
 
 function rememberNextLink(provider: ProviderId | undefined) {
   if (!provider) return;
@@ -85,7 +78,7 @@ function takeNextLink(): ProviderId | null {
   try {
     const p = sessionStorage.getItem(NEXT_LINK);
     sessionStorage.removeItem(NEXT_LINK);
-    return p === "hardcover" || p === "trakt" ? p : null;
+    return isProvider(p) ? p : null;
   } catch {
     return null;
   }
@@ -94,11 +87,11 @@ function takeNextLink(): ProviderId | null {
 /** Outcomes of a provider link, reported back on /account by the OAuth callback. */
 export function linkMessage(params: URLSearchParams): { ok: boolean; text: string } | null {
   const linked = params.get("linked");
-  if (linked === "hardcover" || linked === "trakt") return { ok: true, text: `${LABEL[linked]} is connected.` };
+  if (isProvider(linked)) return { ok: true, text: `${labelOf(linked)} is connected.` };
   const reason = params.get("link");
   if (!reason) return null;
   const p = params.get("provider");
-  const label = p === "trakt" ? "Trakt" : "Hardcover";
+  const label = labelOf(isProvider(p) ? p : "hardcover");
   const text: Record<string, string> = {
     taken: "That account is already connected. Sign in with it instead.",
     different: `This SwipeSort account is linked to a different ${label} account. Reconnect that one instead.`,
@@ -215,8 +208,7 @@ function HandednessPicker({ me }: { me: Me }) {
 
 export function Account() {
   const me = useMe();
-  const sync = useSync();
-  const traktSync = useTraktSync();
+  const syncs = useSyncs();
   const [confirm, setConfirm] = useState(false);
   const [verified, setVerified] = useState<ProviderId | null>(null);
   const meRef = useRef(me);
@@ -327,11 +319,15 @@ export function Account() {
         <div className="account-body">
           {me ? (
             <>
-              {(["hardcover", "trakt"] as const).map((p) => (
-                <ConnectionRow key={p} provider={p} me={me} sync={p === "hardcover" ? sync : traktSync} verified={verified === p} />
-              ))}
+              {CONNECTION_IDS.map((id) => {
+                const connection = me.connections[id];
+                return connection && <ConnectionRow key={id} source={id} connection={connection} me={me} sync={syncs[id]} verified={verified === id} />;
+              })}
               <p className="faint account-fine">Connections are read-only. SwipeSort never changes your data on these services.</p>
-              <p className="faint account-fine">SwipeSort uses Trakt but is not endorsed or certified by Trakt.</p>
+              {CONNECTION_IDS.map((id) => {
+                const { attribution } = sourceSpec(id);
+                return attribution && me.connections[id] && <p key={id} className="faint account-fine">{attribution}</p>;
+              })}
             </>
           ) : (
             <p className="muted">Loading…</p>
@@ -424,7 +420,7 @@ function Reauth({ me, text, next }: { me: Me; text?: string; next?: ProviderId }
       setBusy(false);
     }
   };
-  const providers = (["hardcover", "trakt"] as const).filter((p) => me.connections[p].connected && me.connections[p].available);
+  const providers = PROVIDER_IDS.filter((p) => me.connections[p].connected && me.connections[p].available);
   return (
     <div className="account-reauth" role="note">
       <p>{text ?? "To add or remove a sign-in method or connect a service, sign in again first."} This proves it&apos;s still you.</p>
@@ -436,7 +432,7 @@ function Reauth({ me, text, next }: { me: Me; text?: string; next?: ProviderId }
         )}
         {providers.map((p) => (
           <a key={p} className="btn small" href={signInPath(p, "/account")} onClick={onSignInClick(p, "/account", () => rememberNextLink(next))}>
-            Sign in again with {LABEL[p]}
+            Sign in again with {labelOf(p)}
           </a>
         ))}
       </div>
@@ -481,7 +477,7 @@ function SignInMethods({ me }: { me: Me }) {
       setBusy(null);
     }
   };
-  const providers = (["hardcover", "trakt"] as const).filter((p) => me.connections[p].connected);
+  const providers = PROVIDER_IDS.filter((p) => me.connections[p].connected);
   const methods = me.passkeys.length + providers.length;
   return (
     <section className="account-sec" aria-labelledby="acct-signin">
@@ -515,7 +511,7 @@ function SignInMethods({ me }: { me: Me }) {
           {providers.map((p) => (
             <li key={p}>
               <div>
-                <b>{LABEL[p]}</b>
+                <b>{labelOf(p)}</b>
                 <p className="muted">{me.connections[p].username ?? "Connected"} · manage under Connections</p>
               </div>
             </li>
@@ -536,18 +532,19 @@ function SignInMethods({ me }: { me: Me }) {
   );
 }
 
-function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId; me: Me; sync: SyncDriver; verified: boolean }) {
-  const c: Connection = me.connections[provider];
-  const label = LABEL[provider];
+function ConnectionRow({ source, connection: c, me, sync, verified }: { source: ConnectionId; connection: Connection; me: Me; sync?: SyncDriver; verified: boolean }) {
+  const { label, describe, setupHint, units } = sourceSpec(source);
+  // Connecting through the provider, and being a way to sign in, are for OAuth services only.
+  const provider = isProvider(source) ? source : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   // The server asked for a fresh sign-in, even if this page still thought the last one was recent.
   const [reauth, setReauth] = useState<"connect" | "disconnect" | null>(null);
   const connectRef = useRef<HTMLButtonElement>(null);
-  const others = me.passkeys.length + (["hardcover", "trakt"] as const).filter((p) => p !== provider && me.connections[p].connected).length;
+  const others = me.passkeys.length + PROVIDER_IDS.filter((p) => p !== provider && me.connections[p].connected).length;
   // Never linked or disconnected by the owner, on a server where the service is configured.
-  const linkable = c.available && (c.state === "none" || c.state === "disconnected");
+  const linkable = !!provider && c.available && (c.state === "none" || c.state === "disconnected");
   const verb = c.state === "disconnected" ? "Reconnect" : "Connect";
   const proof = linkable && (!me.account.recentAuth || reauth === "connect") ? "connect" : reauth === "disconnect" && c.connected ? "disconnect" : null;
 
@@ -557,6 +554,7 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
   }, [verified]);
 
   const connect = async () => {
+    if (!provider) return;
     setBusy(true);
     setError(null);
     try {
@@ -596,28 +594,28 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
           : c.available
             ? "Not connected"
             : "Not configured on this server";
-  const noun = provider === "hardcover" ? "books" : "items";
-  const syncLine = c.connected ? (sync.running ? `Importing… ${sync.status?.run?.fetched ?? 0} ${noun} so far` : c.lastSyncedAt ? `Last synced ${ago(c.lastSyncedAt)}` : "Not synced yet") : null;
-  const syncError = c.connected && sync.error && !sync.running ? (sync.error === "reconnect" ? "reconnect needed" : sync.error) : null;
-  const anchor = `connection-${provider}`;
+  const noun = units.length === 1 ? mediaCopy(units[0]).plural : "items";
+  const syncLine = c.connected && sync ? (sync.running ? `Importing… ${sync.status?.run?.fetched ?? 0} ${noun} so far` : c.lastSyncedAt ? `Last synced ${ago(c.lastSyncedAt)}` : "Not synced yet") : null;
+  const syncError = c.connected && sync?.error && !sync.running ? (sync.error === "reconnect" ? "reconnect needed" : sync.error) : null;
+  const anchor = `connection-${source}`;
 
   return (
     <div className="account-conn account-anchor" id={anchor} tabIndex={-1} role="group" aria-labelledby={`${anchor}-h`}>
       <div className="account-row">
         <div>
-          <h3 id={`${anchor}-h`}>{DESCRIBE[provider]}</h3>
+          <h3 id={`${anchor}-h`}>{describe}</h3>
           <p className={c.state === "reconnect" ? "account-error" : "muted"}>{status}</p>
           {!c.available && c.state !== "none" && <p className="muted">Not configured on this server</p>}
           {syncLine && <p className="muted">{syncLine}</p>}
           {syncError && <p className="account-error">Sync stopped: {syncError}</p>}
         </div>
         <div className="account-actions inline">
-          {c.state === "reconnect" && c.available && (
+          {provider && c.state === "reconnect" && c.available && (
             <a className="btn small brass" href={signInPath(provider, "/account")} onClick={onSignInClick(provider, "/account")}>
               Reconnect {label}
             </a>
           )}
-          {c.state === "connected" && c.available && (
+          {sync && c.state === "connected" && c.available && (
             <button className="btn small" onClick={() => void sync.start()} disabled={sync.running}>
               <RefreshCw size={14} className={sync.running ? "spin" : undefined} /> Sync now
             </button>
@@ -627,18 +625,18 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
               {verb} {label}
             </button>
           )}
-          {c.connected && (
+          {provider && c.connected && (
             <button className="btn small" onClick={() => setConfirm(true)} disabled={busy}>
               Disconnect
             </button>
           )}
         </div>
       </div>
-      {!c.available && (
+      {!c.available && setupHint && (
         <details className="account-setup">
           <summary>{label} setup</summary>
           <p className="muted">
-            {label} isn&apos;t configured on this server. Whoever runs it needs to {SETUP[provider]}, then restart SwipeSort. Your account and piles stay as they are.
+            {label} isn&apos;t configured on this server. Whoever runs it needs to {setupHint}, then restart SwipeSort. Your account and piles stay as they are.
           </p>
         </details>
       )}
@@ -647,7 +645,7 @@ function ConnectionRow({ provider, me, sync, verified }: { provider: ProviderId;
           You&apos;re verified. Press {verb} {label} to finish.
         </p>
       )}
-      {proof && <Reauth me={me} next={proof === "connect" ? provider : undefined} text={`Verify your sign-in to ${proof === "connect" ? verb.toLowerCase() : "disconnect"} ${label}.`} />}
+      {proof && <Reauth me={me} next={(proof === "connect" && provider) || undefined} text={`Verify your sign-in to ${proof === "connect" ? verb.toLowerCase() : "disconnect"} ${label}.`} />}
       {error && !confirm && (
         <p className="account-error" role="alert">
           {error}

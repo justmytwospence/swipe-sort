@@ -6,8 +6,9 @@ import { TIERS } from "@/domain/types";
 import type { ShelfSnapshot } from "@/client/store";
 import { useLibrary } from "@/client/library";
 import { EntityCover } from "./Cover";
-import { isGroup, useCopy, type UiCopy } from "./copy";
+import { copyForUnit, goneFrom, isGroup, useCopy, type UiCopy } from "./copy";
 import { mediaIdOf, type MediaItem } from "@/domain/media";
+import { sourceSpec, unitSpec } from "@/domain/registry";
 import { useSizeClass } from "./adaptive";
 import { Menu, Sheet } from "./primitives";
 
@@ -236,16 +237,17 @@ const day = (s: string | null) => (s ? new Date(s).toLocaleDateString(undefined,
 /** What the source says about a movie, show, season, episode or imported row. No ratings: comparisons stay blind. */
 function MediaFacts({ item, copy }: { item: MediaItem; copy: UiCopy }) {
   const facts: [string, string][] = [];
-  facts.push(["Source", item.source === "trakt" ? "Trakt" : "Your imported file"]);
+  facts.push(["Source", item.source === "import" ? "Your imported file" : sourceSpec(item.source).label]);
   if (item.unit !== "item") {
-    if (item.show && item.unit !== "show") facts.push(["Show", item.show.name]);
+    const { parent } = unitSpec(item.unit);
+    if (item.show && parent) facts.push([copyForUnit(parent).One, item.show.name]);
     if (item.releaseYear != null) facts.push(["Released", String(item.releaseYear)]);
     facts.push(["Times watched", String(item.plays)]);
     const last = day(item.lastWatched);
     if (last) facts.push(["Last watched", last]);
     if (item.watchlisted) facts.push(["Watchlist", "On your watchlist"]);
   }
-  if (item.removed) facts.push(["Status", item.source === "trakt" ? "No longer on Trakt" : `${copy.One} removed`]);
+  if (item.removed) facts.push(["Status", goneFrom(item.source) ?? `${copy.One} removed`]);
   return (
     <dl className="insp-facts" style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", gap: "4px 12px", margin: "12px 0 0", fontSize: 13 }}>
       {facts.map(([k, v]) => (

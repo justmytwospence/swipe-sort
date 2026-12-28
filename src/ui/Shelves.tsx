@@ -5,32 +5,48 @@ import { Book, BookOpen, ChevronRight, FileSpreadsheet, Files, Film, GraduationC
 import { useLibrary, useMe, useSync, type Me } from "@/client/library";
 import { useShelves, type ShelfSummary } from "@/client/shelves";
 import { TEMPLATES } from "@/domain/templates";
-import { copyForUnit } from "./copy";
+import { mediaCopy, watchStatusesFor } from "@/domain/media";
+import { collectionsOf, collectionUnits, CONNECTION_IDS, sourceSpec, type Collection, type ConnectionId, type SourceId } from "@/domain/registry";
+import { copyForUnit, typeLabel } from "./copy";
 import { EntityCover } from "./Cover";
 import { PageHeader } from "./primitives";
 import { ago } from "./Shell";
 import "./shelves.css";
 
-/** A pile's quiet type label: "Books", "Movies", "TV · Seasons", "Imported list". */
-export function typeLabel(unit: ShelfSummary["unit"] | undefined): string {
-  const c = copyForUnit(unit ?? "book");
-  return c.type === "TV" ? `TV · ${c.label}` : c.type;
+/** The services this account has ever connected (an unknown account counts as a book reader). */
+function connected(me: Me | null): ConnectionId[] {
+  const c = me?.connections;
+  if (!c) return ["hardcover"];
+  return CONNECTION_IDS.filter((id) => c[id] && c[id].state !== "none");
 }
 
-/** Which sources this account has ever connected (an unknown account counts as a book reader). */
-function sources(me: Me | null) {
-  const c = me?.connections;
-  if (!c) return { books: true, screen: false, any: true };
-  const books = c.hardcover?.state !== "none";
-  const screen = !!c.trakt && c.trakt.state !== "none";
-  return { books, screen, any: books || screen };
+const either = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words.join());
+
+/** What those services bring, for a sentence: "books", "movies or shows", "books, movies or shows". */
+const kinds = (ids: SourceId[]) => either(ids.flatMap(collectionsOf).map((c) => mediaCopy(collectionUnits(c)[0]).plural));
+
+const COLLECTION_ICONS: Partial<Record<Collection, LucideIcon>> = { movies: Film, tv: Tv };
+
+/** The home tile for one collection of a service: "Movies", or "TV shows" where it holds several units. */
+function collectionTile(source: SourceId, c: Collection) {
+  const units = collectionUnits(c);
+  const copies = units.map(mediaCopy);
+  const [first] = copies;
+  const plurals = either(copies.map((x) => x.plural));
+  const from = `from ${sourceSpec(source).label}`;
+  return {
+    href: `/new?type=${units[0]}`,
+    name: units.length > 1 ? `${first.type} ${first.plural}` : first.label,
+    blurb: units.length > 1 ? `${plurals.charAt(0).toUpperCase()}${plurals.slice(1)} ${from}.` : `Every ${first.singular} ${from}${watchStatusesFor(units[0]).length ? ", watched or not" : ""}.`,
+    icon: COLLECTION_ICONS[c] ?? Library,
+  };
 }
 
 export function Shelves() {
   const { shelves, error } = useShelves();
   const me = useMe();
   const sync = useSync();
-  const src = sources(me);
+  const services = connected(me);
   const library = useLibrary();
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
@@ -40,7 +56,7 @@ export function Shelves() {
   const hc = me?.connections?.hardcover;
   const importing = !!me && !!hc && hc.state === "connected" && !hc.lastSyncedAt;
   const bookCount = library.books.filter((b) => !b.removed).length;
-  const showBooks = src.books || bookCount > 0;
+  const showBooks = services.includes("hardcover") || bookCount > 0;
 
   return (
     <div className="page">
@@ -71,11 +87,11 @@ export function Shelves() {
             <p className="muted">
               {importing
                 ? `${sync.status?.run?.fetched ?? 0} books so far. Your first pile, All read, appears as soon as the import finishes.`
-                : src.any
-                  ? `A pile is any set of ${src.books && !src.screen ? "books" : src.screen && !src.books ? "movies or shows" : "books, movies or shows"} you want to rank against each other.`
+                : services.length
+                  ? `A pile is any set of ${kinds(services)} you want to rank against each other.`
                   : "A pile is any list you want to rank, two at a time. Import a spreadsheet of anything, or connect Hardcover or Trakt to rank your books, movies and TV."}
             </p>
-            {!importing && !src.any && (
+            {!importing && !services.length && (
               <div className="shelves-empty-actions">
                 <Link className="btn primary" href="/new?type=item">
                   Import file
@@ -109,12 +125,9 @@ export function Shelves() {
           <h2 id="start">Start from a template</h2>
           <ul className="template-grid">
             {showBooks && TEMPLATES.map((t) => <TemplateTile key={t.id} href={`/new?template=${t.id}`} name={t.name} blurb={t.blurb} icon={TEMPLATE_ICONS[t.id] ?? BookOpen} />)}
-            {src.screen && (
-              <>
-                <TemplateTile href="/new?type=movie" name="Movies" blurb="Every movie from Trakt, watched or not." icon={Film} />
-                <TemplateTile href="/new?type=show" name="TV shows" blurb="Shows, seasons or episodes from Trakt." icon={Tv} />
-              </>
-            )}
+            {services
+              .filter((id) => id !== "hardcover")
+              .flatMap((id) => collectionsOf(id).map((c) => <TemplateTile key={c} {...collectionTile(id, c)} />))}
             <TemplateTile href="/new?type=item" name="Import file" blurb="A list of anything from a spreadsheet." icon={FileSpreadsheet} />
           </ul>
         </section>

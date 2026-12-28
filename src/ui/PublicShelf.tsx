@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { TIERS, type AnyPublicShelf, type PublicEntry, type PublicMediaEntry, type Tier } from "@/domain/types";
+import { sourceOf, sourceSpec } from "@/domain/registry";
 import { copyForUnit } from "./copy";
 import { Cover } from "./Cover";
 import "./public.css";
@@ -116,7 +117,11 @@ function Credit({ unit }: { unit: AnyPublicShelf["unit"] }) {
     </a>
   );
   if (!unit) return <> · Book data from {link("https://hardcover.app", "Hardcover")}</>;
-  if (unit === "item") return null;
+  const source = sourceOf(unit);
+  if (source !== "trakt") {
+    const { attribution } = sourceSpec(source);
+    return attribution ? <> · {attribution}</> : null;
+  }
   return (
     <>
       {" "}

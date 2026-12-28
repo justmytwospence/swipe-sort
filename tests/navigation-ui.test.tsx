@@ -43,7 +43,7 @@ const defaultMe = () => meWith({ state: "connected" }, { state: "none" });
 let me: Me = defaultMe();
 let refreshMe: () => Promise<Me | null> = async () => me;
 
-type Driver = { status: { run: { id: string; phase: string; fetched: number; retry_at: null; error: null } | null; done: boolean; lastSyncedAt: null } | null; running: boolean; error: string | null; start: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> };
+type Driver = { status: { run: { id: string; phase: string; fetched: number; retry_at: null; error: null } | null; done: boolean; lastSyncedAt: null } | null; running: boolean; error: string | null; start: ReturnType<typeof vi.fn<() => void>>; resume: ReturnType<typeof vi.fn<() => void>> };
 const driver = (): Driver => ({ status: null, running: false, error: null, start: vi.fn(), resume: vi.fn() });
 let sync = driver();
 let traktSync = driver();
@@ -58,7 +58,10 @@ vi.mock("@/client/library", () => ({
   useMe: () => me,
   handednessOf: (m: { account?: { handedness?: string } } | null) => (m?.account?.handedness === "left" ? "left" : "right"),
   useSync: () => sync,
-  useAutoSync: () => {},
+  autoSync: () => {},
+  onSyncChange: () => () => {},
+  syncState: () => sync,
+  runSync: (start: boolean) => (start ? sync.start() : sync.resume()),
   reloadLibrary: () => Promise.resolve(),
   reloadMedia: () => Promise.resolve(),
   loadMe: () => refreshMe(),
@@ -72,7 +75,13 @@ vi.mock("@/client/library", () => ({
   }),
   useMediaLibrary: () => ({ items: [], revision: 1, loaded: true, error: null }),
 }));
-vi.mock("@/client/trakt", () => ({ useTraktSync: () => traktSync, useTraktAutoSync: () => {} }));
+vi.mock("@/client/trakt", () => ({
+  useTraktSync: () => traktSync,
+  traktAutoSync: () => {},
+  onTraktSyncChange: () => () => {},
+  traktSyncState: () => traktSync,
+  runTraktSync: (start: boolean) => (start ? traktSync.start() : traktSync.resume()),
+}));
 vi.mock("@/client/shelves", () => ({
   useShelves: () => ({ shelves, error: null, reload: () => Promise.resolve() }),
   reloadShelves: () => Promise.resolve(),

@@ -2,7 +2,8 @@
 // through here, so a movie pile never talks about books and a book pile reads exactly as before.
 
 import { useMemo } from "react";
-import { mediaCopy, type MediaCopy } from "@/domain/media";
+import { mediaCopy, type MediaCopy, type MediaSource } from "@/domain/media";
+import { collectionOf, collectionUnits, sourceSpec } from "@/domain/registry";
 import type { Entity, Unit, WatchStatus } from "@/domain/types";
 
 export type UiCopy = MediaCopy & {
@@ -53,6 +54,15 @@ export function useCopy(snap: { payload: { unit?: Unit | null } | null } | null 
   const unit = snap?.payload?.unit ?? "book";
   return useMemo(() => copyForUnit(unit), [unit]);
 }
+
+/** A pile's quiet type label: "Books", "Movies", "TV · Seasons", "Imported list". */
+export function typeLabel(unit: Unit | null | undefined): string {
+  const c = copyForUnit(unit);
+  return collectionUnits(collectionOf(c.unit)).length > 1 ? `${c.type} · ${c.label}` : c.type;
+}
+
+/** What to say of an item its service no longer has ("No longer on Trakt"); null for a file's rows. */
+export const goneFrom = (source: MediaSource) => (source === "import" ? null : `No longer on ${sourceSpec(source).label}`);
 
 /** Series and custom groups hold several members; books and single items (movies, rows) never do. */
 export const isGroup = (e: Pick<Entity, "kind">) => e.kind === "series" || e.kind === "custom";

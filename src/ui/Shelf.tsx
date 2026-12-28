@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Pencil, Play as PlayIcon, Search, Share2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TierValue, type Action, type EntityKey, type RoundRequest, type Tier } from "@/domain/types";
+import { sourceOf, sourceSpec } from "@/domain/registry";
 import { useShelf, type ShelfSnapshot } from "@/client/store";
 import { useMe } from "@/client/library";
 import { reloadShelves, useShelves } from "@/client/shelves";
@@ -477,7 +478,7 @@ function Excluded({ snap, copy, onRestore, onInspect }: { snap: ShelfSnapshot; c
           <p className="faint">
             {suspended ? `${suspended} earlier ${suspended === 1 ? "entry is" : "entries are"} no longer in this pile because of its rules or grouping; their history is kept. ` : ""}
             {unavailable
-              ? `${copy.count(unavailable)} ${unavailable === 1 ? "is" : "are"} no longer in your ${copy.isBook ? "Hardcover library" : copy.unit === "item" ? "imported file" : "Trakt library"}.`
+              ? `${copy.count(unavailable)} ${unavailable === 1 ? "is" : "are"} no longer in your ${copy.isBook ? "Hardcover library" : copy.unit === "item" ? "imported file" : `${sourceSpec(sourceOf(copy.unit)).label} library`}.`
               : ""}
           </p>
         )}

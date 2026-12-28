@@ -8,15 +8,16 @@
 
 import { useEffect } from "react";
 import { ApiError, get, OfflineError, patch, post } from "@/client/api";
-import { autoSync, currentMe, forgetMe, handednessOf, loadMe, onLibraryChange, onMeChange, onSyncChange, runSync, syncState, type Connection, type Me, type ProviderId, type SyncStatus } from "@/client/library";
+import { currentMe, forgetMe, handednessOf, loadMe, onLibraryChange, onMeChange, type Connection, type Me, type ProviderId } from "@/client/library";
 import { postNative } from "@/client/native";
 import { PasskeyError, runPasskey, type PasskeyPurpose } from "@/client/passkeys";
 import { forgetAccount } from "@/client/pending";
 import { freshShelves, onShelvesChange, reloadShelves, shelvesState, type ShelfSummary } from "@/client/shelves";
 import { linkOutcome, signInOutcome } from "@/client/signin";
+import { autoSyncAll, clientSources, syncedSources, type SyncState } from "@/client/sources";
 import { resetStoreAccount, shelfStore, type SaveStatus, type ShelfSnapshot } from "@/client/store";
-import { onTraktSyncChange, runTraktSync, traktAutoSync, traktSyncState } from "@/client/trakt";
 import { Action, RoundRequest, TierValue, type CoverImage, type Entity, type Goal, type Tier, type Unit } from "@/domain/types";
+import { isProvider, PROVIDER_IDS, type SourceId } from "@/domain/registry";
 import { copyForUnit } from "@/ui/copy";
 import { libraryPage, libraryDetail, updateBooks } from "./library";
 
@@ -87,7 +88,7 @@ export type ShelfView = {
   /** Legacy: builds before endless rounds require it. Rounds no longer end after this many prompts. */
   roundLength: 10;
 };
-export type SyncPush = { type: "sync"; provider: ProviderId; running: boolean; fetched: number | null; error: string | null };
+export type SyncPush = { type: "sync"; provider: SourceId; running: boolean; fetched: number | null; error: string | null };
 
 const connection = (c: Connection | undefined): WireConnection => ({
   available: c?.available ?? false,
@@ -181,7 +182,7 @@ export function toView(id: string, snap: ShelfSnapshot): ShelfView {
   };
 }
 
-const syncPush = (provider: ProviderId, s: { status: SyncStatus | null; running: boolean; error: string | null }): SyncPush => ({
+const syncPush = (provider: SourceId, s: SyncState): SyncPush => ({
   type: "sync",
   provider,
   running: s.running,
@@ -218,8 +219,9 @@ function idOf(args: Args): string {
 }
 
 function providerOf(args: Args): ProviderId {
-  if (args.provider !== "hardcover" && args.provider !== "trakt") throw new BridgeError("bad_request", "provider must be hardcover or trakt.");
-  return args.provider;
+  const id = typeof args.provider === "string" ? args.provider : null;
+  if (!isProvider(id)) throw new BridgeError("bad_request", `provider must be ${PROVIDER_IDS.join(" or ")}.`);
+  return id;
 }
 
 function unitsOf(args: Args): readonly string[] {
@@ -396,10 +398,7 @@ const calls: Record<string, (args: Args) => Promise<unknown>> = {
   },
 
   async sync(args) {
-    const provider = providerOf(args);
-    const start = args.start === true;
-    if (provider === "hardcover") void runSync(start);
-    else void runTraktSync(start);
+    void clientSources[providerOf(args)].sync?.run(args.start === true);
     return null;
   },
 
@@ -487,21 +486,23 @@ export function installBridge(): () => void {
       state.account = id;
       push({ type: "me", me: me ? toMe(me) : null }, "me");
       // Import as the website's shell does: on first sign-in or link, when a day old, or to resume.
-      autoSync(me);
-      traktAutoSync(me);
+      autoSyncAll(me);
     }),
     onShelvesChange(() => {
       const { shelves } = shelvesState();
       if (state.pushShelves && shelves) push({ type: "shelves", shelves: summaries(shelves, state.units) }, "shelves");
     }),
-    onSyncChange(() => {
-      const sync = syncState();
-      // A finished import can bring new piles (the first one makes "All read").
-      if (state.syncing && !sync.running && sync.status?.run?.phase === "done") void reloadShelves();
-      state.syncing = sync.running;
-      push(syncPush("hardcover", sync), "sync:hardcover");
-    }),
-    onTraktSyncChange(() => push(syncPush("trakt", traktSyncState()), "sync:trakt")),
+    ...syncedSources().map(({ id, sync }) =>
+      sync.subscribe(() => {
+        const now = sync.getState();
+        if (id === "hardcover") {
+          // A finished import can bring new piles (the first one makes "All read").
+          if (state.syncing && !now.running && now.status?.run?.phase === "done") void reloadShelves();
+          state.syncing = now.running;
+        }
+        push(syncPush(id, now), `sync:${id}`);
+      }),
+    ),
   );
   // Back in the foreground: send what is queued, then take what changed on other devices.
   const onVisible = () => {

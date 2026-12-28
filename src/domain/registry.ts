@@ -19,12 +19,21 @@ const keys = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as [K, 
 export const UNITS = keys(units);
 export const SOURCE_IDS = keys(sources);
 export const PROVIDER_IDS = SOURCE_IDS.filter((id): id is ProviderId => sourceSpecs[id].auth === "oauth");
-export const CONNECTION_IDS = SOURCE_IDS.filter((id): id is ConnectionId => sourceSpecs[id].auth !== "file");
+export const isConnection = (id: SourceId): id is ConnectionId => sourceSpecs[id].auth !== "file";
+export const CONNECTION_IDS = SOURCE_IDS.filter(isConnection);
 
 /** A unit's declaration; an unknown or absent unit reads as book, like a pile saved without one. */
 export const unitSpec = (unit: Unit | null | undefined) => unitSpecs[unit ?? "book"] ?? unitSpecs.book;
 export const sourceSpec = (id: SourceId) => sourceSpecs[id];
 
 /** The source a unit's items come from. */
-export const sourceOf = (unit: Unit): SourceId | null => SOURCE_IDS.find((id) => sourceSpecs[id].units.includes(unit)) ?? null;
+export const sourceOf = (unit: Unit): SourceId => SOURCE_IDS.find((id) => sourceSpecs[id].units.includes(unit)) ?? "hardcover";
+export const isFileUnit = (unit: Unit) => sourceSpecs[sourceOf(unit)].auth === "file";
 export const isProvider = (id: string | null | undefined): id is ProviderId => (PROVIDER_IDS as string[]).includes(id ?? "");
+
+/** A Library tab and New pile type: one unit, or several with a second picker (TV: shows, seasons, episodes). */
+export type Collection = (typeof units)[Unit]["collection"]["id"];
+export const collectionOf = (unit: Unit): Collection => unitSpec(unit).collection.id as Collection;
+export const collectionUnits = (c: Collection) => UNITS.filter((u) => collectionOf(u) === c);
+export const collectionLabel = (c: Collection) => unitSpec(collectionUnits(c)[0]).collection.label;
+export const collectionsOf = (id: SourceId) => [...new Set(sourceSpecs[id].units.map(collectionOf))];

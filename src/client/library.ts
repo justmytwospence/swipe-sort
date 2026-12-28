@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Book, ListRef } from "@/domain/types";
 import type { MediaItem, MediaUnit } from "@/domain/media";
-import type { ConnectionId, ProviderId } from "@/domain/registry";
+import { sourceOf, type ConnectionId, type ProviderId, type SourceId } from "@/domain/registry";
 import { ApiError, get, OfflineError, post } from "./api";
 import { bindAccount, boundAccount, migrateLegacyPending } from "./pending";
 import { resetShelves } from "./shelves";
@@ -147,13 +147,13 @@ export function mediaKeyFor(unit: MediaUnit, importId?: string | null): string {
   return `${meStore.boundId ?? ""}|${unit}|${unit === "item" ? (importId ?? "") : ""}`;
 }
 
-/** Refetch movie and TV units that are already loaded (after a Trakt sync). */
-export function reloadLoadedScreenMedia(): void {
+/** Refetch a source's units that are already loaded (after it synced). */
+export function reloadLoadedMedia(source: SourceId): void {
   const prefix = `${meStore.boundId ?? ""}|`;
   for (const [key, st] of media.states) {
     if (!st.loaded || !key.startsWith(prefix)) continue;
     const unit = key.slice(prefix.length).split("|")[0] as MediaUnit;
-    if (unit === "movie" || unit === "show" || unit === "season" || unit === "episode") void reloadMedia(unit);
+    if (sourceOf(unit) === source) void reloadMedia(unit);
   }
 }
 
@@ -388,9 +388,4 @@ export function autoSync(me: Me | null): void {
         if (!s.done) void runSync(false);
       })
       .catch(() => undefined);
-}
-
-/** `autoSync` whenever the account changes, for the app shell. */
-export function useAutoSync(me: Me | null) {
-  useEffect(() => autoSync(me), [me]);
 }
