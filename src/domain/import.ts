@@ -86,6 +86,8 @@ export const RefreshRequest = z
     rows: z.array(ImportRow).min(IMPORT_MIN_ROWS).max(IMPORT_MAX_ROWS),
     /** Rows matched by hand: the stored row and the key it has from now on. */
     links: z.array(z.object({ id: z.number().int().positive(), key: RowKey }).strict()).max(IMPORT_MAX_ROWS * 2).optional(),
+    /** The file may be partial: rows that aren't in it stay in the pile. */
+    keepMissing: z.boolean().optional(),
     confirmHistorical: z.boolean().optional(),
     requestId: z.string().uuid().optional(),
     digest: z.string().max(100).optional(),

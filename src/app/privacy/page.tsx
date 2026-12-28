@@ -56,6 +56,9 @@ export default function Privacy() {
         <p>
           To recognize the same items in a newer version of a file, your browser turns what identifies each row (an ID, for example) into a code with a secret it keeps to itself, and sends only the code. What you filter by, and the choices you make while importing, also stay in your browser. Signing out erases them from it.
         </p>
+        <p>
+          If you ask SwipeSort to look up a public blog or podcast feed, our server fetches that one address, passes the text to your browser and keeps neither. The feed&apos;s site sees our server, not you. Addresses that look private to you are never sent.
+        </p>
 
         <h2>What we store</h2>
         <p>

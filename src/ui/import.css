@@ -280,3 +280,23 @@
     font-size: 14px;
   }
 }
+.im-remote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.im-remote > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+form.im-file .input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+}
+.im-docs li > .im-file-name {
+  padding: 12px 0;
+}

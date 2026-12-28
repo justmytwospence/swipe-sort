@@ -5,6 +5,7 @@
 import { columnLabels, fileStem, looksLikeHeader, readImportFile, type Sheet } from "./import";
 import { listAdapter } from "./adapters/list";
 import { restaurantsAdapter } from "./adapters/restaurants";
+import { feedsAdapter, podcastsAdapter } from "./adapters/feeds";
 import { beerAdapter, wineAdapter } from "./adapters/tasting";
 import { teamsAdapter } from "./adapters/teams";
 import { trailsAdapter } from "./adapters/trails";
@@ -74,13 +75,17 @@ export type ImportAdapter = {
   readSheet?(file: File): Promise<Sheet>;
   /** Ready-made lists to start from instead of a file. */
   builtins?: { id: string; label: string; data: unknown }[];
+  /** The file may list only the latest: an update keeps items that aren't in it, unless you say otherwise. */
+  keepsMissing?: boolean;
+  /** Things the files point to that SwipeSort's server can read, one at a time and only when asked. */
+  remote?: { label: string; list(docs: ImportDocument[]): { url: string; label: string }[]; read(url: string): Promise<ImportDocument> };
   parse(docs: ImportDocument[], selection: Selection): AdapterPreview;
 };
 
 export const SHEET_ACCEPT = ".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** The specialised readers New pile offers, after the plain list. */
-export const ADAPTERS: readonly ImportAdapter[] = [teamsAdapter, restaurantsAdapter, beerAdapter, wineAdapter, trailsAdapter];
+export const ADAPTERS: readonly ImportAdapter[] = [teamsAdapter, restaurantsAdapter, beerAdapter, wineAdapter, trailsAdapter, feedsAdapter, podcastsAdapter];
 export const adapterOf = (id: string | null | undefined): ImportAdapter => ADAPTERS.find((a) => a.id === id) ?? listAdapter;
 
 export async function readDocument(adapter: ImportAdapter, file: File): Promise<ImportDocument> {
