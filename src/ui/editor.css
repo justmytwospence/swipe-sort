@@ -1051,10 +1051,205 @@
     padding: 0 12px;
   }
 }
+/* how to choose: by rules, or by hand with the covers on the page */
+.ed-how {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+.ed-how .ed-seg button {
+  min-height: 36px;
+}
+.ed-how .ed-seg button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.ed-options {
+  display: none;
+}
+.ed-page[data-by-hand] .ed-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 420px);
+}
+.ed-page[data-by-hand] .ed-form {
+  padding-left: 0;
+}
+.ed-picker {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 calc(var(--gutter) - 4px);
+}
+.ed-picker-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+.ed-picker-tools .search {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ed-picker-tools .search .input {
+  width: 100%;
+  min-height: 44px;
+}
+.ed-picker-tools .search .btn {
+  position: absolute;
+  right: 0;
+}
+.ed-picker-tools .search .btn svg {
+  position: static;
+}
+.ed-picker-tools .btn,
+.ed-picker-tools .ed-preset {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+.ed-picker-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.ed-picker > .ed-error {
+  margin: 0;
+  padding: 0 4px 8px;
+}
+.ed-picker-wall {
+  flex: 1;
+}
+.ed-picker-wall:focus-visible {
+  outline: none;
+}
+.ed-picker-empty {
+  margin: 0;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.ed-pick {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ed-pick[aria-pressed="true"] .cover {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.ed-pick-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--on-cover);
+  border-radius: 50%;
+  background: var(--over-cover);
+  color: var(--on-accent);
+}
+.ed-pick[aria-pressed="true"] .ed-pick-check {
+  background: var(--accent);
+}
+.ed-pick-cap {
+  display: grid;
+  height: 44px;
+  padding-top: 6px;
+  overflow: hidden;
+}
+.ed-pick-cap > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-pick-cap b {
+  font: 500 14px/1.3 var(--serif);
+}
+.ed-pick-cap i {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+/* Narrow: one panel at a time. Hidden with visibility, so the covers keep their size and place. */
+@container ed (max-width: 743px) {
+  .ed-options {
+    display: block;
+    margin-left: auto;
+  }
+  .ed-page[data-by-hand] .ed-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ed-page[data-by-hand] .ed-form {
+    padding-left: var(--gutter);
+  }
+  .ed-page[data-by-hand] .ed-grid > * {
+    grid-area: 1 / 1;
+  }
+  .ed-page[data-by-hand="items"] .ed-form,
+  .ed-page[data-by-hand="options"] .ed-picker {
+    visibility: hidden;
+  }
+}
+
+/* A phone, either way up: the head shrinks and the covers get the height. */
+@media (max-width: 599px), (max-height: 479px) {
+  .ed-page[data-by-hand] .ed-head {
+    padding-block: 8px;
+  }
+  .ed-page[data-by-hand] .ed-head-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .ed-page[data-by-hand] .ed-head h1 {
+    font-size: 20px;
+  }
+  .ed-page[data-by-hand] .ed-back,
+  .ed-page[data-by-hand] .ed-type,
+  .ed-page[data-by-hand] .ed-how {
+    margin: 0;
+  }
+}
+@media (max-height: 479px) {
+  .ed-page[data-by-hand] .ed-bar {
+    padding-block: 4px;
+  }
+}
+@media (max-width: 599px) {
+  .ed-page[data-by-hand] .ed-type,
+  .ed-page[data-by-hand] .ed-how {
+    flex: 1 1 100%;
+  }
+  .ed-page[data-by-hand] .ed-bar-save {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
 /* Touch targets: after every base rule they override. */
 @media (pointer: coarse) {
   .ed-preset,
   .ed-seg button,
+  .ed-how .ed-seg button,
   .ed-type .ed-seg button,
   .rl-select,
   .rl-toggle,

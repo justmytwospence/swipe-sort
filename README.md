@@ -74,6 +74,10 @@ It exists only when `LASTFM_API_KEY` and `LASTFM_RIGHTS_CONFIRMED=1` are both se
 
 How it works: **Account → Connections** takes a public username, which is never a way to sign in. A sync (`src/server/lastfm.ts`) reads one page of plays per request, in windows of 180 days up to a time fixed when it starts, and adds each page to the account's totals in the transaction that moves its cursor, so it can stop anywhere and never counts a page twice. A refresh goes back 24 hours for plays that were sent late; plays that arrive later than that, and ones deleted on Last.fm, are only noticed after disconnecting and connecting again. An item is known by its MusicBrainz id, or else by artist and title (and album, for a track); one that reads the same with and without an id is kept twice, marked "Possible duplicate" (`src/domain/music.ts`). Release years aren't in the history, so they are unknown.
 
+## Choosing items by hand
+
+New pile and Edit pile have a By rules / By hand switch. By hand puts the library's covers on the page to scroll, search and tap (`src/ui/PilePicker.tsx`), and saves a frozen pile of exactly those items. Switching back restores the rules, and switching again the picks.
+
 ## Importing files
 
 New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of an `.xlsx` workbook (save legacy `.xls` as `.xlsx`), up to 5 MB, 100 columns and 5,000 rows (password-protected workbooks and workbooks over 32 MB unpacked are refused; formulas are never evaluated and external links never loaded). The browser parses the file; only the mapped fields of each row travel to the server: a name (required), a subtitle and an https image link (both optional, at most 200 and 1,024 characters). Blank rows are ignored, duplicate titles are kept as separate items, and rows with a missing name or an invalid image link are listed and left out. Each import becomes a private, frozen pile; deleting the last pile made from a file deletes its rows. Image links load straight from their hosts with no referrer and are never proxied or copied.
