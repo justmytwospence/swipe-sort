@@ -18,6 +18,7 @@ import { copyForUnit, typeLabel, type UiCopy } from "./copy";
 import { Cover } from "./Cover";
 import { ImportPile } from "./ImportPile";
 import { boundedName, suggestPileName } from "./pileName";
+import { PilePicker } from "./PilePicker";
 import { UnitCredit } from "./UnitCredit";
 import { CoverWall } from "./Library";
 import { useSizeClass } from "./adaptive";
@@ -48,6 +49,14 @@ type Draft = {
   /** Imported (`item`) piles: the import they draw from. */
   importId: string | null;
 };
+
+/** Who is in the pile, apart from the rules: what choosing by hand replaces, and "Use rules" puts back. */
+type Members = Pick<Draft, "mode" | "pinned" | "frozenIds" | "include" | "omit">;
+const membersOf = ({ mode, pinned, frozenIds, include, omit }: Members): Members => ({ mode, pinned, frozenIds, include, omit });
+const BY_RULES: Members = { mode: "live", pinned: false, frozenIds: [], include: [], omit: [] };
+const NO_RULES: RuleGroup = { kind: "group", mode: "all", children: [] };
+/** The most members a frozen pile can save (`ShelfConfig`). */
+const MAX_FROZEN = 20_000;
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
@@ -139,11 +148,11 @@ function Section({ id, title, hint, children }: { id?: string; title: string; hi
   );
 }
 
-function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+function Seg<T extends string>({ value, options, onChange, label, disabled }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }) {
   return (
     <div className="ed-seg" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" aria-pressed={value === o.value} disabled={disabled} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -449,6 +458,12 @@ function DraftEditor(p: DraftProps) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(false);
+  /** Set while the members are chosen by hand: the membership from before, for going back to rules. */
+  const [byHand, setByHand] = useState<Members | null>(null);
+  /** The picks from before going back to rules, for changing your mind. */
+  const lastPicks = useRef<number[] | null>(null);
+  /** By hand in a narrow pane: the covers or everything else about the pile. */
+  const [panel, setPanel] = useState<"items" | "options">("items");
   const [groupName, setGroupName] = useState("");
   const [showAllSeries, setShowAllSeries] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -496,7 +511,11 @@ function DraftEditor(p: DraftProps) {
           sessionStorage.removeItem("bs_new_include");
           ids = raw === null ? await nativeEditorSelection() : JSON.parse(raw);
         } catch { ids = []; }
-        if (Array.isArray(ids) && ids.length) setD((x) => ({ ...x, mode: "frozen", pinned: true, frozenIds: ids.filter((i): i is number => Number.isSafeInteger(i) && i > 0) }));
+        const chosen = Array.isArray(ids) ? ids.filter((i): i is number => Number.isSafeInteger(i) && i > 0) : [];
+        if (chosen.length) {
+          setD((x) => ({ ...x, mode: "frozen", pinned: true, frozenIds: chosen }));
+          setByHand(BY_RULES);
+        }
         setReady(true);
       })();
     }
@@ -596,6 +615,7 @@ function DraftEditor(p: DraftProps) {
     [],
   );
   const toggleSelect = useCallback((b: LibraryItem) => setSelected((s) => (s.has(b.id) ? new Set([...s].filter((i) => i !== b.id)) : new Set(s).add(b.id))), []);
+  const togglePick = useCallback((id: number) => setD((x) => ({ ...x, frozenIds: x.frozenIds.includes(id) ? x.frozenIds.filter((i) => i !== id) : [...x.frozenIds, id] })), []);
   const onCell = useCallback((b: LibraryItem) => (selecting && isBook ? toggleSelect(b) : toggleOmit(b)), [selecting, isBook, toggleSelect, toggleOmit]);
   const setGrouping = (g: Partial<Grouping>) => set({ grouping: { ...d.grouping, ...g } });
 
@@ -607,6 +627,30 @@ function DraftEditor(p: DraftProps) {
       else set({ mode, pinned: d.pinned });
     } else set({ mode });
   };
+
+  // ---- choosing by hand
+  const chooseByHand = () => {
+    const { members, unavailable } = isBook ? resolve(effective, items as Book[]) : resolveMedia(effective, items as MediaItem[]);
+    const now = members.map((b) => b.id);
+    // A new pile starts empty: its rules' matches aren't choices you made.
+    const fresh = !edit && !from;
+    // Frozen members the library no longer has can't be picked, but are kept in case they come back.
+    const gone = frozenSet ? unavailable.filter((id) => !d.omit.includes(id)) : [];
+    setByHand(membersOf(d));
+    set({ mode: "frozen", pinned: true, frozenIds: lastPicks.current ?? (fresh ? [] : [...now, ...gone]), include: [], omit: [] });
+    setPanel("items");
+    setSelecting(false);
+    setSelected(new Set());
+    setAddQ("");
+  };
+  const backToRules = () => {
+    if (!byHand) return;
+    lastPicks.current = d.frozenIds;
+    set(byHand);
+    setByHand(null);
+  };
+  const picked = useMemo(() => new Set(d.frozenIds), [d.frozenIds]);
+  const clearPicks = () => set({ frozenIds: d.frozenIds.filter((id) => byId.get(id)?.removed !== false) });
   const openRefresh = () => {
     const live: ShelfConfig = { ...effective, membership: { mode: "live" } };
     const fresh: Membership<LibraryItem> = isBook ? resolve(live, items as Book[]) : resolveMedia(live, items as MediaItem[]);
@@ -648,21 +692,27 @@ function DraftEditor(p: DraftProps) {
   }, [addQ, items, memberIds]);
 
   // ---- validation & save
-  const ruleError = validateRule(d.rule, unit);
-  const generated = suggestPileName(unit, d.rule, d.grouping, lookup);
+  const invalidRule = validateRule(d.rule, unit);
+  // Hand-chosen piles don't use the rules, so they aren't shown, and can't block a save or name the pile.
+  const ruleError = byHand ? null : invalidRule;
+  const handError = !byHand || !loaded ? null : m < 2 ? "Choose at least two items to compare." : d.frozenIds.length > MAX_FROZEN ? `A pile can hold at most ${MAX_FROZEN.toLocaleString()} ${copy.plural}.` : null;
+  const generated = suggestPileName(unit, byHand ? NO_RULES : d.rule, d.grouping, lookup);
   const suggestion = fromName && fromBaseline === JSON.stringify([unit, d.rule, d.grouping]) ? boundedName(fromName, generated) : generated;
   const resolvedName = edit ? d.name.trim() : (p.nameOverride?.value.trim() || suggestion);
   const nameError = resolvedName ? null : "Give the pile a name.";
   const questionError = d.question.trim().length >= 3 ? null : "The question needs at least 3 characters.";
-  const body = () => ({ name: resolvedName, question: d.question.trim(), config: toConfig(d) });
+  const body = () => ({ name: resolvedName, question: d.question.trim(), config: toConfig(byHand && invalidRule ? { ...d, rule: NO_RULES } : d) });
 
   const save = async (keep = false) => {
     if (writing.current) return;
     setAttempted(true);
     setSaveError(null);
-    if (nameError || questionError || ruleError) {
-      (nameError ? nameRef.current : questionError ? questionRef.current : null)?.focus();
-      if (!nameError && !questionError) document.getElementById("ed-rules")?.scrollIntoView({ block: "center" });
+    if (nameError || questionError || handError || ruleError) {
+      const field = nameError ? nameRef : questionError ? questionRef : null;
+      // The field may be on the other panel: show it first.
+      if (byHand) setPanel(field ? "options" : "items");
+      if (field) setTimeout(() => field.current?.focus());
+      if (!nameError && !questionError && !handError) document.getElementById("ed-rules")?.scrollIntoView({ block: "center" });
       return;
     }
     writing.current = true;
@@ -719,11 +769,11 @@ function DraftEditor(p: DraftProps) {
   const duplicate = () => router.push(`/new?from=${p.shelfId}&type=${unit}`);
   const nativeControls = useNativeControls(ready && !loadError ? {
     surface: "editor", edit, count: n, summary: `${copy.noun(n)} · ${plural(m, "competitor")}`,
-    preview: true, saving: saving || deleting, modal: previewOpen || !!qDialog || deleteOpen || !!diff,
+    preview: !byHand, saving: saving || deleting, modal: previewOpen || !!qDialog || deleteOpen || !!diff,
   } : null, (command) => {
     if (previewOpen || qDialog || deleteOpen || diff || saving || deleting) return;
     if (command === "save") void save();
-    else if (command === "preview") setPreviewOpen(true);
+    else if (command === "preview" && !byHand) setPreviewOpen(true);
     else if (edit && command === "duplicate") duplicate();
     else if (edit && command === "delete") setDeleteOpen(true);
   });
@@ -780,7 +830,7 @@ function DraftEditor(p: DraftProps) {
   const ratings = isBook ? "Hardcover stars" : `${sourceSpec(sourceOf(unit)).label} ratings`;
 
   return (
-    <div className="page ed-page" data-native-controls={nativeControls || undefined}>
+    <div className="page ed-page" data-by-hand={byHand ? panel : undefined} data-native-controls={nativeControls || undefined}>
       <header className="ed-head">
         <div className="ed-head-main">
           <Link className="ed-back" href={edit ? `/s/${p.shelfId}` : "/"}>
@@ -788,6 +838,23 @@ function DraftEditor(p: DraftProps) {
           </Link>
           <h1>{edit ? "Edit pile" : "New pile"}</h1>
           {p.picker && !from ? p.picker : <TypeLabel unit={unit} />}
+          <div className="ed-how">
+            <Seg
+              label="How to choose"
+              value={byHand ? "hand" : "rules"}
+              disabled={!loaded}
+              options={[
+                { value: "rules", label: hasRules ? "By rules" : "Whole file" },
+                { value: "hand", label: "By hand" },
+              ]}
+              onChange={(how) => (how === "rules" ? backToRules() : byHand ? undefined : chooseByHand())}
+            />
+            {byHand && (
+              <button type="button" className="ed-preset ed-options" aria-pressed={panel === "options"} onClick={() => setPanel(panel === "options" ? "items" : "options")}>
+                Options
+              </button>
+            )}
+          </div>
         </div>
         {edit && !nativeControls && (
           <Menu
@@ -807,6 +874,26 @@ function DraftEditor(p: DraftProps) {
       </header>
 
       <div className="ed-grid">
+        {byHand && selecting && isBook && (
+          <PilePicker
+            key="group"
+            items={membership.members}
+            picked={selected}
+            onToggle={(id) => toggleSelect(byId.get(id)!)}
+            onClear={() => setSelected(new Set())}
+            error={null}
+            copy={copy}
+            note={
+              <>
+                Tap the books to combine into one competitor.
+                <button type="button" className="btn small" onClick={() => (setSelecting(false), setPanel("options"))}>
+                  {selectedMembers.length ? "Name the group" : "Cancel"}
+                </button>
+              </>
+            }
+          />
+        )}
+        {byHand && !(selecting && isBook) && <PilePicker items={items} picked={picked} onToggle={togglePick} onClear={clearPicks} error={(attempted && handError) || (panel === "items" ? saveError : null)} copy={copy} />}
         <div className="ed-form">
           {fromName && (
             <p className="ed-note" role="note">
@@ -823,7 +910,7 @@ function DraftEditor(p: DraftProps) {
             {attempted && questionError && <p className="ed-error">{questionError}</p>}
           </Section>
 
-          {presets.length > 0 && (
+          {!byHand && presets.length > 0 && (
             <Section id="ed-presets" title="Presets" hint="Choosing a preset replaces the rules below.">
               <div className="ed-presets" role="group" aria-label="Rule presets">
                 {presets.map((t) => (
@@ -842,7 +929,7 @@ function DraftEditor(p: DraftProps) {
             </Section>
           )}
 
-          {hasRules && (
+          {!byHand && hasRules && (
             <Section
               id="ed-rules"
               title="Rules"
@@ -929,10 +1016,11 @@ function DraftEditor(p: DraftProps) {
                       className="btn small"
                       onClick={() => {
                         setSelecting(true);
-                        if (previewInDialog()) setPreviewOpen(true);
+                        if (byHand) setPanel("items");
+                        else if (previewInDialog()) setPreviewOpen(true);
                       }}
                     >
-                      Select books in the preview
+                      {byHand ? "Select books to group" : "Select books in the preview"}
                     </button>
                   ) : (
                     <>
@@ -951,7 +1039,9 @@ function DraftEditor(p: DraftProps) {
           )}
 
           <Section id="ed-membership" title="Membership">
-            <div className="ed-choices" role="radiogroup" aria-label="Membership">
+            {byHand && <p className="ed-hint">Only the {copy.plural} you pick. New ones in your library aren&apos;t added.</p>}
+            {!byHand && (
+              <div className="ed-choices" role="radiogroup" aria-label="Membership">
               <label className="ed-choice" data-on={d.mode === "live"}>
                 <input type="radio" name="membership" checked={d.mode === "live"} onChange={() => setMembership("live")} />
                 <b>Live</b>
@@ -963,6 +1053,7 @@ function DraftEditor(p: DraftProps) {
                 <span>Just these {copy.plural}, however your library changes.</span>
               </label>
             </div>
+            )}
             {edit && unit === "item" && p.shelfId && (
               <div className="ed-sub">
                 <Link className="btn small" href={`/s/${p.shelfId}/update`}>
@@ -971,7 +1062,7 @@ function DraftEditor(p: DraftProps) {
                 <p className="ed-hint">Bring in a newer version of the file without losing your comparisons.</p>
               </div>
             )}
-            {edit && d.mode === "frozen" && (
+            {edit && !byHand && d.mode === "frozen" && (
               <div className="ed-sub">
                 <button type="button" className="btn small" onClick={openRefresh}>
                   <RefreshCw size={14} /> Refresh membership
@@ -979,8 +1070,8 @@ function DraftEditor(p: DraftProps) {
                 <p className="ed-hint">See what your rules would add or remove before anything changes.</p>
               </div>
             )}
-            {!edit && d.mode === "frozen" && !d.pinned && <p className="ed-hint">The {copy.plural} matching your rules when you save become the pile. Nothing changes later.</p>}
-            {!edit && d.pinned && (
+            {!edit && !byHand && d.mode === "frozen" && !d.pinned && <p className="ed-hint">The {copy.plural} matching your rules when you save become the pile. Nothing changes later.</p>}
+            {!edit && !byHand && d.pinned && (
               <p className="ed-hint">
                 Pinned to {plural(d.frozenIds.length, copy.singular, copy.plural)} you chose.{" "}
                 <button type="button" className="lb-link" onClick={() => set({ pinned: false, mode: "live", frozenIds: [] })}>
@@ -990,6 +1081,7 @@ function DraftEditor(p: DraftProps) {
             )}
           </Section>
 
+          {!byHand && (
           <Section id="ed-manual" title="Manual adjustments" hint={`Add ${copy.plural} the rules miss, or leave some out. Click covers in the preview to omit them.`}>
             <div className="ed-add">
               <label className="search">
@@ -1039,6 +1131,7 @@ function DraftEditor(p: DraftProps) {
               </div>
             )}
           </Section>
+          )}
 
           <Section
             id="ed-start"
@@ -1094,16 +1187,18 @@ function DraftEditor(p: DraftProps) {
             )}
           </Section>
 
-          {saveError && (
+          {saveError && !(byHand && panel === "items") && (
             <p className="ed-error big" role="alert">
               {saveError}
             </p>
           )}
         </div>
 
-        <aside className="ed-side" aria-label="Preview">
-          <Preview {...previewProps} />
-        </aside>
+        {!byHand && (
+          <aside className="ed-side" aria-label="Preview">
+            <Preview {...previewProps} />
+          </aside>
+        )}
       </div>
 
       <div className="ed-bar" hidden={nativeControls}>
@@ -1111,13 +1206,15 @@ function DraftEditor(p: DraftProps) {
           <b className="num">{n.toLocaleString()}</b>
           <span>
             {copy.noun(n)} · {plural(m, "competitor")}
-            {n === 0 && loaded ? " · saves as an empty pile" : ""}
+            {n === 0 && loaded && !byHand ? " · saves as an empty pile" : ""}
           </span>
         </div>
         <div className="ed-bar-actions">
-          <button type="button" className="btn ed-bar-preview" onClick={() => setPreviewOpen(true)}>
-            <Eye size={16} /> Preview {copy.plural}
-          </button>
+          {!byHand && (
+            <button type="button" className="btn ed-bar-preview" onClick={() => setPreviewOpen(true)}>
+              <Eye size={16} /> Preview {copy.plural}
+            </button>
+          )}
           <Link className="btn quiet ed-bar-cancel" href={edit ? `/s/${p.shelfId}` : "/"}>
             Cancel
           </Link>

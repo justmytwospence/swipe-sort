@@ -237,18 +237,30 @@ final class LiveTests: XCTestCase {
         cards.element(boundBy: 0).tap()
         cards.element(boundBy: 1).tap()
         app.buttons["library-make-pile"].tap()
-        let preview = app.buttons["editor-preview"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 30), "native editor toolbar did not connect")
+        let save = app.buttons["editor-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 30), "native editor toolbar did not connect")
         let count = element("editor-count")
         XCTAssertTrue(count.waitForExistence(timeout: 10))
         XCTAssertTrue(count.label.contains("2 books"), "both selected books reached the draft: \(count.label)")
-        preview.tap()
+        // The covers are on the page, with the picks kept through a search and a scroll.
         let web = app.webViews["web-screen"]
-        XCTAssertTrue(web.buttons["Done"].waitForExistence(timeout: 10))
-        snapshot("live-15-editor-preview")
-        web.buttons["Done"].tap()
-        let save = app.buttons["editor-save"]
-        XCTAssertTrue(save.exists)
+        XCTAssertFalse(app.buttons["editor-preview"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let field = web.textFields["Search books"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("kindred")
+        // WebKit reports a pressed-or-not button as a switch.
+        let kindred = web.switches.matching(NSPredicate(format: "label BEGINSWITH 'Kindred'")).firstMatch
+        XCTAssertTrue(kindred.waitForExistence(timeout: 10))
+        snapshot("live-15-editor-by-hand")
+        kindred.tap()
+        try await waitFor { count.label.contains("3 books") }
+        web.buttons["Clear search"].tap()
+        web.swipeUp()
+        await settle(1)
+        XCTAssertTrue(count.label.contains("3 books"), "scrolling picks nothing: \(count.label)")
+        snapshot("live-15-editor-scrolled")
         save.tap()
         let more = app.buttons["pile-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 30), "saved pile did not open natively")

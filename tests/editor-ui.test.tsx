@@ -11,6 +11,7 @@ import { defaultConfig, type Book, type Clause, type RuleGroup, type ShelfConfig
 import type { ShelfPayload } from "@/server/shelves";
 import { clauseLabel, Rules } from "@/ui/Rules";
 import { ShelfEditor } from "@/ui/ShelfEditor";
+import { NATIVE_COMMAND_EVENT } from "@/ui/useNativeControls";
 import { FakeServer, installDomPolyfills, makeMediaItems, makePayload } from "./ui-support";
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -462,6 +463,173 @@ describe("Sharing in the workspace", () => {
       expect(within(palette).getByText("Share…")).toBeTruthy();
       expect(within(palette).getByText("Edit pile")).toBeTruthy();
       cleanup();
+    }
+  });
+});
+
+// ------------------------------------------------------------------ choosing by hand
+
+describe("Choosing by hand", () => {
+  beforeEach(() => void vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600));
+
+  const grid = () => screen.getByRole("region", { name: /^Choose / });
+  const cards = () => within(grid().querySelector<HTMLElement>(".wall")!);
+  const on = () => cards().queryAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"));
+  const how = async (name: string) => {
+    const b = within(await screen.findByRole("group", { name: "How to choose" })).getByRole("button", { name });
+    await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(b);
+  };
+  const tap = (...names: RegExp[]) => names.forEach((name) => fireEvent.click(cards().getByRole("button", { name })));
+  const created = () => (sent.find((s) => s.method === "POST" && s.url === "/api/shelves")?.body ?? null) as { name: string; config: ShelfConfig } | null;
+  const save = (name = "Create pile") => fireEvent.click(screen.getByRole("button", { name }));
+  const stored = (config: Partial<ShelfConfig>) => {
+    payloads.p1 = { ...makePayload(), shelf: { ...makePayload().shelf, id: "p1", name: "Mine", config: defaultConfig(config) } };
+  };
+
+  it("puts the covers on the page, starts empty and saves exactly the picks", async () => {
+    await signIn("connected", "none");
+    at("/new?template=fiction");
+    render(<ShelfEditor mode="create" templateId="fiction" />);
+    await how("By hand");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(on()).toEqual([]);
+    for (const gone of ["Rules", "Presets", "Manual adjustments"]) expect(screen.queryByRole("heading", { name: gone })).toBeNull();
+    expect((screen.getByLabelText("Pile name") as HTMLInputElement).placeholder).toBe("Books");
+    save();
+    expect(within(grid()).getByRole("alert").textContent).toBe("Choose at least two items to compare.");
+    expect(sent).toHaveLength(0);
+    tap(/^Saga B two/, /^In both sagas/);
+    expect(await screen.findByText(/books · 2 competitors/)).toBeTruthy();
+    save();
+    await waitFor(() => expect(created()).toBeTruthy());
+    expect(created()!.config).toMatchObject({ membership: { mode: "frozen", bookIds: [2, 1] }, include: [], omit: [] });
+  });
+
+  it("goes back to the rules as they were, and to the picks again", async () => {
+    await signIn("connected", "connected");
+    at("/new?type=movie");
+    render(<ShelfEditor mode="create" />);
+    await screen.findByText(/movies · 6 competitors/);
+    const names = makeMediaItems("movie").map((m) => m.title);
+    // Leave one out first: that comes back too.
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${names[5]}.*Press to omit`) }));
+    await how("By hand");
+    tap(new RegExp(`^${names[0]}`), new RegExp(`^${names[5]}`));
+    expect(await screen.findByText(/movies · 2 competitors/)).toBeTruthy();
+    await how("By rules");
+    expect(await screen.findByText(/movies · 5 competitors/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Rules" })).toBeTruthy();
+    await how("By hand");
+    expect(on()).toHaveLength(2);
+    await how("By rules");
+    save();
+    await waitFor(() => expect(created()).toBeTruthy());
+    expect(created()!.config).toMatchObject({ unit: "movie", membership: { mode: "live" }, omit: [6] });
+  });
+
+  it("edits a pile from its members, keeping one the library no longer has", async () => {
+    await signIn("connected", "none");
+    stored({ membership: { mode: "frozen", bookIds: [1, 2, 99] }, omit: [2] });
+    render(<ShelfEditor mode="edit" shelfId="p1" />);
+    await how("By hand");
+    expect(on()).toEqual([expect.stringMatching(/^In both sagas/)]);
+    fireEvent.click(within(grid()).getByRole("button", { name: "Clear" }));
+    tap(/^In both sagas/, /^Saga A two/);
+    save("Save changes");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    expect(patched()!.config).toMatchObject({ membership: { mode: "frozen", bookIds: [99, 1, 3] }, include: [], omit: [] });
+  });
+
+  it("carries on from a Library selection", async () => {
+    await signIn("connected", "none");
+    at("/new?template=blank&include=1");
+    sessionStorage.setItem("bs_new_include", "[1,3]");
+    render(<ShelfEditor mode="create" templateId="blank" />);
+    expect(await screen.findByRole("button", { name: "2 selected" })).toBeTruthy();
+    tap(/^Saga B two/);
+    save();
+    await waitFor(() => expect(created()).toBeTruthy());
+    expect(created()!.config.membership).toEqual({ mode: "frozen", bookIds: [1, 3, 2] });
+  });
+
+  it("won't save picks that group into a single competitor", async () => {
+    await signIn("connected", "none");
+    stored({ rule: { kind: "group", mode: "all", children: [] }, grouping: { series: "group", seriesOverrides: {}, seriesChoice: {}, custom: [] } });
+    render(<ShelfEditor mode="edit" shelfId="p1" />);
+    await how("By hand");
+    tap(/^Saga B two/);
+    expect(await screen.findByText(/books · 1 competitor$/)).toBeTruthy();
+    save("Save changes");
+    expect(screen.getByText("Choose at least two items to compare.")).toBeTruthy();
+    expect(patched()).toBeUndefined();
+  });
+
+  it("keeps an imported pile to its own file", async () => {
+    await signIn("none", "none");
+    const base = makePayload({ unit: "item" });
+    payloads.i1 = { ...base, shelf: { ...base.shelf, id: "i1" } };
+    render(<ShelfEditor mode="edit" shelfId="i1" />);
+    await how("By hand");
+    fireEvent.click(within(grid()).getByRole("button", { name: "Clear" }));
+    tap(...makeMediaItems("item").slice(0, 2).map((m) => new RegExp(`^${m.title}`)));
+    expect(screen.getByRole("button", { name: "Whole file" })).toBeTruthy();
+    save("Save changes");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    expect(patched()!.config).toMatchObject({ unit: "item", importId: base.shelf.config.importId, membership: { mode: "frozen", bookIds: [1, 2] } });
+  });
+
+  it("shows the options, and the field with a problem, when the pane has room for one", async () => {
+    await signIn("connected", "none");
+    at("/new");
+    const { container } = render(<ShelfEditor mode="create" />);
+    await how("By hand");
+    const shown = () => container.querySelector(".ed-page")!.getAttribute("data-by-hand");
+    expect(shown()).toBe("items");
+    tap(/^Saga B two/, /^Saga A two/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "" } });
+    save();
+    expect(shown()).toBe("options");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Question" })));
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    expect(shown()).toBe("items");
+    expect(on()).toHaveLength(2);
+  });
+
+  it("groups books on the same covers, without a dialog", async () => {
+    await signIn("connected", "none");
+    at("/new");
+    render(<ShelfEditor mode="create" />);
+    await how("By hand");
+    tap(/^In both/, /^Saga B two/, /^Saga A two/);
+    fireEvent.click(await screen.findByRole("button", { name: "Select books to group" }));
+    expect(on()).toEqual([]);
+    tap(/^Saga B two/, /^Saga A two/);
+    fireEvent.click(within(grid()).getByRole("button", { name: "Name the group" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Twos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Group 2" }));
+    expect(on()).toHaveLength(3);
+    save();
+    await waitFor(() => expect(created()?.config.grouping.custom).toMatchObject([{ name: "Twos", bookIds: [2, 3] }]));
+  });
+
+  it("tells the app there is nothing to preview, and its Save saves the picks", async () => {
+    let message: { id?: string; revision?: number; state?: { modal: boolean; preview: boolean; count: number } } = {};
+    Object.assign(window, { webkit: { messageHandlers: { swipesort: { postMessage: (m: { type: string }) => (m.type === "nativeControls" ? ((message = m as typeof message), true) : null) } } } });
+    try {
+      await signIn("connected", "none");
+      at("/new");
+      render(<ShelfEditor mode="create" />);
+      await waitFor(() => expect(message.state?.preview).toBe(true));
+      await how("By hand");
+      tap(/^Saga B two/, /^Saga A two/);
+      await waitFor(() => expect(message.state).toMatchObject({ preview: false, modal: false, count: 2 }));
+      await act(async () => {});
+      await act(async () => void window.dispatchEvent(new CustomEvent(NATIVE_COMMAND_EVENT, { detail: { id: message.id, revision: message.revision, sequence: 1, command: "save" } })));
+      await waitFor(() => expect(created()?.config.membership).toEqual({ mode: "frozen", bookIds: [2, 3] }));
+    } finally {
+      Reflect.deleteProperty(window, "webkit");
     }
   });
 });
