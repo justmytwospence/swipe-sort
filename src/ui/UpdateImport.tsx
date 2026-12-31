@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, OfflineError, post } from "@/client/api";
 import { adapterOf, keptSelection, requestRow, type ImportAdapter, type PreviewRow, type Selection } from "@/client/importAdapters";
 import { copyKept, keepImport, keptImport, newSecret, rowKeys } from "@/client/importIdentity";
@@ -84,9 +84,12 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
   const [requestId, setRequestId] = useState(uuid);
   const [keepMissing, setKeepMissing] = useState(!!adapter.keepsMissing);
 
-  // Any change to the file or what you picked from it makes an earlier comparison out of date.
+  // Any change to the file or what you picked from it makes an earlier comparison out of date, and one
+  // still on its way. Before paint, so that it can't clear the answer to a click made since.
   const { rows } = flow;
-  useEffect(() => {
+  const current = useRef({ rows, keepMissing });
+  useLayoutEffect(() => {
+    current.current = { rows, keepMissing };
     setMatching(false);
     setMatched(null);
     setPreview(null);
@@ -103,16 +106,20 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     ...(keepMissing ? { keepMissing, ...(sameSource ? { sameSource } : {}) } : {}),
   });
   const compare = async (m: Matched) => {
+    const stale = () => current.current.rows !== m.rows || current.current.keepMissing !== keepMissing;
+    if (stale()) return;
     setBusy(true);
     setError(null);
     try {
-      setPreview(await post<RefreshPreview>(`/api/imports/${info.id}/preview`, body(m)));
+      const changes = await post<RefreshPreview>(`/api/imports/${info.id}/preview`, body(m));
+      if (stale()) return;
+      setPreview(changes);
       setMatched(m);
       setMatching(false);
       setAgreed(false);
       setRequestId(uuid());
     } catch (e) {
-      setError({ text: words(e), byHand: e instanceof ApiError && e.code === "nothing_matches" && !m.links });
+      if (!stale()) setError({ text: words(e), byHand: e instanceof ApiError && e.code === "nothing_matches" && !m.links });
     } finally {
       setBusy(false);
     }
