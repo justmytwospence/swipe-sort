@@ -8,7 +8,7 @@ import { parseFeed, type FeedItem, type ParsedFeed } from "../feed-xml";
 import { fileKind, ImportFileError } from "../import";
 import type { FilterDef, ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
 import { currentMe } from "../library";
-import { detectListeningColumns, listeningFromSheet, type Listening, type ListeningColumns, type ListeningStatus } from "../listening";
+import { addListening, detectListeningColumns, listeningFromSheet, type Listening, type ListeningColumns, type ListeningRow, type ListeningStatus } from "../listening";
 import { parseOpml, type Opml } from "../opml";
 import { articleLink, detectSavedColumns, savedFromSheet, type SavedColumns } from "../saved-articles";
 
@@ -192,6 +192,84 @@ export const feedsAdapter: ImportAdapter = {
 const STATUS: Record<ListeningStatus, string> = { played: "Finished", partial: "Started", unplayed: "Not played", unknown: "Not known" };
 const fold = (s: string | null) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
+/** Known by address in a subscription list, else by title. Not by podcast:guid: a list doesn't have it, so a show would become another one once its feed is read. */
+function showRows(docs: ImportDocument[], heard: ListeningRow[]): PreviewRow[] {
+  const subs = subscriptions(docs, "Untitled show");
+  const identities = new Set(subs.map((s) => s.identity));
+  const isListed = (f: { feed: ParsedFeed }) => identities.has(`feed:${f.feed.scope}`);
+  const rows = [...subs];
+  // A feed can call itself something other than your list does; it is still that show.
+  const titles = new Set([...subs.map((s) => fold(s.name)), ...feeds(docs).filter(isListed).map((f) => fold(f.title))]);
+  const inSheets = docs.flatMap((d) => (d.sheet && d.mapping.episode == null && d.mapping.show != null ? d.sheet.rows.slice(d.header ? 1 : 0).map((r) => r[d.mapping.show!]?.trim() || null) : []));
+  for (const name of [...heard.map((r) => r.subtitle), ...feeds(docs).filter((f) => !isListed(f)).map((f) => f.title), ...inSheets]) {
+    if (!name || titles.has(fold(name))) continue;
+    titles.add(fold(name));
+    rows.push({ identity: `show:${fold(name)}`, name: name.slice(0, 200), subtitle: null, facets: { folder: [] } });
+  }
+  return rows;
+}
+
+type Episode = { identity: string; name: string | null; show: string | null; published: string | null; seconds: number | null; listened: string | null; status: ListeningStatus; flag?: string };
+
+function episodeRow(e: Episode): PreviewRow {
+  const minutes = e.seconds == null ? null : Math.max(1, Math.round(e.seconds / 60));
+  return {
+    identity: e.identity,
+    ...named(e.name, "Untitled episode"),
+    subtitle: e.show,
+    ...(e.flag ? { flag: e.flag } : {}),
+    facets: { show: e.show, published: e.published?.slice(0, 10) ?? null, listened: e.listened?.slice(0, 10) ?? null, status: e.status, minutes },
+  };
+}
+
+/**
+ * The history says what you did with an episode, the feed what it is: one item for both when its title
+ * can only mean one episode of the show. A rerun shares it, so then the history stays an item of its own.
+ */
+function episodeRows(docs: ImportDocument[], heard: ListeningRow[]): { rows: PreviewRow[]; ambiguous: number } {
+  const at = (show: string | null, title: string | null) => JSON.stringify([fold(show), fold(title)]);
+  const episodes = new Map<string, Episode>();
+  const byTitle = new Map<string, Episode[]>();
+  for (const f of feeds(docs))
+    for (const i of f.feed.items) {
+      // A saved copy of a feed and the feed itself can have two addresses, but not two of one episode.
+      const id = JSON.stringify([at(f.title, i.name), i.identity.startsWith("[") ? (JSON.parse(i.identity) as string[])[1] : i.identity]);
+      if (episodes.has(id)) continue;
+      const e: Episode = { identity: `item:${i.identity}`, name: i.name, show: f.title, published: i.facets.date, seconds: i.facets.duration, listened: null, status: "unknown" };
+      episodes.set(id, e);
+      if (!i.name) continue;
+      const same = byTitle.get(at(f.title, i.name));
+      if (same) same.push(e);
+      else byTitle.set(at(f.title, i.name), [e]);
+    }
+  const only = new Set(once(heard.map((r) => at(r.subtitle, r.name))));
+  const rest: Episode[] = [];
+  let ambiguous = 0;
+  for (const r of heard) {
+    const key = at(r.subtitle, r.name);
+    const known = byTitle.get(key) ?? [];
+    if (known.length === 1 && only.has(key)) {
+      Object.assign(known[0], { listened: r.facets.date, status: r.facets.status, seconds: known[0].seconds ?? r.facets.duration });
+      continue;
+    }
+    if (known.length) ambiguous++;
+    rest.push({ identity: `heard:${r.identity}`, name: r.name, show: r.subtitle, published: null, seconds: r.facets.duration, listened: r.facets.date, status: r.facets.status, ...(known.length ? { flag: "This title fits more than one episode here, so your listening isn't matched to one of them." } : {}) });
+  }
+  const all = [...episodes.values()];
+  return { rows: [...all.filter((e) => e.name), ...rest, ...all.filter((e) => !e.name)].map(episodeRow), ambiguous };
+}
+
+/** One row per episode over every history file. */
+function heardIn(history: Listening[]): ListeningRow[] {
+  const rows = new Map<string, ListeningRow>();
+  for (const r of history.flatMap((h) => h.rows)) {
+    const seen = rows.get(r.identity);
+    if (seen) addListening(seen.facets, r.facets);
+    else rows.set(r.identity, r);
+  }
+  return [...rows.values()];
+}
+
 export const podcastsAdapter: ImportAdapter = {
   id: "podcasts",
   label: "Podcasts",
@@ -212,34 +290,9 @@ export const podcastsAdapter: ImportAdapter = {
   remote: { label: "Get episodes", list: remotes, read: readRemote, summary: subscriptionSummary },
   parse(docs, selection) {
     const history: Listening[] = docs.flatMap((d) => (d.sheet && d.mapping.episode != null ? [listeningFromSheet(d.sheet, d.header, d.mapping as ListeningColumns)] : []));
-    const heard = history.flatMap((h) => h.rows);
-    const shows = subscriptions(docs, "Untitled show");
-    const titles = new Set(shows.map((s) => fold(s.name)));
-    const others = [...heard.map((r) => r.subtitle), ...feeds(docs).map((f) => f.title), ...docs.flatMap((d) => (d.sheet && d.mapping.episode == null && d.mapping.show != null ? d.sheet.rows.slice(d.header ? 1 : 0).map((r) => r[d.mapping.show!]?.trim() || null) : []))];
-    for (const name of others) {
-      if (!name || titles.has(fold(name))) continue;
-      titles.add(fold(name));
-      shows.push({ identity: `show:${fold(name)}`, name: name.slice(0, 200), subtitle: null, facets: { folder: [] } });
-    }
-
-    // The history says what you did with an episode, the feed what it is: one item for both.
-    const episodes = new Map<string, PreviewRow>();
-    const at = (show: string | null, title: string | null) => JSON.stringify([fold(show), fold(title)]);
-    const untitled: PreviewRow[] = [];
-    for (const f of feeds(docs))
-      for (const i of f.feed.items) {
-        const row: PreviewRow = { identity: `item:${i.identity}`, ...named(i.name, "Untitled episode"), subtitle: f.title, facets: { show: f.title, published: i.facets.date, listened: null, status: "unknown", minutes: i.facets.duration == null ? null : Math.round(i.facets.duration / 60) } };
-        if (!i.name) untitled.push(row);
-        else if (!episodes.has(at(f.title, i.name))) episodes.set(at(f.title, i.name), row);
-      }
-    for (const r of heard) {
-      if (!r.name) continue;
-      const known = episodes.get(at(r.subtitle, r.name));
-      const facts = { listened: r.facets.date, status: r.facets.status };
-      if (known) known.facets = { ...known.facets, ...facts };
-      else episodes.set(at(r.subtitle, r.name), { identity: `heard:${r.identity}`, name: r.name, subtitle: r.subtitle, facets: { show: r.subtitle, published: null, ...facts, minutes: r.facets.duration == null ? null : Math.round(r.facets.duration / 60) } });
-    }
-    const list = [...episodes.values(), ...untitled];
+    const heard = heardIn(history);
+    const shows = showRows(docs, heard);
+    const { rows: list, ambiguous } = episodeRows(docs, heard);
     const kind = selection.choices.kind ?? (opmls(docs).length || !list.length ? "shows" : "episodes");
     const isShows = kind === "shows";
     return {
@@ -256,7 +309,7 @@ export const podcastsAdapter: ImportAdapter = {
           ],
       suggestions: [],
       summary: isShows ? count(shows.length, "show", "shows") : count(list.length, "episode", "episodes"),
-      notes: [...notesOf(docs), ...history.flatMap((h) => h.warnings)],
+      notes: [...notesOf(docs), ...history.flatMap((h) => h.warnings), ...(ambiguous ? [`Listened episodes whose title fits more than one, left apart: ${ambiguous}`] : [])],
       errors: !isShows && !list.length ? ["No episodes yet. Get them for a show above, or add a listening history."] : [],
       questions: isShows ? ["Which show would you rather keep?"] : ["Which episode did you like more?"],
       name: isShows ? "Podcasts" : "Episodes",
