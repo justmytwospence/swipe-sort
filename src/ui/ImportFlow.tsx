@@ -3,7 +3,7 @@
 // steps New pile and Update from file share. Everything here stays in the browser.
 
 import { Download, FileUp, X } from "lucide-react";
-import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ImportFileError } from "@/client/import";
 import { documentColumns, emptySelection, filterValues, isMapped, mappingFor, readAmount, readDocument, selectRows, type AdapterPreview, type EditableDef, type FilterDef, type ImportAdapter, type ImportDocument, type PreviewRow, type Range, type Selection } from "@/client/importAdapters";
 import { IMPORT_MAX_ROWS, IMPORT_MAX_TEXT, IMPORT_MIN_ROWS } from "@/domain/import";
@@ -20,7 +20,7 @@ const VALUES = 12;
 export type ImportFlow = {
   adapter: ImportAdapter;
   docs: ImportDocument[];
-  setDocs: (docs: ImportDocument[]) => void;
+  setDocs: Dispatch<SetStateAction<ImportDocument[]>>;
   selection: Selection;
   setSelection: (change: (s: Selection) => Selection) => void;
   preview: AdapterPreview | null;
@@ -68,7 +68,7 @@ export function ImportSteps({ flow }: { flow: ImportFlow }) {
         failed.push(`${f.name}: ${e instanceof ImportFileError ? e.message : "This file couldn't be read."}`);
       }
     }
-    if (read.length) flow.setDocs(adapter.multiple ? [...docs, ...read] : [read[0]]);
+    if (read.length) flow.setDocs((now) => (adapter.multiple ? [...now, ...read] : [read[0]]));
     setError(failed.length ? failed.slice(0, 5).join(" ") : null);
     setReading(false);
     if (input.current) input.current.value = "";
@@ -109,7 +109,7 @@ export function ImportSteps({ flow }: { flow: ImportFlow }) {
           </p>
         )}
       </section>
-      {adapter.remote && <Remote remote={adapter.remote} docs={docs} onRead={(d) => flow.setDocs([...docs, d])} />}
+      {adapter.remote && <Remote remote={adapter.remote} docs={docs} onRead={(d) => flow.setDocs((now) => (now.some((x) => x.source === d.source) ? now.map((x) => (x.source === d.source ? d : x)) : [...now, d]))} />}
 
       {preview && (
         <>
@@ -171,23 +171,29 @@ function Columns({ adapter, doc, onChange }: { adapter: ImportAdapter; doc: Impo
   );
 }
 
-/** Reads one thing from the web at a time, each only when you ask for it. */
-function Remote({ remote, docs, onRead }: { remote: NonNullable<ImportAdapter["remote"]>; docs: ImportDocument[]; onRead: (d: ImportDocument) => void }) {
+/** The address you type, among the ones being read or that failed. */
+const TYPED = "";
+
+/** Reads things from the web, each only when you ask for it and whatever happens to the others. */
+function Remote({ remote, docs, onRead }: { remote: NonNullable<ImportAdapter["remote"]>; docs: ImportDocument[]; onRead: (d: ImportDocument & { source: string }) => void }) {
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [all, setAll] = useState(false);
   const list = useMemo(() => remote.list(docs), [remote, docs]);
-  const read = async (address: string) => {
-    setBusy(address);
-    setError(null);
+  const summary = remote.summary(docs, list.filter((f) => errors[f.url]).length);
+  const read = async (row: string, address: string) => {
+    setBusy((b) => [...b, row]);
+    setErrors((e) => ({ ...e, [row]: undefined }));
     try {
-      onRead(await remote.read(address));
-      setUrl("");
+      const d = await remote.read(address);
+      onRead(d);
+      if (row === TYPED) setUrl("");
+      setErrors((e) => ({ ...e, [d.source]: undefined }));
     } catch (e) {
-      setError(e instanceof ImportFileError ? e.message : "That feed couldn't be read. Try again.");
+      setErrors((x) => ({ ...x, [row]: e instanceof ImportFileError ? e.message : "That feed couldn't be read. Try again." }));
     } finally {
-      setBusy(null);
+      setBusy((b) => b.filter((x) => x !== row));
     }
   };
   return (
@@ -198,22 +204,39 @@ function Remote({ remote, docs, onRead }: { remote: NonNullable<ImportAdapter["r
         className="im-file"
         onSubmit={(e) => {
           e.preventDefault();
-          if (url.trim() && !busy) void read(url.trim());
+          if (url.trim() && !busy.includes(TYPED)) void read(TYPED, url.trim());
         }}
       >
-        <input className="input" type="url" inputMode="url" aria-label="Feed address" placeholder="https://example.com/feed.xml" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button className="btn" disabled={!url.trim() || !!busy}>
-          <Download size={16} /> {remote.label}
+        <input className="input" type="url" inputMode="url" aria-label="Feed address" placeholder="https://example.com/feed.xml" value={url} readOnly={busy.includes(TYPED)} onChange={(e) => setUrl(e.target.value)} />
+        <button className="btn" disabled={!url.trim() || busy.includes(TYPED)}>
+          <Download size={16} /> {busy.includes(TYPED) ? "Reading…" : remote.label}
         </button>
       </form>
+      {errors[TYPED] && (
+        <p className="ed-error" role="alert">
+          {errors[TYPED]}
+        </p>
+      )}
+      {summary && (
+        <p className="ed-hint" role="status">
+          {summary}
+        </p>
+      )}
       {list.length > 0 && (
         <ul className="im-list">
           {(all ? list : list.slice(0, 8)).map((f) => (
             <li key={f.url} className="im-remote">
-              <span>{f.label}</span>
-              <button type="button" className="btn small" disabled={!!busy} aria-label={`${remote.label} of ${f.label}`} onClick={() => void read(f.url)}>
-                {busy === f.url ? "Reading…" : remote.label}
+              <span>
+                {f.label} {f.items != null && <span className="faint num">{f.items === 1 ? "1 item" : `${f.items.toLocaleString()} items`}</span>}
+              </span>
+              <button type="button" className="btn small" disabled={busy.includes(f.url)} aria-label={errors[f.url] ? `Retry ${f.label}` : f.items != null ? `Refresh ${f.label}` : `${remote.label} of ${f.label}`} onClick={() => void read(f.url, f.url)}>
+                {busy.includes(f.url) ? "Reading…" : errors[f.url] ? "Retry" : f.items != null ? "Refresh" : remote.label}
               </button>
+              {errors[f.url] && (
+                <p className="ed-error" role="alert">
+                  {errors[f.url]}
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -222,11 +245,6 @@ function Remote({ remote, docs, onRead }: { remote: NonNullable<ImportAdapter["r
         <button type="button" className="lb-link" onClick={() => setAll(true)}>
           Show all {list.length.toLocaleString()}
         </button>
-      )}
-      {error && (
-        <p className="ed-error" role="alert">
-          {error}
-        </p>
       )}
     </section>
   );
