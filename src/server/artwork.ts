@@ -11,6 +11,8 @@ import { db } from "./db";
 import { notFound, rateLimit } from "./http";
 import { blockedIds, coverId } from "./shares";
 import { serverSources } from "./sources";
+import { outlineArt } from "./outlineArt";
+import type { ItemDetails } from "@/domain/itemDetails";
 import { safeImageUrl } from "@/domain/library";
 import { UNITS, unitSpec, type SourceId } from "@/domain/registry";
 
@@ -143,8 +145,15 @@ export async function serveArtwork(owner: string, rawId: string, cap = ARTWORK_C
   if (url) return posterResponse(url, { cap, rateSubject: owner });
   // A pile saved from a template has copies of its creator's artwork. Like any published image they can
   // be taken down, so a browser keeps them for a day, not a month.
-  const { rows } = await db().query<{ artwork: string }>("SELECT data->>'artwork' AS artwork FROM media_items WHERE account_id = $1 AND id = $2 AND source = 'import' AND data->>'artwork' IS NOT NULL", [owner, id]);
-  if (!rows[0] || (await blockedIds([coverId(rows[0].artwork)])).size) throw notFound();
+  const { rows } = await db().query<{ artwork: string | null; title: string; outline: ItemDetails["outline"] | null }>(
+    "SELECT data->>'artwork' AS artwork, data->>'title' AS title, details->'outline' AS outline FROM media_items WHERE account_id = $1 AND id = $2 AND source = 'import'",
+    [owner, id],
+  );
+  if (rows[0]?.outline && !rows[0].artwork) {
+    await rateLimit("read", owner);
+    return outlineArt(rows[0].title, rows[0].outline);
+  }
+  if (!rows[0]?.artwork || (await blockedIds([coverId(rows[0].artwork)])).size) throw notFound();
   return copiedArt(rows[0].artwork, { cap, rateSubject: owner, cacheControl: "private, max-age=86400" });
 }
 

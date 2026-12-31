@@ -14,7 +14,7 @@ describe("planRefresh", () => {
   it("matches by key only: a new order changes nothing, a new name is a rename", () => {
     const plan = planRefresh([stored(1, "a", "A"), stored(2, "b", "B"), stored(3, "c", "C", true)], [row("c", "C"), row("b", "B2"), row("a", "A"), row("d", "A")]);
     if (typeof plan === "string") throw new Error(plan);
-    expect(describePlan(plan)).toEqual({ added: [{ name: "A", subtitle: null }], renamed: [{ from: { name: "B", subtitle: null }, to: { name: "B2", subtitle: null } }], removed: [], returning: [{ name: "C", subtitle: null }], unchanged: 1 });
+    expect(describePlan(plan)).toEqual({ added: [{ name: "A", subtitle: null }], renamed: [{ from: { name: "B", subtitle: null }, to: { name: "B2", subtitle: null } }], removed: [], returning: [{ name: "C", subtitle: null }], unchanged: 1, detailed: 0 });
   });
 
   it("refuses a file that matches nothing, and links that don't fit", () => {

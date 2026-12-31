@@ -84,6 +84,8 @@ New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of 
 
 **Updating a pile.** Edit pile → Update from file reads a newer version of the file and shows what was added, renamed and removed before changing anything. Items are matched by a key per row, never by position: the browser makes it from an ID column (or whatever identifies the row for that kind of file) with a random secret that stays in its IndexedDB, so the server never sees the ID (`src/client/importIdentity.ts`). An item keeps its local id, so its comparisons, tiers and places stay; one that is gone is only hidden and gets them back if it returns. On a device without the secret (another browser, or after signing out) you match the items once by hand. Other piles made from the same import get their own copy first and don't change.
 
+**What only you see.** A row can also carry a link to the original or the outline of a route (`src/domain/itemDetails.ts`, `media_items.details`). They are checked on the way in (a public page without tracking parameters or anything that looks like a token; at most 64 points in a 100 by 100 box, with nothing to say where it is), shown only to the pile's owner, and are in no share or template. Outlines are drawn as covers by `GET /api/artwork/:id`.
+
 **Kinds of file.** Import file has readers for particular subjects (`src/client/importAdapters.ts`), each with its own columns and filters. Facts used only to filter stay in the browser.
 
 | Kind | Reads |

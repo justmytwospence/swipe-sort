@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ApiError, get, OfflineError, post } from "@/client/api";
-import { adapterOf, type ImportAdapter, type PreviewRow, type Selection } from "@/client/importAdapters";
+import { adapterOf, keptSelection, requestRow, type ImportAdapter, type PreviewRow, type Selection } from "@/client/importAdapters";
 import { copyKept, keepImport, keptImport, newSecret, rowKeys } from "@/client/importIdentity";
 import { loadMe, reloadMedia } from "@/client/library";
 import { reloadShelves } from "@/client/shelves";
@@ -94,11 +94,13 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     setError(null);
   }, [rows, keepMissing]);
 
+  // The same feed can have moved on completely since the last time.
+  const sameSource = !!flow.preview?.sources?.some((s) => loaded.selection?.sources?.includes(s));
   const body = (m: Matched) => ({
     pile,
-    rows: m.rows.map((r, i) => ({ key: m.keys[i], name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(r.imageUrl ? { imageUrl: r.imageUrl } : {}) })),
+    rows: m.rows.map((r, i) => requestRow(r, m.keys[i])),
     ...(m.links ? { links: m.links } : {}),
-    ...(keepMissing ? { keepMissing } : {}),
+    ...(keepMissing ? { keepMissing, ...(sameSource ? { sameSource } : {}) } : {}),
   });
   const compare = async (m: Matched) => {
     setBusy(true);
@@ -131,7 +133,7 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     setError(null);
     try {
       const r = await post<RefreshResult>(`/api/imports/${info.id}/refresh`, { ...body(matched), digest: preview.digest, requestId, ...(info.historical ? { confirmHistorical: true } : {}) });
-      await keepImport(account, info.id, { secret: matched.secret, selection: flow.selection });
+      await keepImport(account, info.id, { secret: matched.secret, selection: keptSelection(flow.selection, flow.preview) });
       await copyKept(account, info.id, r.copies);
       void reloadShelves();
       void reloadMedia("item", info.id);
@@ -144,7 +146,7 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
     }
   };
 
-  const changes = preview ? preview.added.length + preview.renamed.length + preview.removed.length + preview.returning.length : 0;
+  const changes = preview ? preview.added.length + preview.renamed.length + preview.removed.length + preview.returning.length + preview.detailed : 0;
   const needsYes = !!preview && (preview.removed.length > 0 || info.historical || !!matched?.links);
   return (
     <>
@@ -182,7 +184,7 @@ function Update({ loaded, adapter }: { loaded: Loaded; adapter: ImportAdapter })
           <Changed title="Renamed" rows={preview.renamed.map((r) => ({ name: `${label(r.from)} → ${label(r.to)}`, subtitle: null }))} />
           <Changed title="Back again" rows={preview.returning} />
           <Changed title="Gone from the file" rows={preview.removed} note="They leave the pile. What you decided about them is kept, and comes back if a later file has them." />
-          <p className="faint num">{preview.unchanged.toLocaleString()} unchanged</p>
+          <p className="faint num">{preview.unchanged.toLocaleString()} unchanged{preview.detailed > 0 && `, ${preview.detailed.toLocaleString()} of them with a new image, link or outline`}</p>
           {preview.otherPiles > 0 && <p className="ed-hint">{preview.otherPiles === 1 ? "Another pile was" : `${preview.otherPiles} other piles were`} made from this file. {preview.otherPiles === 1 ? "It stays" : "They stay"} as {preview.otherPiles === 1 ? "it is" : "they are"}.</p>}
           {needsYes && (
             <label className="im-check">

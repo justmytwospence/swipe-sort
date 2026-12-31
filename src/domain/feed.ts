@@ -2,7 +2,7 @@
 // `identity` and `facets` can hold private values (feed URLs, tokens, folders, listening dates) and
 // stay in the browser; only `name` and `subtitle` are safe to publish.
 
-import { IMPORT_MAX_TEXT } from "./import";
+import { IMPORT_MAX_TEXT } from "./importLimits";
 
 export type FeedEntry<Facets> = { identity: string; name: string | null; subtitle: string | null; facets: Facets };
 
