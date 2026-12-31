@@ -159,6 +159,37 @@ describe("feeds and podcasts", () => {
     expect(shows.map((r) => r.name).sort()).toEqual(["Alpha", "Beta"]);
   });
 
+  const ITUNES = 'xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"';
+  /** `[guid, title, day, seconds, art]` */
+  const show = (title: string, art: string | null, ...items: [string, string, string, number?, string?][]) =>
+    `<rss version="2.0" ${ITUNES}><channel><title>${title}</title>${art ? `<itunes:image href="${art}"/>` : ""}${items.map(([id, t, d, s, a]) => `<item><guid isPermaLink="false">${id}</guid><title>${t}</title><pubDate>${new Date(d).toUTCString()}</pubDate>${s ? `<itunes:duration>${s}</itunes:duration>` : ""}${a ? `<itunes:image href="${a}"/>` : ""}</item>`).join("")}</channel></rss>`;
+  const listen = async (...rows: string[]) => readDocument(podcastsAdapter, new File([`Podcast,Episode,Status,Date,Duration\n${rows.join("\n")}\n`], "history.csv"));
+  const pods = (docs: ImportDocument[], kind: "shows" | "episodes") => podcastsAdapter.parse(docs, { ...emptySelection(), choices: { kind } });
+
+  it("matches your listening only to the one episode it can mean", async () => {
+    const reruns = webDoc("https://alpha.example/feed", show("Alpha", null, ["1", "Best of", "2024-01-01"], ["2", "Best of", "2025-01-01"], ["3", "Café", "2025-02-01"], ["4", "Once", "2025-03-01"]));
+    const other = webDoc("https://beta.example/feed", show("Beta", null, ["1", "Best of", "2025-01-01"]));
+    const { rows, notes } = pods([reruns, other, await listen("Alpha,Best of,played,,", "Alpha,Café,played,,", "Alpha,Cafe,partial,,", "Alpha,Once,partial,,", "Beta,Best of,played,,"), await listen("Alpha,Once,played,,", "Alpha,Once,unplayed,,")], "episodes");
+    expect(rows.map((r) => [r.name, r.facets.published, r.facets.status, !!r.flag])).toEqual([
+      ["Best of", "2024-01-01", "unknown", false],
+      ["Best of", "2025-01-01", "unknown", false],
+      ["Café", "2025-02-01", "unknown", false],
+      ["Once", "2025-03-01", "played", false],
+      ["Best of", "2025-01-01", "played", false],
+      ["Best of", null, "played", true],
+      ["Café", null, "played", true],
+      ["Cafe", null, "partial", true],
+    ]);
+    expect(notes).toContain("Listened episodes whose title fits more than one, left apart: 3");
+    expect(new Set(rows.map((r) => r.identity)).size).toBe(rows.length);
+    // The same feed at another address, say a saved copy, adds no episodes.
+    const copy = webDoc("https://old.example/alpha", show("Alpha", null, ["1", "Best of", "2024-01-01"], ["5", "New", "2025-04-01"]));
+    expect(pods([reruns, copy], "episodes").rows.map((r) => r.name)).toEqual(["Best of", "Best of", "Café", "Once", "New"]);
+    // What a pile already has keeps its identity: the feed's own id.
+    expect(rows[0].identity).toBe(`item:${JSON.stringify(["https://alpha.example/feed", "1"])}`);
+    expect(rows[5].identity).toBe(`heard:${JSON.stringify(["alpha", "best of"])}`);
+  });
+
   it("gives the same episode the same identity whether its feed was looked up again or not", () => {
     const url = "https://alpha.example/feed";
     const doc = (items: Parameters<typeof rss>[1]) => webDoc(url, rss("Alpha", items));

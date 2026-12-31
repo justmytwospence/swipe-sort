@@ -41,6 +41,14 @@ const STATUS = new Map<string, ListeningStatus>([
 /** How much a status says, when rows for one episode are merged. */
 const WEIGHT: Record<ListeningStatus, number> = { unknown: 0, unplayed: 1, partial: 2, played: 3 };
 
+/** Adds what another row says about an episode: the most you heard of it, the last time you did. */
+export function addListening(f: ListeningRow["facets"], next: ListeningRow["facets"]): void {
+  if (WEIGHT[next.status] > WEIGHT[f.status]) f.status = next.status;
+  if (next.date && (!f.date || next.date > f.date)) f.date = next.date;
+  if (next.position != null) f.position = Math.max(next.position, f.position ?? 0);
+  f.duration ??= next.duration;
+}
+
 /** One row per show and episode, in first-seen order. `name` is the episode and `subtitle` the show. */
 export function listeningFromSheet(sheet: Sheet, header: boolean, mapping: ListeningColumns): Listening {
   const data = header ? sheet.rows.slice(1) : sheet.rows;
@@ -89,10 +97,7 @@ export function listeningFromSheet(sheet: Sheet, header: boolean, mapping: Liste
     duplicates++;
     const f = seen.facets;
     if (status !== f.status && (status === "unplayed" || f.status === "unplayed") && status !== "unknown" && f.status !== "unknown") conflicting.add(identity);
-    if (WEIGHT[status] > WEIGHT[f.status]) f.status = status;
-    if (date && (!f.date || date > f.date)) f.date = date;
-    if (position != null) f.position = Math.max(position, f.position ?? 0);
-    f.duration ??= duration;
+    addListening(f, { date, status, position, duration });
   }
 
   const list = [...rows.values()];
