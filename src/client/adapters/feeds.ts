@@ -77,7 +77,8 @@ function subscriptionSummary(docs: ImportDocument[], failed: number): string | n
   const n = (x: number) => x.toLocaleString();
   const read = feeds(docs).filter((f) => f.source && listed.has(f.source)).length;
   const twice = all.reduce((sum, o) => sum + o.duplicates, urls.length - listed.size);
-  return `${count(listed.size, "feed", "feeds")} listed, ${n(twice)} listed twice, ${n(all.reduce((sum, o) => sum + o.skipped, 0))} without a usable address, ${n(read)} read, ${n(failed)} failed.`;
+  const parts: [number, string][] = [[twice, "listed twice"], [all.reduce((sum, o) => sum + o.skipped, 0), "without a usable address"], [read, "read"], [failed, "failed"]];
+  return `${[`${count(listed.size, "feed", "feeds")} listed`, ...parts.filter(([x]) => x).map(([x, what]) => `${n(x)} ${what}`)].join(", ")}.`;
 }
 
 const UNTITLED = "Your file has no title for this one. Give it a name.";

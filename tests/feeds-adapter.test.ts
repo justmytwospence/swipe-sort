@@ -33,7 +33,7 @@ describe("feeds and podcasts", () => {
     expect(preview.notes[0]).toMatch(/^1 address looks private/);
     // A private feed is never offered for looking up.
     const docs = [await readDocument(feedsAdapter, opml())];
-    expect(feedsAdapter.remote!.summary(docs, 0)).toBe("3 feeds listed, 1 listed twice, 1 without a usable address, 0 read, 0 failed.");
+    expect(feedsAdapter.remote!.summary(docs, 0)).toBe("3 feeds listed, 1 listed twice, 1 without a usable address.");
     expect(feedsAdapter.remote!.list(docs).map((f) => f.label)).toEqual(["Alpha", "Beta"]);
     const pile = pileOf(session, "feeds");
     await pile.create(rows);
