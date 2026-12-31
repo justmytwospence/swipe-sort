@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { SOURCE_IDS } from "@/domain/registry";
 import { getConfig } from "@/server/config";
+import { Attribution } from "@/ui/Attribution";
 import "@/ui/public.css";
 
 export const metadata: Metadata = { title: "Copyright and takedown" };
@@ -34,8 +36,13 @@ export default function Copyright() {
         <p>
           A template (a pile published for other people to rank) shows the same covers and posters under the same rules, on its page and in the piles people save from it. Book covers still load from Hardcover, and posters from the cached copy.
         </p>
+        {SOURCE_IDS.includes("lastfm") && (
+          <p>
+            The names of artists, albums and tracks in a music library come from Last.fm: <Attribution source="lastfm" />. Its terms don&apos;t cover pictures, so SwipeSort asks for none and shows typeset covers.
+          </p>
+        )}
         <p>
-          Images in imported lists are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them, and a shared imported pile, or a template made from one, shows typeset covers instead.
+          Images in imported lists, listening histories included, are links that the person who imported the file chose. They load directly from the sites they point to, only for that person; SwipeSort neither copies nor publishes them, and a shared imported pile, or a template made from one, shows typeset covers instead.
         </p>
 
         <h2>Request a removal</h2>

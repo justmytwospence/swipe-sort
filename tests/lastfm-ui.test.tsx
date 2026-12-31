@@ -4,6 +4,8 @@
 import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Copyright from "@/app/copyright/page";
+import Privacy from "@/app/privacy/page";
 import { forgetMe, loadMe } from "@/client/library";
 import { templatesFor } from "@/domain/templates";
 import type { AnyPublicShelf, Clause } from "@/domain/types";
@@ -243,6 +245,18 @@ describe("sharing", () => {
     expect(href(document.body, "Airbag — Radiohead")).toBe("https://www.last.fm/music/Radiohead/_/Airbag");
     expect(href(document.body, "Powered by AudioScrobbler and Last.fm")).toBe("https://www.last.fm");
     expect(document.body.textContent).not.toContain("listener");
+  });
+});
+
+describe("Privacy and Copyright", () => {
+  it("say what is read and kept, with the credit", () => {
+    render(<Privacy />);
+    expect(screen.getByRole("heading", { name: "What we read from Last.fm" })).toBeTruthy();
+    expect(document.body.textContent).toContain("Without another sync they are deleted after a week.");
+    expect(href(document.body, "Powered by AudioScrobbler and Last.fm")).toBe("https://www.last.fm");
+    cleanup();
+    render(<Copyright />);
+    expect(href(document.body, "Powered by AudioScrobbler and Last.fm")).toBe("https://www.last.fm");
   });
 });
 
