@@ -48,7 +48,7 @@ async function lookUp(address: string): Promise<ParsedFeed> {
 }
 
 /** Called only for a feed you chose. A private address isn't even sent to our own server. */
-async function readRemote(url: string): Promise<ImportDocument> {
+async function readRemote(url: string): Promise<ImportDocument & { source: string }> {
   const problem = feedAddressProblem(url);
   if (problem) throw new ImportFileError(problem);
   const address = canonicalFeedUrl(url)!;
@@ -60,10 +60,24 @@ async function readRemote(url: string): Promise<ImportDocument> {
   }
 }
 
-/** Subscriptions whose items can be looked up: public ones, not read yet. */
+/** Feeds whose items can be looked up: those you added by address, then your public subscriptions. */
 function remotes(docs: ImportDocument[]) {
-  const have = new Set(feeds(docs).map((f) => f.source));
-  return opmls(docs).flatMap((o) => o.feeds).filter((f) => !f.facets.tokenized && !have.has(f.identity)).map((f) => ({ url: f.identity, label: f.name ?? "Untitled feed" }));
+  const read = new Map(feeds(docs).flatMap((f) => (f.source ? [[f.source, f] as const] : [])));
+  const listed = new Map(opmls(docs).flatMap((o) => o.feeds).filter((f) => !f.facets.tokenized).map((f) => [f.identity, f.name]));
+  const urls = [...[...read.keys()].filter((u) => !listed.has(u)), ...listed.keys()];
+  return urls.map((url) => ({ url, label: listed.get(url) ?? read.get(url)?.title ?? "Untitled feed", items: read.get(url)?.feed.items.length }));
+}
+
+/** Everything in your subscription lists is in one of these counts, so nothing goes missing quietly. */
+function subscriptionSummary(docs: ImportDocument[], failed: number): string | null {
+  const all = opmls(docs);
+  if (!all.length) return null;
+  const urls = all.flatMap((o) => o.feeds.map((f) => f.identity));
+  const listed = new Set(urls);
+  const n = (x: number) => x.toLocaleString();
+  const read = feeds(docs).filter((f) => f.source && listed.has(f.source)).length;
+  const twice = all.reduce((sum, o) => sum + o.duplicates, urls.length - listed.size);
+  return `${count(listed.size, "feed", "feeds")} listed, ${n(twice)} listed twice, ${n(all.reduce((sum, o) => sum + o.skipped, 0))} without a usable address, ${n(read)} read, ${n(failed)} failed.`;
 }
 
 const UNTITLED = "Your file has no title for this one. Give it a name.";
@@ -107,10 +121,8 @@ function subscriptions(docs: ImportDocument[], untitled: string): PreviewRow[] {
 
 function notesOf(docs: ImportDocument[]): string[] {
   const all = opmls(docs);
-  const lists = all.map((o) => o.feeds.length);
   const hidden = all.flatMap((o) => o.feeds).filter((f) => f.facets.tokenized).length;
   return [
-    ...all.map((o, i) => `${lists[i].toLocaleString()} ${lists[i] === 1 ? "feed" : "feeds"} read, ${o.duplicates} listed twice, ${o.skipped} without a usable address.`),
     ...(hidden ? [`${hidden} ${hidden === 1 ? "address looks" : "addresses look"} private to you. They stay on this device and can't be looked up.`] : []),
     ...all.flatMap((o) => o.warnings),
     ...feeds(docs).flatMap((f) => f.feed.warnings.map((w) => `${f.title ?? "Untitled feed"}: ${w}`)),
@@ -139,7 +151,7 @@ export const feedsAdapter: ImportAdapter = {
   ],
   detect: (headers) => detectSavedColumns(headers),
   readDocument: async (file) => (await readXmlFile(file)) ?? (fileKind(file.name) ? null : Promise.reject(new ImportFileError("Choose an .opml, .xml, .rss, .atom, .csv, .tsv or .xlsx file."))),
-  remote: { label: "Get articles", list: remotes, read: readRemote },
+  remote: { label: "Get articles", list: remotes, read: readRemote, summary: subscriptionSummary },
   parse(docs, selection) {
     const subs = subscriptions(docs, "Untitled feed");
     const kind = selection.choices.kind ?? (subs.length ? "feeds" : "articles");
@@ -197,7 +209,7 @@ export const podcastsAdapter: ImportAdapter = {
   ],
   detect: (headers) => detectListeningColumns(headers),
   readDocument: readXmlFile,
-  remote: { label: "Get episodes", list: remotes, read: readRemote },
+  remote: { label: "Get episodes", list: remotes, read: readRemote, summary: subscriptionSummary },
   parse(docs, selection) {
     const history: Listening[] = docs.flatMap((d) => (d.sheet && d.mapping.episode != null ? [listeningFromSheet(d.sheet, d.header, d.mapping as ListeningColumns)] : []));
     const heard = history.flatMap((h) => h.rows);

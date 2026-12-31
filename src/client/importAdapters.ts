@@ -93,7 +93,14 @@ export type ImportAdapter = {
   /** The file may list only the latest: an update keeps items that aren't in it, unless you say otherwise. */
   keepsMissing?: boolean;
   /** Things the files point to that SwipeSort's server can read, one at a time and only when asked. */
-  remote?: { label: string; list(docs: ImportDocument[]): { url: string; label: string }[]; read(url: string): Promise<ImportDocument> };
+  remote?: {
+    label: string;
+    /** `items` is how many it had, once read. */
+    list(docs: ImportDocument[]): { url: string; label: string; items?: number }[];
+    read(url: string): Promise<ImportDocument & { source: string }>;
+    /** What became of everything the files point to; null when they are no list. */
+    summary(docs: ImportDocument[], failed: number): string | null;
+  };
   parse(docs: ImportDocument[], selection: Selection): AdapterPreview;
 };
 

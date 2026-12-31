@@ -318,15 +318,21 @@
 }
 .im-remote {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   min-height: 44px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
 .im-remote > span {
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.im-remote > .ed-error {
+  flex: 1 0 100%;
 }
 form.im-file .input {
   flex: 1 1 220px;

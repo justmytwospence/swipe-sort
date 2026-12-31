@@ -5,6 +5,7 @@ import "fake-indexeddb/auto";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seasonOver } from "@/client/adapters/teams";
+import { forgetFeeds } from "@/client/feedCache";
 import { emptySelection, selectRows, type AdapterPreview } from "@/client/importAdapters";
 import { forgetImports, keepImport, keptImport, newSecret, rowKeys } from "@/client/importIdentity";
 import { describePlan, planRefresh } from "@/domain/importRefresh";
@@ -26,22 +27,32 @@ configure({ asyncUtilTimeout: 5000 });
 let sent: { url: string; body: unknown }[];
 let stored: { id: number; key: string | null; name: string; subtitle: string | null; image: null; removed: boolean }[];
 let historical: boolean;
+let adapter: string;
+/** What the server says about a feed's address: its text, or a status. */
+let feeds: Record<string, string | number>;
 beforeEach(async () => {
   sent = [];
   historical = false;
+  adapter = "teams";
+  feeds = {};
   await forgetImports();
+  await forgetFeeds();
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     if (init?.method !== "POST") {
       if (url.startsWith("/api/shelves/")) return json({ shelf: { name: "League", config: { importId: "imp" } } });
-      return json({ id: "imp", revision: 0, adapter: "teams", historical, keyed: stored.every((r) => r.key), rows: stored });
+      return json({ id: "imp", revision: 0, adapter, historical, keyed: stored.every((r) => r.key), rows: stored });
     }
     const body = JSON.parse(String(init.body));
     sent.push({ url, body });
+    if (url === "/api/feeds") {
+      const reply = feeds[body.url] ?? 422;
+      return typeof reply === "string" ? json({ text: reply, etag: '"v1"' }) : json({ error: "feed_unreachable", message: "That feed couldn't be read. Check its address." }, reply);
+    }
     if (url === "/api/imports") return json({ id: "pile" }, 201);
     if (url.endsWith("/refresh")) return json({ id: "pile", revision: 1, copies: ["copy"] });
-    const plan = planRefresh(stored, body.rows, body.links);
+    const plan = planRefresh(stored, body.rows, body.links, body.keepMissing, body.sameSource);
     return typeof plan === "string" ? json({ error: plan, message: "Nothing in this file matches this pile." }, 422) : json({ digest: "d", revision: 0, ...describePlan(plan), otherPiles: 0 });
   });
 });
@@ -225,6 +236,89 @@ describe("Update from file", () => {
     fireEvent.click(await screen.findByLabelText("This is a past season. Change it anyway"));
     fireEvent.click(screen.getByRole("button", { name: "Update pile" }));
     await waitFor(() => expect(last<RefreshRequest>().confirmHistorical).toBe(true));
+  });
+});
+
+describe("feeds from the web", () => {
+  const rss = (title: string, ...ids: number[]) => `<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>${title}</title>${ids.map((i) => `<item><guid isPermaLink="false">${i}</guid><title>${title} ${i}</title><link>https://pages.example/${i}</link><pubDate>Wed, 04 Mar 2026 10:00:00 GMT</pubDate></item>`).join("")}</channel></rss>`;
+  const outline = (title: string, url: string) => `<outline title="${title}" xmlUrl="${url}"/>`;
+  const OPML = `<opml version="2.0"><body><outline text="PRIVATEFOLDER">${outline("Alpha", "https://alpha.example/feed")}${outline("Beta", "https://beta.example/feed")}</outline>${outline("Beta too", "https://beta.example/feed")}${outline("Broken", "nope")}${outline("Mine", "https://mine.example/feed?token=s3cr3t")}</body></opml>`;
+  const web = () => screen.getByRole("region", { name: "From the web" });
+  const row = (label: string) => within(web()).getByText(label, { exact: false, selector: ".im-remote > span" }).closest("li")!;
+  const press = (name: string) => fireEvent.click(within(web()).getByRole("button", { name }));
+  const add = (url: string) => {
+    fireEvent.change(screen.getByLabelText("Feed address"), { target: { value: url } });
+    fireEvent.submit(screen.getByLabelText("Feed address").closest("form")!);
+  };
+  const upload = (text: string, name: string) => fireEvent.change(screen.getByLabelText("Choose files to import"), { target: { files: [new File([text], name)] } });
+
+  it("reads each feed when asked, says which one failed and lets you try that one again", async () => {
+    feeds = { "https://alpha.example/feed": rss("Alpha", 1, 2), "https://gamma.example/feed": rss("Gamma", 1) };
+    render(<ImportPile />);
+    fireEvent.click(screen.getByRole("button", { name: "Blogs and articles" }));
+    upload(OPML, "subs.opml");
+    await within(await screen.findByRole("region", { name: "From the web" })).findByText(/^3 feeds listed/);
+    expect(web().textContent).toContain("3 feeds listed, 1 listed twice, 1 without a usable address, 0 read, 0 failed.");
+    expect(within(web()).queryByText("Mine")).toBeNull();
+    expect(sent).toEqual([]);
+
+    // Both at once: the one that fails holds nothing up.
+    press("Get articles of Beta");
+    press("Get articles of Alpha");
+    await waitFor(() => expect(row("Alpha").textContent).toBe("Alpha 2 itemsRefresh"));
+    expect((await within(row("Beta")).findByRole("alert")).textContent).toContain("couldn't be read");
+    expect(within(row("Alpha")).queryByRole("alert")).toBeNull();
+    expect(web().textContent).toContain("1 read, 1 failed.");
+    feeds["https://beta.example/feed"] = rss("Beta", 1);
+    press("Retry Beta");
+    await waitFor(() => expect(row("Beta").textContent).toBe("Beta 1 itemRefresh"));
+    expect(web().textContent).toContain("2 read, 0 failed.");
+
+    // By address, twice: one feed. And again from its row, with more in it.
+    add("https://gamma.example/feed");
+    await waitFor(() => expect(row("Gamma").textContent).toBe("Gamma 1 itemRefresh"));
+    add("HTTPS://gamma.example/feed#top");
+    await waitFor(() => expect((screen.getByLabelText("Feed address") as HTMLInputElement).value).toBe(""));
+    feeds["https://alpha.example/feed"] = rss("Alpha", 2, 3, 4);
+    press("Refresh Alpha");
+    await waitFor(() => expect(row("Alpha").textContent).toBe("Alpha 3 itemsRefresh"));
+    expect(screen.getAllByRole("button", { name: /^Remove / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Remove subs", "Remove Alpha", "Remove Beta", "Remove Gamma"]);
+    add("https://private.example/feed?token=s3cr3t");
+    expect((await within(web()).findByRole("alert")).textContent).toContain("looks private to you");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Articles (5)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
+    await waitFor(() => expect(sent.at(-1)!.url).toBe("/api/imports"));
+    const body = last<ImportRequest>();
+    expect(body.rows[0]).toEqual({ name: "Alpha 2", subtitle: "Alpha · Mar 4, 2026", details: { originalUrl: "https://pages.example/2" }, key: expect.any(String) });
+    expect(JSON.stringify(body)).not.toMatch(/(alpha|beta|gamma|mine)\.example|FOLDER/);
+    expect(JSON.stringify(sent)).not.toMatch(/s3cr3t|FOLDER/);
+    await waitFor(async () => expect((await keptImport("me", body.importId))?.selection.sources).toEqual(["https://alpha.example/feed", "https://beta.example/feed", "https://gamma.example/feed"]));
+  });
+
+  it("adds to a pile whose feed has nothing left in common with it", async () => {
+    adapter = "feeds";
+    const secret = (await newSecret())!;
+    stored = [{ id: 1, key: (await rowKeys(secret, ["item:old"]))[0], name: "Old", subtitle: "Alpha", image: null, removed: false }];
+    await keepImport("me", "imp", { secret, selection: { ...emptySelection(), sources: ["https://alpha.example/feed"] } });
+    feeds = { "https://alpha.example/feed": rss("Alpha", 8, 9), "https://beta.example/feed": rss("Beta", 1, 2) };
+    render(<UpdateImport id="pile" />);
+    await screen.findByText("League");
+    add("https://beta.example/feed");
+    fireEvent.click(await screen.findByRole("button", { name: "See what changes" }));
+    // Another feed is as wrong a file as it ever was.
+    await screen.findByRole("button", { name: "Match them by hand" });
+    expect(last<RefreshRequest>().sameSource).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Beta" }));
+    add("https://alpha.example/feed");
+    await screen.findByRole("button", { name: "Refresh Alpha" });
+    fireEvent.click(await screen.findByRole("button", { name: "See what changes" }));
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    expect(changes.textContent).toContain("Added 2");
+    fireEvent.click(within(changes).getByRole("button", { name: "Update pile" }));
+    await waitFor(() => expect(sent.at(-1)!.url).toMatch(/refresh$/));
+    expect(last<RefreshRequest>()).toMatchObject({ keepMissing: true, sameSource: true });
+    expect(JSON.stringify(last())).not.toContain("alpha.example");
   });
 });
 
