@@ -37,6 +37,21 @@ describe("RSS", () => {
     expect(JSON.stringify(feed)).not.toMatch(/SECRET/);
   });
 
+  it("takes art that anyone can load, the show's and an episode's own", () => {
+    const art = (url: string) => `<itunes:image href="${url}"/>`;
+    const plain = (url: string) => `<image><title>x</title><url>${url}</url></image>`;
+    const of = (head: string, ep = "") => {
+      const feed = parseFeed(rss(item(`<guid>1</guid>${ep}`), `<title>Show</title>${head}`), null);
+      return [feed.image, feed.items[0].facets.image];
+    };
+    const path = "https://cdn.example.com/0b1c2d3e-0b1c-2d3e-4f50-0b1c2d3e4f50/art.jpg";
+    expect(of(art(`${path}?w=3000`) + plain("https://cdn.example.com/b.png"), art("https://cdn.example.com/e.jpg"))).toEqual([`${path}?w=3000`, "https://cdn.example.com/e.jpg"]);
+    expect(of(plain("https://cdn.example.com/b.png"))).toEqual(["https://cdn.example.com/b.png", undefined]);
+    // Not over http, not relative, and not what a parameter makes one listener's.
+    expect(of(art("http://cdn.example.com/a.jpg") + plain("https://cdn.example.com/b.png"), art("/e.jpg"))).toEqual(["https://cdn.example.com/b.png", undefined]);
+    expect(of(art("https://cdn.example.com/a.jpg?token-hash=abc"), art("https://u:p@cdn.example.com/a.jpg"))).toEqual([undefined, undefined]);
+  });
+
   it("scopes a reused GUID to its feed", () => {
     const xml = rss(item("<title>Trailer</title><guid>1</guid>"));
     const a = parseFeed(xml, "https://a.example.com/feed").items[0];

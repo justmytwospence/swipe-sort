@@ -4,7 +4,7 @@ import { feedsAdapter, podcastsAdapter } from "@/client/adapters/feeds";
 import { parseFeed } from "@/client/feed-xml";
 import { emptySelection, keptSelection, readDocument, type AdapterPreview, type ImportDocument } from "@/client/importAdapters";
 import { pileOf, readRows } from "./adapter-support";
-import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
+import { call, freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
 const TOKEN = "https://private.example/feed?token=s3cr3tT0k3n";
 const opml = (extra = "") =>
@@ -165,6 +165,39 @@ describe("feeds and podcasts", () => {
     `<rss version="2.0" ${ITUNES}><channel><title>${title}</title>${art ? `<itunes:image href="${art}"/>` : ""}${items.map(([id, t, d, s, a]) => `<item><guid isPermaLink="false">${id}</guid><title>${t}</title><pubDate>${new Date(d).toUTCString()}</pubDate>${s ? `<itunes:duration>${s}</itunes:duration>` : ""}${a ? `<itunes:image href="${a}"/>` : ""}</item>`).join("")}</channel></rss>`;
   const listen = async (...rows: string[]) => readDocument(podcastsAdapter, new File([`Podcast,Episode,Status,Date,Duration\n${rows.join("\n")}\n`], "history.csv"));
   const pods = (docs: ImportDocument[], kind: "shows" | "episodes") => podcastsAdapter.parse(docs, { ...emptySelection(), choices: { kind } });
+
+  it("gives a show its art once its feed is read, and stays the show your list named", async () => {
+    const list = await readDocument(podcastsAdapter, opml());
+    const before = pods([list], "shows").rows;
+    expect(before.every((r) => r.imageUrl == null)).toBe(true);
+    const read = webDoc("https://alpha.example/feed", show("The Alpha Show", "https://cdn.example/alpha.jpg"));
+    const after = pods([list, read], "shows").rows;
+    expect(after.map((r) => [r.identity, r.name, r.imageUrl])).toEqual(before.map((r) => [r.identity, r.name, r.name === "Alpha" ? "https://cdn.example/alpha.jpg" : undefined]));
+    // One you only read is known by its title, and two of a title share no art.
+    const alone = pods([webDoc("https://c.example/feed", show("Gamma", "https://cdn.example/c.jpg")), webDoc("https://d.example/feed", show("Delta", "https://cdn.example/d.jpg")), webDoc("https://e.example/feed", show("Delta", "https://cdn.example/e.jpg"))], "shows").rows;
+    expect(alone.map((r) => [r.identity, r.imageUrl])).toEqual([["show:gamma", "https://cdn.example/c.jpg"], ["show:delta", undefined]]);
+  });
+
+  it("shows an episode's art, date and length, and never when you listened", async () => {
+    const feed = webDoc("https://alpha.example/feed", show("Alpha", "https://cdn.example/alpha.jpg", ["1", "One", "2026-03-04", 2520, "https://cdn.example/one.jpg"], ["2", "Two", "2026-03-05"], ["3", "Three", "2026-03-06", 20]));
+    const { rows } = pods([feed, await listen("Alpha,Two,played,2031-12-30,1:01:00", "Alpha,Gone,,2031-12-31,600", "Other,Else,,2031-12-31,")], "episodes");
+    expect(rows.map((r) => [r.name, r.subtitle, r.imageUrl])).toEqual([
+      ["One", "Alpha · Mar 4, 2026 · 42 min", "https://cdn.example/one.jpg"],
+      ["Two", "Alpha · Mar 5, 2026 · 61 min", "https://cdn.example/alpha.jpg"],
+      ["Three", "Alpha · Mar 6, 2026 · 1 min", "https://cdn.example/alpha.jpg"],
+      ["Gone", "Alpha · 10 min", "https://cdn.example/alpha.jpg"],
+      ["Else", "Other", undefined],
+    ]);
+    expect(rows.map((r) => [r.facets.status, r.facets.listened])).toEqual([["unknown", null], ["played", "2031-12-30"], ["unknown", null], ["unknown", "2031-12-31"], ["unknown", "2031-12-31"]]);
+    const pile = pileOf(session, "podcasts");
+    await pile.create(rows);
+    expect(pile.sent.join()).not.toMatch(/2031|alpha\.example|played/);
+    const items = (await pile.get()).items as { title: string; image: { url: string } | null }[];
+    expect(items.find((i) => i.title === "One")!.image!.url).toBe("https://cdn.example/one.jpg");
+    const share = await call("POST", `/api/shelves/${pile.id()}/share/preview`, { session, body: { title: "T", showQuestion: false, scope: { kind: "tiers" }, includeNonPublic: false } });
+    expect(share.status).toBe(200);
+    expect(JSON.stringify(share.body)).not.toContain("cdn.example");
+  });
 
   it("matches your listening only to the one episode it can mean", async () => {
     const reruns = webDoc("https://alpha.example/feed", show("Alpha", null, ["1", "Best of", "2024-01-01"], ["2", "Best of", "2025-01-01"], ["3", "Café", "2025-02-01"], ["4", "Once", "2025-03-01"]));

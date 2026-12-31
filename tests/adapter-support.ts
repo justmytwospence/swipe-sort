@@ -36,6 +36,7 @@ export function pileOf(session: string, adapter: string) {
   return {
     sent,
     get,
+    id: () => pile,
     async create(rows: PreviewRow[]) {
       pile = (await post("/api/imports", { importId, name: "Pile", question: "Which?", adapter, rows: await body(rows) })).id;
     },

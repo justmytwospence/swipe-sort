@@ -2,8 +2,8 @@
 // enclosures. Errors and warnings carry counts, never values from the file.
 
 import { ImportFileError } from "@/client/import";
-import { canonicalFeedUrl, durationSeconds, feedDate, safeText, type FeedEntry } from "@/domain/feed";
-import { IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS } from "@/domain/import";
+import { canonicalFeedUrl, durationSeconds, feedDate, hasFeedToken, safeText, type FeedEntry } from "@/domain/feed";
+import { IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, importImageUrl } from "@/domain/import";
 
 const MAX_DEPTH = 64;
 const ATOM = "http://www.w3.org/2005/atom";
@@ -68,10 +68,19 @@ const atomLink = (el: Element, rel: string) => {
   return (links.find((l) => l.getAttribute("type") === "text/html") ?? links[0])?.getAttribute("href") ?? "";
 };
 
+/** Art anyone can load over https. Its path may look random, but parameters like a token may be one listener's. */
+function imageOf(el: Element, ...more: string[]): { image?: string } {
+  for (const raw of [kids(el, "image", ITUNES)[0]?.getAttribute("href"), ...more]) {
+    const image = importImageUrl(raw);
+    if (image && !hasFeedToken(`https://image.example/${new URL(image).search}`)) return { image };
+  }
+  return {};
+}
+
 /** `updated`: the feed says only when it last changed, not when it was published. */
-export type FeedItem = FeedEntry<{ date: string | null; updated?: true; link: string | null; duration: number | null }>;
+export type FeedItem = FeedEntry<{ date: string | null; updated?: true; link: string | null; duration: number | null; image?: string }>;
 /** `scope` is what item ids belong to: the feed's address, or what it says about itself. */
-export type ParsedFeed = { scope: string; title: string | null; items: FeedItem[]; duplicates: number; skipped: number; warnings: string[] };
+export type ParsedFeed = { scope: string; title: string | null; image?: string; items: FeedItem[]; duplicates: number; skipped: number; warnings: string[] };
 
 /** A feed's items. `name` is the item title and `subtitle` its author. */
 export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
@@ -121,6 +130,7 @@ export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
         ...(updated ? { updated: true as const } : {}),
         link,
         duration: durationSeconds(value(el, "duration", ITUNES)) || null,
+        ...imageOf(el),
       },
     });
   }
@@ -132,5 +142,6 @@ export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
   if (conflicts) warnings.push(`Repeats with a different title, only the first kept: ${conflicts}`);
   if (untitled) warnings.push(`Items without a usable title: ${untitled}`);
   if (unscoped) warnings.push("The feed doesn't give its address, so item ids may match items from other feeds.");
-  return { scope, title: titleOf(head, ns), items: list, duplicates, skipped, warnings };
+  const picture = kids(head, "image")[0];
+  return { scope, title: titleOf(head, ns), ...imageOf(head, picture ? value(picture, "url") : ""), items: list, duplicates, skipped, warnings };
 }
