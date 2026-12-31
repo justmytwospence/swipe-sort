@@ -76,7 +76,7 @@ export default function Privacy() {
 
         <h2>Imported files</h2>
         <p>
-          When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images.
+          When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images. An article&apos;s link to the original is kept with it too, for you alone.
         </p>
         <p>
           A listening history, such as the one Spotify lets you download, is added up in your browser. Only the names of the albums, tracks or artists you rank are sent, with a cover link if you map one: not what you played when, how often, or anything else in those files.

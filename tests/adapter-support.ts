@@ -47,7 +47,7 @@ export function pileOf(session: string, adapter: string) {
       return [a, b].map((k: string) => s.entities.find((e: { key: string }) => e.key === k).name as string);
     },
     /** Returns the preview that was applied. */
-    async update(rows: PreviewRow[], o: { keepMissing?: boolean } = {}) {
+    async update(rows: PreviewRow[], o: { keepMissing?: boolean; sameSource?: boolean } = {}) {
       const b = { pile, rows: await body(rows), ...o };
       const preview = await post(`/api/imports/${importId}/preview`, b);
       await post(`/api/imports/${importId}/refresh`, { ...b, digest: preview.digest, requestId: randomUUID() });

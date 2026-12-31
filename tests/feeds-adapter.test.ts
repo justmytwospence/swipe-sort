@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { feedsAdapter, podcastsAdapter } from "@/client/adapters/feeds";
 import { parseFeed } from "@/client/feed-xml";
-import { emptySelection, readDocument, type ImportDocument } from "@/client/importAdapters";
+import { emptySelection, keptSelection, readDocument, type AdapterPreview, type ImportDocument } from "@/client/importAdapters";
 import { pileOf, readRows } from "./adapter-support";
 import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
@@ -13,6 +13,10 @@ const opml = (extra = "") =>
     "subs.opml",
   );
 const rss = (title: string, items: [id: string, title: string, day: string][]) => `<rss version="2.0"><channel><title>${title}</title><link>https://${title.toLowerCase()}.example/</link>${items.map(([id, t, d]) => `<item><guid isPermaLink="false">${id}</guid><title>${t}</title><link>https://x.example/${id}</link><pubDate>${new Date(d).toUTCString()}</pubDate><enclosure url="https://x.example/AUDIO.mp3" length="1" type="audio/mpeg"/></item>`).join("")}</channel></rss>`;
+const webDoc = (url: string, text: string): ImportDocument => {
+  const feed = parseFeed(text, url);
+  return { name: feed.title ?? "", sheet: null, header: false, mapping: {}, data: { feed, url } };
+};
 const feedFile = (title: string, items: Parameters<typeof rss>[1]) => new File([rss(title, items)], `${title}.xml`);
 
 describe("feeds and podcasts", () => {
@@ -43,7 +47,7 @@ describe("feeds and podcasts", () => {
     const old = feedFile("Alpha", [["1", "One", "2026-01-01"], ["2", "Two", "2026-02-01"]]);
     const { rows, preview } = await readRows("feeds", [old]);
     expect(preview.choices[0].value).toBe("articles");
-    expect(rows.map((r) => [r.name, r.subtitle])).toEqual([["One", "Alpha"], ["Two", "Alpha"]]);
+    expect(rows.map((r) => [r.name, r.subtitle])).toEqual([["One", "Alpha · Jan 1, 2026"], ["Two", "Alpha · Feb 1, 2026"]]);
     const pile = pileOf(session, "feeds");
     await pile.create(rows);
     await pile.judge();
@@ -52,13 +56,47 @@ describe("feeds and podcasts", () => {
     expect((await pile.names()).sort()).toEqual(["One", "Three", "Two"]);
     expect((await pile.get()).events).toHaveLength(1);
     // Without it, what isn't in the file goes.
-    expect((await pile.update(latest)).removed).toEqual([{ name: "One", subtitle: "Alpha" }]);
-    expect(pile.sent.join()).not.toMatch(/AUDIO|https?:/);
+    expect((await pile.update(latest)).removed).toEqual([{ name: "One", subtitle: "Alpha · Jan 1, 2026" }]);
+    // The links to the originals go along, for you alone; the feed's own address doesn't.
+    expect((await pile.get()).items.map((i: { originalUrl?: string }) => i.originalUrl).sort()).toEqual(["https://x.example/1", "https://x.example/2", "https://x.example/3"]);
+    expect(pile.sent.join()).not.toMatch(/AUDIO|alpha\.example/);
+  });
+
+  it("shows who wrote an article and when, and links only to a page anyone can open", () => {
+    const entry = (id: string, inner: string) => `<entry><id>${id}</id><title>${id}</title>${inner}</entry>`;
+    const link = (href: string) => `<link href="${href.replace(/&/g, "&amp;")}"/>`;
+    const text = `<feed xmlns="http://www.w3.org/2005/Atom"><title>${"Long ".repeat(37)}</title><author><name>Jane</name></author>${entry("a", `<published>2026-03-04T23:30:00Z</published>${link("https://x.example/a?utm_source=rss&id=1")}`)}${entry("b", `<updated>2026-03-04T00:00:00Z</updated>${link("https://x.example/b?token=abc")}`)}</feed>`;
+    const { rows } = feedsAdapter.parse([webDoc("https://long.example/feed", text)], emptySelection());
+    expect(rows[0].subtitle).toMatch(/^Long Long .* · Mar 4, 2026$/);
+    expect(rows[0].subtitle!.length).toBeLessThanOrEqual(200);
+    expect(rows[0].details).toEqual({ originalUrl: "https://x.example/a?id=1" });
+    // When it last changed isn't when it was published; the filter still has it.
+    expect(rows[1].subtitle).toMatch(/ · Jane$/);
+    expect([rows[1].facets.date, rows[1].details]).toEqual(["2026-03-04", undefined]);
+  });
+
+  it("adds to the pile of a feed that has moved on completely, and of no other", async () => {
+    const at = (title: string, ...items: [string, string, string][]) => feedsAdapter.parse([webDoc(`https://${title.toLowerCase()}.example/feed`, rss(title, items))], emptySelection());
+    const first = at("Alpha", ["1", "One", "2026-01-01"], ["2", "Two", "2026-02-01"]);
+    expect(first.sources).toEqual(["https://alpha.example/feed"]);
+    const kept = keptSelection(emptySelection(), first);
+    const pile = pileOf(session, "feeds");
+    await pile.create(first.rows);
+    await pile.judge();
+    const next = at("Alpha", ["8", "Eight", "2026-08-01"], ["9", "Nine", "2026-09-01"]);
+    const known = (p: AdapterPreview) => p.sources!.some((s) => kept.sources!.includes(s));
+    expect([known(next), known(at("Beta", ["1", "One", "2026-01-01"]))]).toEqual([true, false]);
+    expect(await pile.update(next.rows, { keepMissing: true, sameSource: true })).toMatchObject({ added: [{ name: "Eight" }, { name: "Nine" }], removed: [], unchanged: 0 });
+    expect((await pile.names()).sort()).toEqual(["Eight", "Nine", "One", "Two"]);
+    expect((await pile.get()).events).toHaveLength(1);
+    expect(pile.sent.join()).not.toContain("alpha.example");
+    // Ranking the feeds themselves says nothing about which feed was read.
+    expect(feedsAdapter.parse([webDoc("https://alpha.example/feed", rss("Alpha", []))], { ...emptySelection(), choices: { kind: "feeds" } }).sources).toBeUndefined();
   });
 
   it("never uses a file name for a feed without a title", async () => {
     const { rows } = await readRows("feeds", [new File([rss("site.example", [["1", "One", "2026-01-01"], ["2", "Two", "2026-02-01"]])], "home-secret.xml")]);
-    expect(rows.map((r) => [r.name, r.subtitle])).toEqual([["One", null], ["Two", null]]);
+    expect(rows.map((r) => [r.name, r.subtitle])).toEqual([["One", "Jan 1, 2026"], ["Two", "Feb 1, 2026"]]);
   });
 
   it("ranks shows from subscriptions alone, claiming nothing about listening", async () => {
@@ -84,7 +122,7 @@ describe("feeds and podcasts", () => {
 
   it("gives the same episode the same identity whether its feed was looked up again or not", () => {
     const url = "https://alpha.example/feed";
-    const doc = (items: Parameters<typeof rss>[1]): ImportDocument => ({ name: "Alpha", sheet: null, header: false, mapping: {}, data: { feed: parseFeed(rss("Alpha", items), url), url } });
+    const doc = (items: Parameters<typeof rss>[1]) => webDoc(url, rss("Alpha", items));
     const ids = (d: ImportDocument) => podcastsAdapter.parse([d], { ...emptySelection(), choices: { kind: "episodes" } }).rows.map((r) => r.identity);
     expect(ids(doc([["2", "Two (fixed title)", "2026-02-01"]]))[0]).toBe(ids(doc([["1", "One", "2026-01-01"], ["2", "Two", "2026-02-01"]]))[1]);
   });

@@ -68,8 +68,10 @@ const atomLink = (el: Element, rel: string) => {
   return (links.find((l) => l.getAttribute("type") === "text/html") ?? links[0])?.getAttribute("href") ?? "";
 };
 
-export type FeedItem = FeedEntry<{ date: string | null; link: string | null; duration: number | null }>;
-export type ParsedFeed = { title: string | null; items: FeedItem[]; duplicates: number; skipped: number; warnings: string[] };
+/** `updated`: the feed says only when it last changed, not when it was published. */
+export type FeedItem = FeedEntry<{ date: string | null; updated?: true; link: string | null; duration: number | null }>;
+/** `scope` is what item ids belong to: the feed's address, or what it says about itself. */
+export type ParsedFeed = { scope: string; title: string | null; items: FeedItem[]; duplicates: number; skipped: number; warnings: string[] };
 
 /** A feed's items. `name` is the item title and `subtitle` its author. */
 export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
@@ -108,12 +110,15 @@ export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
       continue;
     }
     if (id && !scope) unscoped = true;
+    const published = atom ? value(el, "published", ATOM) : value(el, "pubDate") || value(el, "date", DC);
+    const updated = !published && atom ? value(el, "updated", ATOM) : "";
     items.set(identity, {
       identity,
       name,
       subtitle: authorOf(el, atom) ?? feedAuthor,
       facets: {
-        date: feedDate(atom ? value(el, "published", ATOM) || value(el, "updated", ATOM) : value(el, "pubDate") || value(el, "date", DC)),
+        date: feedDate(published || updated),
+        ...(updated ? { updated: true as const } : {}),
         link,
         duration: durationSeconds(value(el, "duration", ITUNES)) || null,
       },
@@ -127,5 +132,5 @@ export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
   if (conflicts) warnings.push(`Repeats with a different title, only the first kept: ${conflicts}`);
   if (untitled) warnings.push(`Items without a usable title: ${untitled}`);
   if (unscoped) warnings.push("The feed doesn't give its address, so item ids may match items from other feeds.");
-  return { title: titleOf(head, ns), items: list, duplicates, skipped, warnings };
+  return { scope, title: titleOf(head, ns), items: list, duplicates, skipped, warnings };
 }

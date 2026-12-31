@@ -52,6 +52,7 @@ describe("feed values", () => {
   it("reads unambiguous dates and durations", () => {
     expect(feedDate("Tue, 05 Mar 2024 10:00:00 GMT")).toBe("2024-03-05T10:00:00.000Z");
     expect(feedDate("2024-03-05")).toBe("2024-03-05T00:00:00.000Z");
+    expect([feedDate("Mar 5, 2024"), feedDate("5 March 2024")]).toEqual(["2024-03-05T00:00:00.000Z", "2024-03-05T00:00:00.000Z"]);
     expect(feedDate("03/05/2024")).toBeNull();
     expect(feedDate("yesterday")).toBeNull();
     expect(durationSeconds("754")).toBe(754);

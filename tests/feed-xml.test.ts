@@ -20,6 +20,7 @@ describe("RSS", () => {
       "https://example.com/feed",
     );
     expect(feed).toEqual({
+      scope: "https://example.com/feed",
       title: "Show",
       items: [
         {
@@ -96,7 +97,7 @@ describe("Atom", () => {
         subtitle: "Jane",
         facets: { date: "2024-01-02T02:04:05.000Z", link: "https://blog.example.com/posts/1", duration: null },
       },
-      { identity: JSON.stringify(["https://blog.example.com/atom.xml", "urn:2"]), name: "Second", subtitle: "Feed Author", facets: { date: "2024-02-01T00:00:00.000Z", link: null, duration: null } },
+      { identity: JSON.stringify(["https://blog.example.com/atom.xml", "urn:2"]), name: "Second", subtitle: "Feed Author", facets: { date: "2024-02-01T00:00:00.000Z", updated: true, link: null, duration: null } },
     ]);
     expect(JSON.stringify(feed)).not.toMatch(/SECRET/);
   });
