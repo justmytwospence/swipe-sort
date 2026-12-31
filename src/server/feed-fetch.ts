@@ -8,10 +8,13 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
-import { canonicalFeedUrl, feedAddressProblem } from "@/domain/feed";
+import { canonicalFeedUrl, feedAddressProblem, withoutProse } from "@/domain/feed";
 import { HttpError } from "./http";
 
-export const FEED_MAX_BYTES = 5 * 1024 * 1024;
+/** Long-running podcasts carry megabytes of show notes, dropped before the answer is sent. */
+export const FEED_MAX_BYTES = 20 * 1024 * 1024;
+/** Vercel refuses a longer answer (4.5 MB). */
+export const FEED_MAX_ANSWER = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 10_000;
 
@@ -96,7 +99,7 @@ async function readBody(res: IncomingMessage): Promise<Buffer> {
     throw (e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" ? tooLarge() : unreachable();
   }
 }
-const tooLarge = () => refused("That feed is larger than 5 MB.");
+const tooLarge = () => refused("That feed is too large to read here.");
 
 function decode(body: Buffer, type: string): string {
   const named = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /^\s*<\?xml[^>]*encoding=["']([\w-]+)["']/i.exec(body.subarray(0, 200).toString("latin1"))?.[1] ?? "utf-8";
@@ -150,7 +153,8 @@ export async function fetchFeed(raw: string, since: FeedValidators | null = null
         res.destroy();
         throw tooLarge();
       }
-      const text = decode(await readBody(res), res.headers["content-type"] ?? "");
+      const text = withoutProse(decode(await readBody(res), res.headers["content-type"] ?? ""));
+      if (Buffer.byteLength(JSON.stringify(text)) > FEED_MAX_ANSWER) throw tooLarge();
       return { text, etag: validator(res.headers.etag), lastModified: validator(res.headers["last-modified"]), ...(url.href === start ? {} : { url: url.href }) };
     }
     throw unreachable();

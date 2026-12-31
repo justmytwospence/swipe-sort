@@ -2,7 +2,7 @@
 // enclosures. Errors and warnings carry counts, never values from the file.
 
 import { ImportFileError } from "@/client/import";
-import { canonicalFeedUrl, durationSeconds, feedDate, hasFeedToken, safeText, type FeedEntry } from "@/domain/feed";
+import { canonicalFeedUrl, durationSeconds, feedDate, hasFeedToken, safeText, withoutProse, type FeedEntry } from "@/domain/feed";
 import { IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, importImageUrl } from "@/domain/import";
 
 const MAX_DEPTH = 64;
@@ -84,7 +84,7 @@ export type ParsedFeed = { scope: string; title: string | null; image?: string; 
 
 /** A feed's items. `name` is the item title and `subtitle` its author. */
 export function parseFeed(text: string, feedUrl: string | null): ParsedFeed {
-  const root = readXml(text);
+  const root = readXml(withoutProse(text));
   const atom = root.localName === "feed" && root.namespaceURI?.toLowerCase() === ATOM;
   const head = atom ? root : root.localName === "rss" ? kids(root, "channel")[0] : undefined;
   if (!head) throw new ImportFileError("This isn't an RSS 2.0 or Atom feed.");

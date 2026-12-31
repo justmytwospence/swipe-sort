@@ -101,9 +101,16 @@ describe("fetchFeed", () => {
   it("limits the size, packed or not", async () => {
     const big = Buffer.alloc(FEED_MAX_BYTES + 1, 32);
     const { n } = net({ "https://a.example/": { body: big }, "https://b.example/": { body: gzipSync(big), headers: { "content-encoding": "gzip" } }, "https://c.example/": { body: gzipSync("<rss>é</rss>"), headers: { "content-encoding": "gzip" } }, "https://d.example/": { body: Buffer.from([0x3c, 0xe9, 0x3e]), headers: { "content-type": "text/xml; charset=iso-8859-1" } } });
-    for (const url of ["https://a.example/", "https://b.example/"]) expect((await refusal(fetchFeed(url, null, n)))?.message).toBe("That feed is larger than 5 MB.");
+    for (const url of ["https://a.example/", "https://b.example/"]) expect((await refusal(fetchFeed(url, null, n)))?.message).toBe("That feed is too large to read here.");
     expect((await fetchFeed("https://c.example/", null, n)).text).toBe("<rss>é</rss>");
     expect((await fetchFeed("https://d.example/", null, n)).text).toBe("<é>");
+  });
+
+  it("reads a podcast whose weight is its show notes, and refuses an answer too long to send", async () => {
+    const item = (body: string) => `<item><title>One</title><description><![CDATA[${body}</description>]]></description><content:encoded>${"x".repeat(2000)}</content:encoded></item>`;
+    const { n } = net({ "https://a.example/": { body: `<rss>${item("<p>notes</p>".repeat(900_000))}</rss>` }, "https://b.example/": { body: `<rss>${"<title>t</title>".repeat(300_000)}</rss>` } });
+    expect((await fetchFeed("https://a.example/", null, n)).text).toBe("<rss><item><title>One</title><description></description><content:encoded></content:encoded></item></rss>");
+    expect((await refusal(fetchFeed("https://b.example/", null, n)))?.code).toBe("feed_refused");
   });
 
   it("really connects by address, and gives up in time", async () => {
