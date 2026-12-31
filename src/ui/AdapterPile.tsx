@@ -77,7 +77,7 @@ export function AdapterPile({ adapter, name, setName }: { adapter: ImportAdapter
               <span>Question</span>
               <input className="input" aria-label="Question" maxLength={160} value={question} onChange={(e) => setAsked(e.target.value)} />
             </label>
-            <p className="im-privacy">The pile is private to your account. Only the names and subtitles above are sent{flow.rows.some((r) => r.details) && ", any links and outlines (which only you see)"}{flow.rows.some((r) => r.imageUrl) && ", the image links"}, with a code that lets this device recognize the same items in a newer file.</p>
+            <p className="im-privacy">The pile is private to your account. Only the names and subtitles above are sent, with {flow.rows.some((r) => r.imageUrl) && "their image links, "}{flow.rows.some((r) => r.details) && "any links and outlines (which only you see), "}{flow.rows.some((r) => r.imageUrl || r.details) && "and "}a code that lets this device recognize the same items in a newer file.</p>
           </section>
           <div className="im-actions">
             {(problem || error) && (
