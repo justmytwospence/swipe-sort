@@ -2,7 +2,7 @@
 // GPX parsing: what is planned or recorded, what gets measured, and what is refused.
 import { describe, expect, it } from "vitest";
 import { ImportFileError } from "@/client/import";
-import { GPX_MAX_BYTES, parseGpx } from "@/client/gpx";
+import { GPX_MAX_BYTES, parseGpx, readGpx } from "@/client/gpx";
 
 type P = { lat: number; lon: number; ele?: number | string; time?: string };
 const pt = (tag: string) => (p: P) => `<${tag} lat="${p.lat}" lon="${p.lon}">${p.ele == null ? "" : `<ele>${p.ele}</ele>`}${p.time ? `<time>${p.time}</time>` : ""}</${tag}>`;
@@ -90,6 +90,15 @@ describe("GPX files", () => {
       expect(e).toBeInstanceOf(ImportFileError);
       expect(e.message).not.toContain(secret);
     }
+  });
+
+  it("digests the identity it hands on", async () => {
+    const text = gpx(trk("A", line(4, (i) => ({ time: at(i) }))) + rte("B", line(4)));
+    const [a, b] = (await readGpx(text)).entries;
+    expect([a.identity, b.identity]).toEqual([expect.stringMatching(/^gps:[0-9a-f]{64}$/), expect.stringMatching(/^gps:[0-9a-f]{64}$/)]);
+    expect(a.identity).not.toBe(b.identity);
+    expect((await readGpx(text)).entries[0].identity).toBe(a.identity);
+    expect(a.segments).toEqual(parseGpx(text).entries[0].segments);
   });
 
   it("gives the same identity on every read, whatever the name", () => {

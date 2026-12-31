@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
+import { keptSelection, type Selection } from "@/client/importAdapters";
 import { pileOf, readRows } from "./adapter-support";
 import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
@@ -51,6 +52,11 @@ describe("trails and hikes", () => {
     expect(await pile.update(b.rows)).toMatchObject({ added: [], removed: [], unchanged: 2 });
     expect((await pile.get()).events).toHaveLength(1);
     for (const secret of ["40.1", "105.4", "2026-0", "T15:", "home-address"]) expect(pile.sent.join()).not.toContain(secret);
+  });
+
+  it("forgets routes kept before identities were digests", () => {
+    const old: Selection = { choices: {}, filters: {}, merges: [JSON.stringify(["gps:planned:abc,def", "gps:recorded:abc,def,g"]), JSON.stringify(["gps:00ff"])], edits: { "trail:gps:planned:abc,def": { name: "A" }, "trail:text:[]": { name: "B" } }, left: ["hike:gps:unknown:abc,def", "trail:gps:00ff"] };
+    expect(keptSelection(old, null)).toEqual({ choices: {}, filters: {}, merges: [JSON.stringify(["gps:00ff"])], edits: { "trail:text:[]": { name: "B" } }, left: ["trail:gps:00ff"] });
   });
 
   it("ranks a list with no tracks at all", async () => {

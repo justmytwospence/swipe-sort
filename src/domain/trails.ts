@@ -1,7 +1,7 @@
 // Trails and hikes from GPS files and mapped sheets: collapse repeated outings, suggest which entries
 // are the same trail, and build one entry per trail or per outing. Everything here runs in the
-// browser. Coordinates, timestamps and dates are private: they stay in `TrailInput`, `identity` and
-// `facets.date`, and never reach a name, a subtitle or a warning.
+// browser. Coordinates, timestamps and dates are private: they stay in `TrailInput` and `facets.date`,
+// and never reach a name, a subtitle or a warning.
 
 import type { RowProblem, Sheet } from "@/client/import";
 import { IMPORT_MAX_TEXT } from "./import";
@@ -24,7 +24,8 @@ export type TrailFacets = {
 
 /**
  * One route, track or sheet row. `identity` is fixed when the source is read, so correcting any other
- * field keeps it. It holds the encoded geometry and times: digest it before it leaves the browser.
+ * field keeps it. For a GPS entry it is a digest of the geometry and times (`client/gpx.ts`), because
+ * identities are kept on the device.
  */
 export type TrailInput = TrailFacets & { identity: string; kind: TrailKind; name: string | null; segments: GeoPoint[][] };
 
