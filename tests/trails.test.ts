@@ -126,6 +126,25 @@ describe("suggested groups", () => {
     }
   });
 
+  it("compare hundreds of loops from one trailhead without a long wait", () => {
+    // 50 loops, each recorded 6 times a few metres apart.
+    const loops = Array.from({ length: 300 }, (_, n) => {
+      const k = n % 50;
+      const [turn, wide] = [k * 0.7, 0.3 + (k % 7) * 0.05];
+      const ring = Array.from({ length: 400 }, (_, i): XY => {
+        const th = (i / 399) * 2 * Math.PI;
+        const r = 800 * (1 + wide * Math.sin(2 * th + turn));
+        return [r * Math.cos(th) + (k % 5) * 90, r * Math.sin(th) + Math.floor(n / 50) * 3];
+      });
+      return row({ identity: `gps:${n}`, kind: "unknown", segments: [ring.map((p) => ({ ...place(p), ele: null, time: null }))] });
+    });
+    const start = performance.now();
+    const { groups } = suggestGroups(loops);
+    // Well under a second here; it took several before.
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect(groups.flatMap((g) => g.members)).toHaveLength(300);
+  });
+
   it("match rows by specific name, region and distance", () => {
     const n = (...r: Partial<TrailInput>[]) => suggestGroups(r.map(row)).groups.map((g) => g.members.length);
     expect(n({ name: "Bear Lake" }, { name: "bear  lake 5/1/2024", region: "Colorado" })).toEqual([2]);

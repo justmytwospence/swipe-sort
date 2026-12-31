@@ -156,12 +156,27 @@ export function gpsIdentity(kind: TrailKind, segments: GeoPoint[][]): string {
 }
 
 const SAMPLES = 400;
-type Shape = { pts: { lat: number; lon: number; seg: number }[]; length: number; box: [number, number, number, number] };
+type Flat = { x: Float64Array; y: Float64Array };
+/** `flat` is in metres from the shape's own first point. */
+type Shape = { pts: { lat: number; lon: number; seg: number }[]; length: number; box: [number, number, number, number]; flat: Flat };
+
+const flatten = (pts: Shape["pts"], o: { lat: number; lon: number }): Flat => {
+  const k = Math.cos(o.lat * RAD) * RAD * 6371008.8;
+  const x = new Float64Array(pts.length);
+  const y = new Float64Array(pts.length);
+  for (let i = 0; i < pts.length; i++) {
+    const lon = pts[i].lon - o.lon;
+    x[i] = (lon > 180 || lon < -180 ? wrap(lon) : lon) * k;
+    y[i] = (pts[i].lat - o.lat) * RAD * 6371008.8;
+  }
+  return { x, y };
+};
 
 /** Points at equal spacing along the segments, without crossing the gaps between them. */
 function shapeOf(segments: GeoPoint[][]): Shape | null {
+  const steps = segments.map((seg) => seg.map((p, i) => (i ? metresBetween(seg[i - 1], p) : 0)));
   let length = 0;
-  for (const seg of segments) for (let i = 1; i < seg.length; i++) length += metresBetween(seg[i - 1], seg[i]);
+  for (const seg of steps) for (const d of seg) length += d;
   if (!length) return null;
   const pts: Shape["pts"] = [];
   const step = length / (SAMPLES - 1);
@@ -170,7 +185,7 @@ function shapeOf(segments: GeoPoint[][]): Shape | null {
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
       const b = points[i];
-      const d = metresBetween(a, b);
+      const d = steps[seg][i];
       if (!d) continue;
       for (let at = pts.length * step; pts.length < SAMPLES && at <= walked + d + 1e-6; at = pts.length * step) {
         const f = Math.min(1, Math.max(0, (at - walked) / d));
@@ -186,7 +201,7 @@ function shapeOf(segments: GeoPoint[][]): Shape | null {
     box[2] = Math.max(box[2], p.lat);
     box[3] = Math.max(box[3], p.lon);
   }
-  return { pts, length, box };
+  return { pts, length, box, flat: flatten(pts, pts[0]) };
 }
 
 const apart = (a: Shape, b: Shape) => {
@@ -195,46 +210,72 @@ const apart = (a: Shape, b: Shape) => {
   return a.box[0] > b.box[2] + y || b.box[0] > a.box[2] + y || a.box[1] > b.box[3] + x || b.box[1] > a.box[3] + x;
 };
 
-/** The share of `a` within `tol` metres of `b`, and how much of it runs with and against `b`; every `every`th point. */
-function cover(a: Shape, b: Shape, tol: number, every = 1): { share: number; along: number; against: number } {
-  const o = a.pts[0];
-  const k = Math.cos(o.lat * RAD) * RAD * 6371008.8;
-  const flat = (s: Shape) => s.pts.map((p) => ({ x: wrap(p.lon - o.lon) * k, y: (p.lat - o.lat) * RAD * 6371008.8, seg: p.seg }));
-  const A = flat(a);
-  const B = flat(b);
-  let near = 0;
+/** Lines of `b` checked together, by the box around them. */
+const RUN = 16;
+
+/**
+ * The share of `a` within `tol` metres of `b`, and how much of it runs with and against `b`; every
+ * `every`th point. Null as soon as the share can't reach `least`.
+ */
+function cover(a: Shape, b: Shape, tol: number, least: number, every = 1): { share: number; along: number; against: number } | null {
+  const A = a.flat;
+  const B = flatten(b.pts, a.pts[0]);
+  const [m, n] = [a.pts.length, b.pts.length];
+  const boxes = new Float64Array(4 * Math.ceil((n - 1) / RUN));
+  for (let r = 0; r < boxes.length; r += 4) {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    const from = (r / 4) * RUN;
+    for (let j = from; j <= Math.min(n - 1, from + RUN); j++) {
+      if (B.x[j] < x0) x0 = B.x[j];
+      if (B.x[j] > x1) x1 = B.x[j];
+      if (B.y[j] < y0) y0 = B.y[j];
+      if (B.y[j] > y1) y1 = B.y[j];
+    }
+    boxes[r] = x0 - tol;
+    boxes[r + 1] = y0 - tol;
+    boxes[r + 2] = x1 + tol;
+    boxes[r + 3] = y1 + tol;
+  }
+  const looked = Math.ceil(m / every);
+  let far = 0;
   let along = 0;
   let against = 0;
-  for (let i = 0; i < A.length; i += every) {
-    const p = A[i];
-    const from = A[i - 1]?.seg === p.seg ? A[i - 1] : p;
-    const to = A[i + 1]?.seg === p.seg ? A[i + 1] : p;
-    const hx = to.x - from.x;
-    const hy = to.y - from.y;
+  for (let i = 0; i < m; i += every) {
+    const px = A.x[i];
+    const py = A.y[i];
+    const seg = a.pts[i].seg;
+    const from = a.pts[i - 1]?.seg === seg ? i - 1 : i;
+    const to = a.pts[i + 1]?.seg === seg ? i + 1 : i;
+    const hx = A.x[to] - A.x[from];
+    const hy = A.y[to] - A.y[from];
     const h = Math.hypot(hx, hy);
     let hit = false;
     let hi = 0;
     let lo = 0;
-    for (let j = 1; j < B.length; j++) {
-      const q = B[j - 1];
-      const r = B[j];
-      if (q.seg !== r.seg) continue;
-      const dx = r.x - q.x;
-      const dy = r.y - q.y;
-      const d2 = dx * dx + dy * dy;
-      const t = d2 ? Math.min(1, Math.max(0, ((p.x - q.x) * dx + (p.y - q.y) * dy) / d2)) : 0;
-      if ((p.x - q.x - t * dx) ** 2 + (p.y - q.y - t * dy) ** 2 > tol * tol) continue;
-      hit = true;
-      const cos = h && d2 ? (hx * dx + hy * dy) / (h * Math.sqrt(d2)) : 0;
-      hi = Math.max(hi, cos);
-      lo = Math.min(lo, cos);
+    for (let r = 0; r < boxes.length; r += 4) {
+      if (px < boxes[r] || py < boxes[r + 1] || px > boxes[r + 2] || py > boxes[r + 3]) continue;
+      const first = (r / 4) * RUN + 1;
+      for (let j = first; j < Math.min(n, first + RUN); j++) {
+        if (b.pts[j - 1].seg !== b.pts[j].seg) continue;
+        const qx = B.x[j - 1];
+        const qy = B.y[j - 1];
+        const dx = B.x[j] - qx;
+        const dy = B.y[j] - qy;
+        const d2 = dx * dx + dy * dy;
+        const t = d2 ? Math.min(1, Math.max(0, ((px - qx) * dx + (py - qy) * dy) / d2)) : 0;
+        if ((px - qx - t * dx) ** 2 + (py - qy - t * dy) ** 2 > tol * tol) continue;
+        hit = true;
+        const cos = h && d2 ? (hx * dx + hy * dy) / (h * Math.sqrt(d2)) : 0;
+        hi = Math.max(hi, cos);
+        lo = Math.min(lo, cos);
+      }
     }
-    if (hit) near++;
+    if (!hit && (looked - ++far) / looked < least) return null;
     // Where `b` passes both ways (an out and back), direction says nothing.
     if (hi > 0.5 && lo > -0.5) along++;
     if (lo < -0.5 && hi < 0.5) against++;
   }
-  return { share: near / Math.ceil(A.length / every), along, against };
+  return { share: (looked - far) / looked, along, against };
 }
 
 /** How alike two paths are (0 to 1) and whether they run opposite ways; null when their lengths or shapes differ. */
@@ -244,11 +285,10 @@ function sameShape(a: Shape, b: Shape, sameName: boolean): { overlap: number; re
   if (Math.min(a.length, b.length) / Math.max(a.length, b.length) < ratio || apart(a, b)) return null;
   const tol = Math.min(50, Math.min(a.length, b.length) * 0.05);
   // A rough look rules out most neighbours cheaply.
-  if (cover(a, b, tol, 16).share < share - 0.2) return null;
-  const there = cover(a, b, tol);
-  if (there.share < share) return null;
-  const back = cover(b, a, tol);
-  if (back.share < share) return null;
+  if (!cover(a, b, tol, share - 0.2, 16)) return null;
+  const there = cover(a, b, tol, share);
+  const back = there && cover(b, a, tol, share);
+  if (!back) return null;
   return { overlap: Math.min(there.share, back.share), reversed: there.against > SAMPLES * 0.1 && there.against > 2 * there.along };
 }
 
