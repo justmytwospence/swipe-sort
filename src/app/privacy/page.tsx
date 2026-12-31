@@ -76,7 +76,7 @@ export default function Privacy() {
 
         <h2>Imported files</h2>
         <p>
-          When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images. An article&apos;s link to the original is kept with it too, for you alone.
+          When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. That includes the cover art of podcasts, whose links come from their feeds. SwipeSort doesn&apos;t copy those images. An article&apos;s link to the original is kept with it too, for you alone.
         </p>
         <p>
           A listening history, such as the one Spotify lets you download, is added up in your browser. Only the names of the albums, tracks or artists you rank are sent, with a cover link if you map one: not what you played when, how often, or anything else in those files.
@@ -85,7 +85,7 @@ export default function Privacy() {
           To recognize the same items in a newer version of a file, your browser turns what identifies each row (an ID, for example) into a code with a secret it keeps to itself, and sends only the code. From a GPS track it sends a name, its distance and climb, and a small outline of its shape; coordinates, times and dates stay in your browser&apos;s memory and are never sent or stored. A link to a trail&apos;s own page, if the file has one, is kept too. Only you see the outline and the link. What you filter by, and the choices you make while importing, also stay in your browser. Signing out erases them from it.
         </p>
         <p>
-          If you ask SwipeSort to look up a public blog or podcast feed, our server fetches that one address, passes the text to your browser and keeps neither. The feed&apos;s site sees our server, not you. Addresses that look private to you are never sent. Your browser keeps the titles, authors, dates and links it read for up to 30 days, with what the site said about that version, so that looking again can be answered with &ldquo;nothing changed&rdquo;. Signing out erases them.
+          If you ask SwipeSort to look up a public blog or podcast feed, our server fetches that one address, passes the text to your browser and keeps neither. The feed&apos;s site sees our server, not you. Addresses that look private to you are never sent. Your browser keeps the titles, authors, dates, lengths and links it read for up to 30 days, with what the site said about that version, so that looking again can be answered with &ldquo;nothing changed&rdquo;. Signing out erases them.
         </p>
 
         <h2>What we store</h2>

@@ -1,6 +1,6 @@
 "use client";
 // The feeds you looked up, as they were read, so asking again can be answered with "nothing changed".
-// Only titles, authors, dates and links are kept, never the feed's text, and only in this browser.
+// Only titles, authors, dates, lengths and links are kept, never the feed's text, and only in this browser.
 
 import type { FeedValidators } from "@/server/feed-fetch";
 import type { ParsedFeed } from "./feed-xml";

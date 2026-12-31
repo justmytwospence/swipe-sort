@@ -192,31 +192,48 @@ export const feedsAdapter: ImportAdapter = {
 const STATUS: Record<ListeningStatus, string> = { played: "Finished", partial: "Started", unplayed: "Not played", unknown: "Not known" };
 const fold = (s: string | null) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
+/** Show art by its feed's address and by the show's title; a title two feeds share is nobody's. */
+function artOf(docs: ImportDocument[]) {
+  const byFeed = new Map<string, string>();
+  const byTitle = new Map<string, string | undefined>();
+  for (const { feed } of feeds(docs)) {
+    const title = fold(feed.title);
+    if (feed.image) byFeed.set(feed.scope, feed.image);
+    byTitle.set(title, byTitle.has(title) && byTitle.get(title) !== feed.image ? undefined : feed.image);
+  }
+  return { byFeed, byTitle };
+}
+const withImage = (imageUrl: string | undefined) => (imageUrl ? { imageUrl } : {});
+
 /** Known by address in a subscription list, else by title. Not by podcast:guid: a list doesn't have it, so a show would become another one once its feed is read. */
 function showRows(docs: ImportDocument[], heard: ListeningRow[]): PreviewRow[] {
+  const art = artOf(docs);
   const subs = subscriptions(docs, "Untitled show");
+  const own = new Set(once(subs.map((s) => fold(s.name))));
   const identities = new Set(subs.map((s) => s.identity));
   const isListed = (f: { feed: ParsedFeed }) => identities.has(`feed:${f.feed.scope}`);
-  const rows = [...subs];
+  const rows = subs.map((s) => ({ ...s, ...withImage(art.byFeed.get(s.identity!.slice("feed:".length)) ?? (own.has(fold(s.name)) ? art.byTitle.get(fold(s.name)) : undefined)) }));
   // A feed can call itself something other than your list does; it is still that show.
   const titles = new Set([...subs.map((s) => fold(s.name)), ...feeds(docs).filter(isListed).map((f) => fold(f.title))]);
   const inSheets = docs.flatMap((d) => (d.sheet && d.mapping.episode == null && d.mapping.show != null ? d.sheet.rows.slice(d.header ? 1 : 0).map((r) => r[d.mapping.show!]?.trim() || null) : []));
   for (const name of [...heard.map((r) => r.subtitle), ...feeds(docs).filter((f) => !isListed(f)).map((f) => f.title), ...inSheets]) {
     if (!name || titles.has(fold(name))) continue;
     titles.add(fold(name));
-    rows.push({ identity: `show:${fold(name)}`, name: name.slice(0, 200), subtitle: null, facets: { folder: [] } });
+    rows.push({ identity: `show:${fold(name)}`, name: name.slice(0, 200), subtitle: null, ...withImage(art.byTitle.get(fold(name))), facets: { folder: [] } });
   }
   return rows;
 }
 
-type Episode = { identity: string; name: string | null; show: string | null; published: string | null; seconds: number | null; listened: string | null; status: ListeningStatus; flag?: string };
+type Episode = { identity: string; name: string | null; show: string | null; day: string | null; published: string | null; seconds: number | null; image?: string; listened: string | null; status: ListeningStatus; flag?: string };
 
 function episodeRow(e: Episode): PreviewRow {
   const minutes = e.seconds == null ? null : Math.max(1, Math.round(e.seconds / 60));
   return {
     identity: e.identity,
     ...named(e.name, "Untitled episode"),
-    subtitle: e.show,
+    // When you listened is a fact to filter by, and never on the card.
+    subtitle: lineOf([e.show], [e.day, minutes == null ? null : `${minutes} min`]),
+    ...withImage(e.image),
     ...(e.flag ? { flag: e.flag } : {}),
     facets: { show: e.show, published: e.published?.slice(0, 10) ?? null, listened: e.listened?.slice(0, 10) ?? null, status: e.status, minutes },
   };
@@ -227,6 +244,7 @@ function episodeRow(e: Episode): PreviewRow {
  * can only mean one episode of the show. A rerun shares it, so then the history stays an item of its own.
  */
 function episodeRows(docs: ImportDocument[], heard: ListeningRow[]): { rows: PreviewRow[]; ambiguous: number } {
+  const art = artOf(docs);
   const at = (show: string | null, title: string | null) => JSON.stringify([fold(show), fold(title)]);
   const episodes = new Map<string, Episode>();
   const byTitle = new Map<string, Episode[]>();
@@ -235,7 +253,7 @@ function episodeRows(docs: ImportDocument[], heard: ListeningRow[]): { rows: Pre
       // A saved copy of a feed and the feed itself can have two addresses, but not two of one episode.
       const id = JSON.stringify([at(f.title, i.name), i.identity.startsWith("[") ? (JSON.parse(i.identity) as string[])[1] : i.identity]);
       if (episodes.has(id)) continue;
-      const e: Episode = { identity: `item:${i.identity}`, name: i.name, show: f.title, published: i.facets.date, seconds: i.facets.duration, listened: null, status: "unknown" };
+      const e: Episode = { identity: `item:${i.identity}`, name: i.name, show: f.title, day: publishedOn(i.facets), published: i.facets.date, seconds: i.facets.duration, image: i.facets.image ?? f.feed.image, listened: null, status: "unknown" };
       episodes.set(id, e);
       if (!i.name) continue;
       const same = byTitle.get(at(f.title, i.name));
@@ -253,7 +271,7 @@ function episodeRows(docs: ImportDocument[], heard: ListeningRow[]): { rows: Pre
       continue;
     }
     if (known.length) ambiguous++;
-    rest.push({ identity: `heard:${r.identity}`, name: r.name, show: r.subtitle, published: null, seconds: r.facets.duration, listened: r.facets.date, status: r.facets.status, ...(known.length ? { flag: "This title fits more than one episode here, so your listening isn't matched to one of them." } : {}) });
+    rest.push({ identity: `heard:${r.identity}`, name: r.name, show: r.subtitle, day: null, published: null, seconds: r.facets.duration, image: art.byTitle.get(fold(r.subtitle)), listened: r.facets.date, status: r.facets.status, ...(known.length ? { flag: "This title fits more than one episode here, so your listening isn't matched to one of them." } : {}) });
   }
   const all = [...episodes.values()];
   return { rows: [...all.filter((e) => e.name), ...rest, ...all.filter((e) => !e.name)].map(episodeRow), ambiguous };
