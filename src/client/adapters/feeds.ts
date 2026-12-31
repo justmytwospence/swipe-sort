@@ -1,30 +1,60 @@
+import { canonicalFeedUrl, feedAddressProblem } from "@/domain/feed";
 import { originalLink } from "@/domain/itemDetails";
 import { withSuffix } from "@/domain/rollup";
+import type { FetchedFeed, FeedValidators } from "@/server/feed-fetch";
 import { ApiError, post } from "../api";
+import { keepFeed, keptFeed } from "../feedCache";
 import { parseFeed, type FeedItem, type ParsedFeed } from "../feed-xml";
 import { fileKind, ImportFileError } from "../import";
 import type { FilterDef, ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
+import { currentMe } from "../library";
 import { detectListeningColumns, listeningFromSheet, type Listening, type ListeningColumns, type ListeningStatus } from "../listening";
 import { parseOpml, type Opml } from "../opml";
 import { articleLink, detectSavedColumns, savedFromSheet, type SavedColumns } from "../saved-articles";
 
-type FeedData = { opml: Opml } | { feed: ParsedFeed; url: string | null };
+type FeedData = { opml: Opml } | { feed: ParsedFeed };
 const data = (d: ImportDocument) => d.data as FeedData | undefined;
 const opmls = (docs: ImportDocument[]) => docs.flatMap((d) => { const x = data(d); return x && "opml" in x ? [x.opml] : []; });
-const feeds = (docs: ImportDocument[]) => docs.flatMap((d) => { const x = data(d); return x && "feed" in x ? [{ ...x, title: x.feed.title }] : []; });
+const feeds = (docs: ImportDocument[]) => docs.flatMap((d) => { const x = data(d); return x && "feed" in x ? [{ feed: x.feed, title: x.feed.title, source: d.source }] : []; });
 
 async function readXmlFile(file: File): Promise<FeedData | null> {
   if (!/\.(opml|xml|rss|atom)$/i.test(file.name)) return null;
   const text = await file.text();
-  return /<opml[\s>]/i.test(text.slice(0, 2000)) ? { opml: parseOpml(text) } : { feed: parseFeed(text, null), url: null };
+  return /<opml[\s>]/i.test(text.slice(0, 2000)) ? { opml: parseOpml(text) } : { feed: parseFeed(text, null) };
 }
 
-/** Ask SwipeSort's server for a public feed. Called only for a feed you chose. */
+const UNREAD = "That feed couldn't be read. Try again.";
+
+/** Ask SwipeSort's server for a public feed, or whether it changed since you last did. */
+async function lookUp(address: string): Promise<ParsedFeed> {
+  const account = currentMe()?.account.id;
+  const kept = () => (account ? keptFeed(account, address) : null);
+  const ask = (since?: FeedValidators) => post<FetchedFeed>("/api/feeds", { url: address, ...(since ? { since } : {}) });
+  let r = await ask((await kept())?.since);
+  if (r.notModified) {
+    // Signing out in another tab forgets it meanwhile.
+    const same = await kept();
+    if (same) {
+      await keepFeed(account!, address, same);
+      return same.feed;
+    }
+    r = await ask();
+  }
+  if (r.notModified) throw new ImportFileError(UNREAD);
+  const { text, ...since } = r;
+  const feed = parseFeed(text, address);
+  if (account && (since.etag || since.lastModified)) await keepFeed(account, address, { feed, since });
+  return feed;
+}
+
+/** Called only for a feed you chose. A private address isn't even sent to our own server. */
 async function readRemote(url: string): Promise<ImportDocument> {
+  const problem = feedAddressProblem(url);
+  if (problem) throw new ImportFileError(problem);
+  const address = canonicalFeedUrl(url)!;
   try {
-    const { text } = await post<{ text: string }>("/api/feeds", { url });
-    const feed = parseFeed(text, url);
-    return { name: feed.title ?? "Untitled feed", sheet: null, header: false, mapping: {}, data: { feed, url } satisfies FeedData };
+    const feed = await lookUp(address);
+    return { name: feed.title ?? "Untitled feed", sheet: null, header: false, mapping: {}, data: { feed } satisfies FeedData, source: address };
   } catch (e) {
     throw e instanceof ApiError ? new ImportFileError(e.message) : e;
   }
@@ -32,7 +62,7 @@ async function readRemote(url: string): Promise<ImportDocument> {
 
 /** Subscriptions whose items can be looked up: public ones, not read yet. */
 function remotes(docs: ImportDocument[]) {
-  const have = new Set(feeds(docs).map((f) => f.url));
+  const have = new Set(feeds(docs).map((f) => f.source));
   return opmls(docs).flatMap((o) => o.feeds).filter((f) => !f.facets.tokenized && !have.has(f.identity)).map((f) => ({ url: f.identity, label: f.name ?? "Untitled feed" }));
 }
 

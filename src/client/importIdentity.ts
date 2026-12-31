@@ -4,35 +4,12 @@
 // choices made while importing (filters, merges, names) are kept beside it, for the next version of
 // the file. Signing out forgets both; the next update then asks you to match the items once.
 
+import { localStore } from "./idb";
 import type { Selection } from "./importAdapters";
 
 type Kept = { secret: CryptoKey; selection: Selection };
 
-const DB = "swipesort-imports";
-const STORE = "imports";
-
-function open(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => resolve(null);
-  });
-}
-
-async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T | undefined> {
-  const db = await open();
-  if (!db) return undefined;
-  return new Promise((resolve) => {
-    const t = db.transaction(STORE, mode);
-    const r = fn(t.objectStore(STORE));
-    const done = (value: T | undefined) => (db.close(), resolve(value));
-    t.oncomplete = () => done(r.result as T);
-    t.onerror = t.onabort = () => done(undefined);
-  });
-}
-
+const tx = localStore("swipesort-imports", "imports");
 const at = (account: string, importId: string) => `${account}:${importId}`;
 
 /** A new secret, or null where the browser has no Web Crypto (then rows go without keys). */
