@@ -153,7 +153,7 @@ export const sources = {
     describe: "Last.fm · Music",
     units: ["artist", "album", "track"],
     auth: "username",
-    setupHint: "read the Last.fm section of the README",
+    setupHint: "set LASTFM_API_KEY to your Last.fm API key",
     attribution: "Powered by AudioScrobbler and Last.fm",
     links: {
       home: "https://www.last.fm",

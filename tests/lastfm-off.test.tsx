@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Last.fm is built but may not be used yet. With the default settings nobody can tell it is there: not
-// from any page, list or route, not even with rows left from a time it was on, and nothing calls it.
+// Last.fm needs an API key. Without one nobody can tell it is there: not from any page, list or route, not
+// even with rows left from a time it was on, and nothing calls it.
 import "fake-indexeddb/auto";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
@@ -29,7 +29,7 @@ import { installDomPolyfills } from "./ui-support";
 // jsdom brings its own Uint8Array, which PGlite doesn't recognize in the Buffers Node makes.
 vi.hoisted(() => {
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer) as Uint8ArrayConstructor;
-  for (const k of ["SWIPESORT_SOURCES", "LASTFM_API_KEY", "LASTFM_RIGHTS_CONFIRMED"]) delete process.env[k];
+  for (const k of ["SWIPESORT_SOURCES", "LASTFM_API_KEY"]) delete process.env[k];
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} }),
@@ -75,19 +75,19 @@ afterEach(() => {
 const api = (method: string, path: string, body?: unknown) => call(method, path, { session, body });
 
 describe("the gate", () => {
-  it("opens only with a key and the confirmation", async () => {
-    const key = { LASTFM_API_KEY: "f".repeat(32) };
-    for (const env of [{}, key, { LASTFM_RIGHTS_CONFIRMED: "1" }, { LASTFM_API_KEY: " ", LASTFM_RIGHTS_CONFIRMED: "1" }, { ...key, LASTFM_RIGHTS_CONFIRMED: "true" }, { ...key, LASTFM_RIGHTS_CONFIRMED: "0" }]) expect(openSources(env)).toEqual([]);
-    expect(openSources({ ...key, LASTFM_RIGHTS_CONFIRMED: "1" })).toEqual(["lastfm"]);
+  it("opens with a key and nothing else", () => {
+    for (const env of [{}, { LASTFM_API_KEY: "" }, { LASTFM_API_KEY: " " }]) expect(openSources(env)).toEqual([]);
+    expect(openSources({ LASTFM_API_KEY: "f".repeat(32) })).toEqual(["lastfm"]);
   });
 
-  it("is what a build puts in the pages, whatever is set by hand", async () => {
+  it("is what a build puts in the pages, whatever is set by hand, and never the key", async () => {
     vi.stubEnv("SWIPESORT_SOURCES", "lastfm");
     expect((await import("../next.config")).default.env).toEqual({ SWIPESORT_SOURCES: "" });
     vi.resetModules();
     vi.stubEnv("LASTFM_API_KEY", "f".repeat(32));
-    vi.stubEnv("LASTFM_RIGHTS_CONFIRMED", "1");
-    expect((await import("../next.config")).default.env).toEqual({ SWIPESORT_SOURCES: "lastfm" });
+    const config = (await import("../next.config")).default;
+    expect(config.env).toEqual({ SWIPESORT_SOURCES: "lastfm" });
+    expect(JSON.stringify([config, await config.headers?.()])).not.toContain("f".repeat(32));
   });
 });
 

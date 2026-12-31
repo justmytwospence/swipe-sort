@@ -1,6 +1,6 @@
 import "server-only";
 // Last.fm: connecting by username, and a resumable sync of one page of plays per request (the pattern of
-// `trakt-sync.ts`). Off unless LASTFM_API_KEY and LASTFM_RIGHTS_CONFIRMED=1 are both set.
+// `trakt-sync.ts`). Off unless LASTFM_API_KEY is set.
 //
 // A run reads windows of time from the oldest to a bound fixed when it starts, and adds each page to the
 // account's totals in the transaction that moves the cursor, so a page counts once however often it is
