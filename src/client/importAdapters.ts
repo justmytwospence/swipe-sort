@@ -54,7 +54,7 @@ export type Selection = {
 export const emptySelection = (): Selection => ({ choices: {}, filters: {}, merges: [], edits: {}, left: [] });
 
 /** One file, read: a sheet with its columns mapped, or whatever `readDocument` made of it. */
-export type ImportDocument = { name: string; sheet: Sheet | null; header: boolean; mapping: Record<string, number | null>; data?: unknown };
+export type ImportDocument = { name: string; sheet: Sheet | null; header: boolean; mapping: Record<string, number | null>; data?: unknown; /** The address it was read from: reading that again replaces it. */ source?: string };
 
 export type AdapterPreview = {
   rows: PreviewRow[];

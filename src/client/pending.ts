@@ -2,6 +2,7 @@
 // Unacknowledged actions survive reloads in IndexedDB, scoped by account and shelf.
 
 import type { Action, Prompt, Tier } from "@/domain/types";
+import { forgetFeeds } from "./feedCache";
 import { forgetImports } from "./importIdentity";
 
 export type Pending = {
@@ -99,5 +100,6 @@ export async function bindAccount(account: string): Promise<void> {
 export async function forgetAccount(): Promise<void> {
   await clearAllPending();
   await forgetImports();
+  await forgetFeeds();
   if (typeof localStorage !== "undefined") localStorage.removeItem("bs_account");
 }
