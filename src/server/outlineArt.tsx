@@ -3,7 +3,7 @@ import "server-only";
 // so the app can show it too.
 
 import { ImageResponse } from "next/og";
-import { OUTLINE_SIZE, type ItemDetails } from "@/domain/itemDetails";
+import { OUTLINE_SIZE, outlinePath, type ItemDetails } from "@/domain/itemDetails";
 
 const [W, H] = [400, 600];
 const PAD = 48;
@@ -20,7 +20,7 @@ export async function outlineArt(title: string, outline: NonNullable<ItemDetails
         <div style={{ display: "flex", height: H - 2 * PAD - size, fontSize: 40, lineHeight: 1.2, overflow: "hidden" }}>{drawnTitle(title)}</div>
         <svg width={size} height={size} viewBox={`-2 -2 ${OUTLINE_SIZE + 4} ${OUTLINE_SIZE + 4}`}>
           {outline.map((line, i) => (
-            <path key={i} d={line.map((n, j) => `${j % 2 ? "" : j ? "L" : "M"}${n}`).join(" ")} fill="none" stroke="#f0c36a" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            <path key={i} d={outlinePath(line)} fill="none" stroke="#f0c36a" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
           ))}
         </svg>
       </div>

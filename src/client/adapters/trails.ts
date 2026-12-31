@@ -50,14 +50,14 @@ export function joined(merges: string[]): string[][] {
 function toRow(e: TrailEntry, kind: string, units: Units, values: Selection["values"]): PreviewRow {
   const identity = `${kind}:${e.identity}`;
   const { distance = e.facets.distanceM, gain = e.facets.gainM } = values?.[identity] ?? {};
-  const details = tidyDetails({ originalUrl: e.url ?? undefined });
+  const details = tidyDetails({ originalUrl: e.url ?? undefined, outline: e.outline ?? undefined });
   return { identity, name: e.name, subtitle: trailSubtitle(distance, gain, units), ...(details ? { details } : {}), facets: facts({ ...e.facets, distanceM: distance, gainM: gain }, e.lists, units) };
 }
 
 export const trailsAdapter: ImportAdapter = {
   id: "trails",
   label: "Trails and hikes",
-  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. A link in the file is kept with the trail, only for you. Coordinates, times and dates are read on this device and never sent; check that the names don't say where you live.",
+  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. The pile keeps the shape of a route without its place, and a link if the file has one, both only for you. Coordinates, times and dates are read on this device and never sent; check that the names don't say where you live.",
   accept: ".gpx,.csv,.tsv,.xlsx,application/gpx+xml,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   multiple: true,
   fields: [

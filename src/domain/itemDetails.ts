@@ -32,6 +32,9 @@ export function originalLink(raw: unknown): string | null {
 /** Each line is x, y, x, y… in a square box: the shape of a route, with nothing to say where it is. */
 const Line = z.array(z.number().int().min(0).max(OUTLINE_SIZE)).min(4).refine((l) => l.length % 2 === 0, "A line is pairs of numbers");
 
+/** An outline's line as SVG path data. */
+export const outlinePath = (line: number[]) => line.map((n, i) => `${i % 2 ? "" : i ? "L" : "M"}${n}`).join(" ");
+
 export const ItemDetails = z
   .object({
     originalUrl: z.string().refine((v) => originalLink(v) === v, "Use a public web address").optional(),

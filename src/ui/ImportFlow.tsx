@@ -3,10 +3,11 @@
 // steps New pile and Update from file share. Everything here stays in the browser.
 
 import { Download, FileUp, X } from "lucide-react";
-import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ImportFileError } from "@/client/import";
 import { documentColumns, emptySelection, filterValues, isMapped, mappingFor, readAmount, readDocument, selectRows, type AdapterPreview, type EditableDef, type FilterDef, type ImportAdapter, type ImportDocument, type PreviewRow, type Range, type Selection } from "@/client/importAdapters";
 import { IMPORT_MAX_ROWS, IMPORT_MAX_TEXT, IMPORT_MIN_ROWS } from "@/domain/import";
+import { OUTLINE_SIZE, outlinePath } from "@/domain/itemDetails";
 import "./editor.css";
 import "./library.css";
 import "./import.css";
@@ -365,7 +366,9 @@ function Rows({ flow, preview }: { flow: ImportFlow; preview: AdapterPreview }) 
             {row.identity != null ? (
               <>
                 <input type="checkbox" checked={!left} aria-label={`Include ${row.name}`} onChange={() => leave(row.identity!)} />
-                <EditCell key={`n:${row.name}`} label={`Name of ${row.name}`} value={row.name} required onSave={(name) => edit(row.identity!, { name })} />
+                <Shaped lines={row.details?.outline}>
+                  <EditCell key={`n:${row.name}`} label={`Name of ${row.name}`} value={row.name} required onSave={(name) => edit(row.identity!, { name })} />
+                </Shaped>
                 <EditCell key={`s:${row.subtitle}`} label={`Subtitle of ${row.name}`} value={row.subtitle ?? ""} onSave={(subtitle) => edit(row.identity!, { subtitle })} />
                 {preview.editable && <Amounts row={row} fields={preview.editable} corrected={!!flow.selection.values?.[row.identity]} onSave={(change) => correct(row.identity!, change)} />}
               </>
@@ -418,6 +421,21 @@ function Amounts({ row, fields, corrected, onSave }: { row: PreviewRow; fields: 
         </button>
       )}
     </div>
+  );
+}
+
+/** A name beside the outline it has, if any. */
+function Shaped({ lines, children }: { lines?: number[][]; children: ReactNode }) {
+  if (!lines) return children;
+  return (
+    <span className="im-shaped">
+      <svg className="im-outline" viewBox={`-4 -4 ${OUTLINE_SIZE + 8} ${OUTLINE_SIZE + 8}`} aria-hidden>
+        {lines.map((l, i) => (
+          <path key={i} d={outlinePath(l)} />
+        ))}
+      </svg>
+      {children}
+    </span>
   );
 }
 

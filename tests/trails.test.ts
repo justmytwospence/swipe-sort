@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { parseGpx } from "@/client/gpx";
 import { toSheet } from "@/client/import";
-import { buildHikes, buildTrails, collapseDuplicates, detectTrailColumns, publicName, suggestGroups, trailLink, trailsFromSheet, trailSubtitle, type TrailInput } from "@/domain/trails";
+import { ItemDetails, OUTLINE_MAX_POINTS } from "@/domain/itemDetails";
+import { buildHikes, buildTrails, collapseDuplicates, detectTrailColumns, publicName, routeOutline, suggestGroups, trailLink, trailsFromSheet, trailSubtitle, type GeoPoint, type TrailInput } from "@/domain/trails";
 
 type XY = [number, number];
 const LAT = 40.123456;
@@ -175,7 +176,7 @@ describe("source ids", () => {
     expect(suggestGroups(entries).groups).toEqual([]);
     const [trail, ...rest] = buildTrails(entries).entries;
     expect(rest).toEqual([]);
-    expect(trail).toMatchObject({ identity: "id:7", name: "Skyline Loop", url: PAGE, lists: ["Favorites", "Summer"] });
+    expect(trail).toMatchObject({ identity: "id:7", name: "Skyline Loop", url: PAGE, lists: ["Favorites", "Summer"], outline: null });
     expect(buildHikes(entries).entries.map((e) => [e.name, e.facets.date, e.lists])).toEqual([["Skyline Loop, outing 1", "2024-05-01", ["Favorites"]], ["Skyline Loop, outing 2", "2024-06-12", ["Summer", "Favorites"]]]);
   });
 
@@ -200,13 +201,13 @@ describe("source ids", () => {
     const { groups } = suggestGroups([route, ...seen]);
     expect(groups.map((g) => g.members)).toEqual([[route.identity, "id:7"]]);
     const later = [route, ...seen, ...log(["7", "Skyline again", "2024-08-01", "", ""])];
-    expect(buildTrails(later, [groups[0].members]).entries).toMatchObject([{ identity: route.identity, url: PAGE }]);
+    expect(buildTrails(later, [groups[0].members]).entries).toMatchObject([{ identity: route.identity, url: PAGE, outline: expect.any(Array) }]);
     expect(buildHikes(later, [groups[0].members]).entries).toHaveLength(2);
   });
 
   it("describe a recording of the same name instead of adding an outing", () => {
     const hikes = buildHikes([...read(first()), ...log(["7", "Skyline Loop", "2024-05-01", PAGE, "Favorites"])]).entries;
-    expect(hikes).toMatchObject([{ url: PAGE, lists: ["Favorites"] }]);
+    expect(hikes).toMatchObject([{ url: PAGE, lists: ["Favorites"], outline: expect.any(Array) }]);
   });
 });
 
@@ -215,6 +216,64 @@ it("keeps a link to a page, not to a front page or a place on a map", () => {
   for (const bad of ["https://www.garmin.com/", "https://maps.example.com/#map=14/40.12345/-105.65432", "https://maps.example.com/?at=40.12345%2C-105.65432", "http://localhost/a", "bear lake", null]) expect([bad, trailLink(bad)]).toEqual([bad, null]);
   const r = rows(["Trail", "Link"], ["A", "https://www.garmin.com/"], ["B", ""]);
   expect(r.warnings).toEqual(["1 link isn't a public page about one trail and was left out."]);
+});
+
+describe("outlines", () => {
+  const geo = (pts: XY[], lat = LAT, lon = LON): GeoPoint[] => pts.map(([x, y]) => ({ lat: lat + y / 111_195, lon: lon + x / (111_195 * Math.cos((lat * Math.PI) / 180)), ele: 2000, time: 1_714_579_200_000 }));
+  const xs = (o: number[][]) => o.flatMap((l) => l.filter((_, i) => i % 2 === 0));
+  const ys = (o: number[][]) => o.flatMap((l) => l.filter((_, i) => i % 2 === 1));
+  const span = (n: number[]) => [Math.min(...n), Math.max(...n)];
+  const valid = (o: number[][] | null) => {
+    expect(ItemDetails.safeParse({ outline: o }).error).toBeUndefined();
+    return o!;
+  };
+
+  it("fit the box with their proportions kept, north up", () => {
+    for (const lat of [0, 60, -45]) {
+      const o = valid(routeOutline([geo(path([[0, 0], [0, 1500], [3000, 1500]]), lat)]));
+      expect(o).toEqual([[0, 75, 0, 25, 100, 25]]);
+    }
+    expect(routeOutline([geo(path([[0, 0], [0, 2000]]))])).toEqual([[50, 100, 50, 0]]);
+  });
+
+  it("keep gaps, and all lines together within the limit", () => {
+    expect(valid(routeOutline([geo([[0, 0], [400, 0]]), geo([[600, 0], [1000, 0]])]))).toEqual([[0, 50, 40, 50], [60, 50, 100, 50]]);
+    const points = (o: number[][]) => o.flat().length / 2;
+    const wiggly = Array.from({ length: 20_000 }, (_, i): XY => [i, 900 * Math.sin(i / 60) + (i % 3)]);
+    const drawn = valid(routeOutline([geo(wiggly)]));
+    expect(points(drawn)).toBeGreaterThan(50);
+    // The bends that go are spread out: no quarter of it turns into a straight line.
+    for (const q of [0, 25, 50, 75]) expect(xs(drawn).filter((x) => x >= q && x <= q + 25).length).toBeGreaterThan(8);
+    // 50 pieces, the last 10 the shortest.
+    const pieces = Array.from({ length: 50 }, (_, i): XY[] => [[i * 60, 0], [i * 60, i < 40 ? 2000 - i : 100]]);
+    const some = valid(routeOutline(pieces.map((p) => geo(p))));
+    expect(some).toHaveLength(OUTLINE_MAX_POINTS / 2);
+    expect(Math.min(...some.map((l) => Math.abs(l[1] - l[3])))).toBeGreaterThan(50);
+    const rings = Array.from({ length: 50 }, (_, i): XY[] => [[i * 60, 0], [i * 60, 900], [i * 60 + 300, 900], [i * 60, 0]]);
+    expect(valid(routeOutline(rings.map((p) => geo(p)))).length).toBeGreaterThan(15);
+  });
+
+  it("say nothing about where or when", () => {
+    const shape = path(LOOP, 8);
+    expect(routeOutline([geo(shape)])).toEqual(routeOutline([geo(shape, LAT, 12.5)]));
+    expect(routeOutline([geo(shape, 10, 179.995)])).toEqual(routeOutline([geo(shape, 10, 20)]));
+    expect(xs(routeOutline([geo(shape)])!).every((n) => Number.isInteger(n))).toBe(true);
+    expect([span(xs(routeOutline([geo(shape)])!)), span(ys(routeOutline([geo(shape)])!))]).toEqual([[0, 100], [0, 100]]);
+  });
+
+  it("are none without a shape", () => {
+    for (const none of [[], [[]], [geo([[0, 0]])], [geo([[0, 0], [0, 0]])], [geo([[0, 0], [2, 1], [0, 3]])]]) expect(routeOutline(none)).toBeNull();
+  });
+
+  it("come from a trail's most complete path, and a hike's own", () => {
+    const [route, short, long] = read(route2(), track("Ridge", path(LINE), "2024-05-01T16:00:00Z"), track("Ridge", path([...LINE, [2500, 3000]]), "2024-06-01T16:00:00Z"));
+    const all = [route, short, long];
+    const [trail] = buildTrails(all, [all.map((e) => e.identity)]).entries;
+    expect(trail.outline).toEqual(routeOutline(long.segments));
+    expect(buildHikes(all).entries.map((e) => e.outline)).toEqual([routeOutline(short.segments), routeOutline(long.segments)]);
+    expect(buildTrails([row({ name: "Bear Lake", distanceM: 5000 })]).entries[0].outline).toBeNull();
+  });
+  const route2 = () => route("Ridge", path(LINE.slice(0, 2)));
 });
 
 describe("names and subtitles", () => {
