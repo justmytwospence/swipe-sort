@@ -34,6 +34,8 @@ export type ChoiceDef = { key: string; label: string; options: { value: string; 
 /** Rows that may be the same thing, for you to join. `id` stays the same between reads. */
 export type Suggestion = { id: string; label: string; detail: string };
 export type Range = { min?: string; max?: string };
+/** A number you can correct on each row: `facets[key]` in `unit`, kept in `Selection.values` as that times `per`. */
+export type EditableDef = { key: string; label: string; unit: string; per: number; digits: number };
 
 /** What you chose about a file, kept on this device for its next version. */
 export type Selection = {
@@ -44,6 +46,8 @@ export type Selection = {
   /** By identity: your own name or subtitle, and rows you left out. */
   edits: Record<string, { name?: string; subtitle?: string }>;
   left: string[];
+  /** By identity: your corrections of the reader's `editable` numbers, null for unknown. Metric, so a change of units loses nothing. */
+  values?: Record<string, Record<string, number | null>>;
   /** `AdapterPreview.sources` of the files imported so far. */
   sources?: string[];
 };
@@ -57,6 +61,8 @@ export type AdapterPreview = {
   choices: ChoiceDef[];
   filters: FilterDef[];
   suggestions: Suggestion[];
+  /** Numbers to correct on each row; the reader applies `Selection.values` itself, before the filters. */
+  editable?: EditableDef[];
   /** "120 rows, 43 beers". */
   summary: string;
   notes: string[];
@@ -121,6 +127,14 @@ export function requestRow(r: PreviewRow, key?: string): ImportRow {
   const image = r.imageUrl ? importImageUrl(r.imageUrl) : null;
   const details = tidyDetails(r.details);
   return { name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(image ? { imageUrl: image } : {}), ...(details ? { details } : {}), ...(key ? { key } : {}) };
+}
+
+/** What you typed for a number: null for nothing, undefined when it isn't one. */
+export function readAmount(text: string): number | null | undefined {
+  const t = text.trim();
+  if (!t) return null;
+  const n = Number(/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replaceAll(",", "") : t);
+  return /^[\d,]*\.?\d*$/.test(t) && Number.isFinite(n) ? n : undefined;
 }
 
 /** A GPS identity from before they were digests: the route itself. */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { keptSelection, type Selection } from "@/client/importAdapters";
+import { emptySelection, keptSelection, type Selection } from "@/client/importAdapters";
 import { pileOf, readRows } from "./adapter-support";
 import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
@@ -54,9 +54,58 @@ describe("trails and hikes", () => {
     for (const secret of ["40.1", "105.4", "2026-0", "T15:", "home-address"]) expect(pile.sent.join()).not.toContain(secret);
   });
 
+  it("keeps a correction and a comparison through an update, and no route or time anywhere", async () => {
+    const start = [planned, first, second, other];
+    const merges = [(await readRows("trails", start)).preview.suggestions[0].id];
+    const skyline = (await readRows("trails", start, { merges })).rows.find((r) => r.name === "Skyline Trail")!;
+    const chosen: Selection = { ...emptySelection(), merges, values: { [skyline.identity!]: { distance: 10 * 1609.344, gain: null } }, edits: { [skyline.identity!]: { name: "Skyline" } } };
+    const a = await readRows("trails", start, chosen);
+    const pile = pileOf(session, "trails");
+    await pile.create(a.rows);
+    await pile.judge();
+
+    // As it comes back from this device's storage.
+    const kept = JSON.parse(JSON.stringify(keptSelection(chosen, a.preview))) as Selection;
+    const b = await readRows("trails", [...start, third], kept);
+    expect(b.rows.find((r) => r.identity === skyline.identity)).toMatchObject({ name: "Skyline", subtitle: "10.0 mi" });
+    // The outing not joined yet is a trail of its own.
+    expect(await pile.update(b.rows)).toMatchObject({ added: [{ name: "Skyline Trail" }], renamed: [], removed: [], unchanged: 2 });
+    const now = await pile.get();
+    expect(now.events).toHaveLength(1);
+
+    const points = [0, 1].flatMap((i) => [at(i).lat, at(i).lon]);
+    const encoded = [...points.map((n) => Math.round(n * 1e6)), Date.parse("2026-05-01T15:00:00Z") / 1000].map((n) => n.toString(36));
+    for (const text of [JSON.stringify(kept), ...pile.sent]) {
+      for (const secret of ["40.1", "105.4", "2026-0", "T15:", "home-address", "gps:recorded", ...encoded]) expect(text).not.toContain(secret);
+    }
+  });
+
   it("forgets routes kept before identities were digests", () => {
     const old: Selection = { choices: {}, filters: {}, merges: [JSON.stringify(["gps:planned:abc,def", "gps:recorded:abc,def,g"]), JSON.stringify(["gps:00ff"])], edits: { "trail:gps:planned:abc,def": { name: "A" }, "trail:text:[]": { name: "B" } }, left: ["hike:gps:unknown:abc,def", "trail:gps:00ff"] };
     expect(keptSelection(old, null)).toEqual({ choices: {}, filters: {}, merges: [JSON.stringify(["gps:00ff"])], edits: { "trail:text:[]": { name: "B" } }, left: ["trail:gps:00ff"] });
+  });
+
+  it("applies corrections in either unit, before the filters", async () => {
+    const files = [new File(["Trail,Distance,Elevation Gain\nRim Walk,5 mi,1000 ft\nLake Path,2 mi,\nMesa,,\n"], "trails.csv")];
+    const of = async (s: Partial<Selection>) => Object.fromEntries((await readRows("trails", files, s)).rows.map((r) => [r.name, r]));
+    const before = await of({});
+    // Saved by a version that had no corrections.
+    const { values: none, ...older } = { ...emptySelection(), values: undefined };
+    expect(none).toBeUndefined();
+    expect((await of(older))["Rim Walk"]).toEqual(before["Rim Walk"]);
+
+    const values: Selection["values"] = { [before["Rim Walk"].identity!]: { distance: 12_000, gain: null }, [before["Lake Path"].identity!]: { gain: 304.8 }, [before.Mesa.identity!]: { distance: 0 } };
+    const miles = await of({ values });
+    const km = await of({ values, choices: { units: "metric" } });
+    expect(Object.values(miles).map((r) => [r.name, r.subtitle])).toEqual([["Lake Path", "2.0 mi · 1,000 ft gain"], ["Mesa", null], ["Rim Walk", "7.5 mi"]]);
+    expect(Object.values(km).map((r) => [r.name, r.subtitle])).toEqual([["Lake Path", "3.2 km · 305 m gain"], ["Mesa", null], ["Rim Walk", "12.0 km"]]);
+    expect(Object.values(miles).map((r) => r.identity)).toEqual(Object.values(before).map((r) => r.identity));
+    expect(km["Rim Walk"].facets).toMatchObject({ distance: 12, gain: null });
+
+    const within = async (units: string, filters: Selection["filters"]) => Object.keys(await of({ values, filters, choices: { units } }));
+    expect(await within("imperial", { distance: { min: "7" } })).toEqual(["Rim Walk"]);
+    expect(await within("metric", { distance: { min: "11", max: "13" } })).toEqual(["Rim Walk"]);
+    expect(await within("imperial", { gain: { min: "0" } })).toEqual(["Lake Path"]);
   });
 
   it("ranks a list with no tracks at all", async () => {

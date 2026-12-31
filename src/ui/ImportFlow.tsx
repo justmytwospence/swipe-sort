@@ -5,7 +5,7 @@
 import { Download, FileUp, X } from "lucide-react";
 import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { ImportFileError } from "@/client/import";
-import { documentColumns, emptySelection, filterValues, isMapped, mappingFor, readDocument, selectRows, type AdapterPreview, type FilterDef, type ImportAdapter, type ImportDocument, type PreviewRow, type Range, type Selection } from "@/client/importAdapters";
+import { documentColumns, emptySelection, filterValues, isMapped, mappingFor, readAmount, readDocument, selectRows, type AdapterPreview, type EditableDef, type FilterDef, type ImportAdapter, type ImportDocument, type PreviewRow, type Range, type Selection } from "@/client/importAdapters";
 import { IMPORT_MAX_ROWS, IMPORT_MAX_TEXT, IMPORT_MIN_ROWS } from "@/domain/import";
 import "./editor.css";
 import "./library.css";
@@ -35,8 +35,8 @@ export function useImportFlow(adapter: ImportAdapter, initial?: Selection): Impo
   const [selection, setSelection] = useState<Selection>(initial ?? emptySelection);
   const mapped = docs.length > 0 && docs.every((d) => isMapped(adapter, d));
   // Reading again is needed only for what the reader looks at, not for each filter or edit.
-  const { choices, merges } = selection;
-  const read = useMemo(() => (mapped ? adapter.parse(docs, { ...emptySelection(), choices, merges }) : null), [mapped, adapter, docs, choices, merges]);
+  const { choices, merges, values } = selection;
+  const read = useMemo(() => (mapped ? adapter.parse(docs, { ...emptySelection(), choices, merges, values }) : null), [mapped, adapter, docs, choices, merges, values]);
   const shown = useMemo(() => (read ? selectRows(read, selection) : []), [read, selection]);
   const rows = useMemo(() => shown.filter((r) => !r.left).map((r) => r.row), [shown]);
   const problem = !docs.length
@@ -271,7 +271,7 @@ function Filters({ preview, selection, setSelection }: { preview: AdapterPreview
       <div className="im-filters">
         {useful.map(({ def, values }) => (def.kind === "choice" ? <ChoiceFilter key={def.facet} def={def} values={values} chosen={(selection.filters[def.facet] as string[] | undefined) ?? []} onChange={(v) => set(def.facet, v)} /> : <RangeFilter key={def.facet} def={def} range={(selection.filters[def.facet] as Range | undefined) ?? {}} onChange={(v) => set(def.facet, v)} />))}
       </div>
-      <p className="ed-hint">These facts stay on this device; the pile keeps only the names and subtitles.</p>
+      <p className="ed-hint">What you filter by stays on this device.</p>
     </section>
   );
 }
@@ -324,6 +324,11 @@ function Rows({ flow, preview }: { flow: ImportFlow; preview: AdapterPreview }) 
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   const at = Math.min(page, pages - 1);
   const edit = (identity: string, change: { name?: string; subtitle?: string }) => setSelection((s) => ({ ...s, edits: { ...s.edits, [identity]: { ...s.edits[identity], ...change } } }));
+  const correct = (identity: string, change: Record<string, number | null> | null) =>
+    setSelection((s) => {
+      const { [identity]: before, ...values } = s.values ?? {};
+      return { ...s, values: change ? { ...values, [identity]: { ...before, ...change } } : values };
+    });
   const leave = (identity: string) => setSelection((s) => ({ ...s, left: s.left.includes(identity) ? s.left.filter((x) => x !== identity) : [...s.left, identity] }));
   return (
     <section className="im-step" aria-label="Preview">
@@ -362,6 +367,7 @@ function Rows({ flow, preview }: { flow: ImportFlow; preview: AdapterPreview }) 
                 <input type="checkbox" checked={!left} aria-label={`Include ${row.name}`} onChange={() => leave(row.identity!)} />
                 <EditCell key={`n:${row.name}`} label={`Name of ${row.name}`} value={row.name} required onSave={(name) => edit(row.identity!, { name })} />
                 <EditCell key={`s:${row.subtitle}`} label={`Subtitle of ${row.name}`} value={row.subtitle ?? ""} onSave={(subtitle) => edit(row.identity!, { subtitle })} />
+                {preview.editable && <Amounts row={row} fields={preview.editable} corrected={!!flow.selection.values?.[row.identity]} onSave={(change) => correct(row.identity!, change)} />}
               </>
             ) : (
               <>
@@ -387,18 +393,41 @@ function Rows({ flow, preview }: { flow: ImportFlow; preview: AdapterPreview }) 
           </button>
         </div>
       )}
-      <p className="ed-hint">Names and subtitles are what the pile keeps, and what others see if you share it. Change any that say too much.</p>
+      {preview.editable && <p className="ed-hint">Correct a number that looks wrong, or clear it if you don&apos;t know. The filters and the subtitle follow.</p>}
+      <p className="ed-hint">Names and subtitles are what others see if you share the pile. Change any that say too much.</p>
     </section>
   );
 }
 
+/** Numbers from the file, in the units you chose. */
+function Amounts({ row, fields, corrected, onSave }: { row: PreviewRow; fields: EditableDef[]; corrected: boolean; onSave: (change: Record<string, number | null> | null) => void }) {
+  return (
+    <div className="im-amounts">
+      {fields.map((f) => {
+        const v = row.facets[f.key];
+        const text = typeof v === "number" ? String(Number(v.toFixed(f.digits))) : "";
+        return (
+          <label key={f.key}>
+            {f.label} <EditCell key={`${f.unit}:${text}`} label={`${f.label} of ${row.name}, ${f.unit}`} value={text} amount onSave={(t) => onSave({ [f.key]: t ? readAmount(t)! * f.per : null })} /> {f.unit}
+          </label>
+        );
+      })}
+      {corrected && (
+        <button type="button" className="lb-link" aria-label={`Use the file's numbers for ${row.name}`} onClick={() => onSave(null)}>
+          Use the file&apos;s
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Saved when you leave it, so typing doesn't sort the list under you. */
-function EditCell({ label, value, required, onSave }: { label: string; value: string; required?: boolean; onSave: (v: string) => void }) {
+function EditCell({ label, value, required, amount, onSave }: { label: string; value: string; required?: boolean; amount?: boolean; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
   const save = () => {
     const next = text.trim();
-    if (required && !next) return setText(value);
+    if ((required && !next) || (amount && readAmount(next) === undefined)) return setText(value);
     if (next !== value) onSave(next);
   };
-  return <input className="input" aria-label={label} maxLength={IMPORT_MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
+  return <input className="input" inputMode={amount ? "decimal" : undefined} aria-label={label} maxLength={IMPORT_MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
 }

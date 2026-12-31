@@ -1,6 +1,6 @@
-import { buildHikes, buildTrails, detectTrailColumns, suggestGroups, trailsFromSheet, type TrailColumns, type TrailEntry, type TrailFacets, type TrailInput, type TrailSuggestion, type Units } from "@/domain/trails";
+import { buildHikes, buildTrails, detectTrailColumns, suggestGroups, trailsFromSheet, trailSubtitle, type TrailColumns, type TrailEntry, type TrailFacets, type TrailInput, type TrailSuggestion, type Units } from "@/domain/trails";
 import { readGpx, type Gpx } from "../gpx";
-import type { ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
+import type { ImportAdapter, ImportDocument, PreviewRow, Selection } from "../importAdapters";
 
 const PER = { imperial: { distance: 1609.344, gain: 0.3048, far: "miles", up: "feet" }, metric: { distance: 1000, gain: 1, far: "km", up: "m" } } as const;
 
@@ -46,6 +46,12 @@ export function joined(merges: string[]): string[][] {
   return groups;
 }
 
+function toRow(e: TrailEntry, kind: string, units: Units, values: Selection["values"]): PreviewRow {
+  const identity = `${kind}:${e.identity}`;
+  const { distance = e.facets.distanceM, gain = e.facets.gainM } = values?.[identity] ?? {};
+  return { identity, name: e.name, subtitle: trailSubtitle(distance, gain, units), facets: facts({ ...e.facets, distanceM: distance, gainM: gain }, units) };
+}
+
 export const trailsAdapter: ImportAdapter = {
   id: "trails",
   label: "Trails and hikes",
@@ -73,7 +79,7 @@ export const trailsAdapter: ImportAdapter = {
     const built = (hikes ? buildHikes : buildTrails)(inputs, groups, units);
     const per = PER[units];
     return {
-      rows: built.entries.map((e: TrailEntry): PreviewRow => ({ identity: `${hikes ? "hike" : "trail"}:${e.identity}`, name: e.name, subtitle: e.subtitle, facets: facts(e.facets, units) })),
+      rows: built.entries.map((e) => toRow(e, hikes ? "hike" : "trail", units, selection.values)),
       choices: [
         { key: "kind", label: "Rank", value: hikes ? "hikes" : "trails", options: [{ value: "trails", label: "Trails, once each" }, { value: "hikes", label: "Hikes, every outing" }] },
         { key: "units", label: "Units", value: units, options: [{ value: "imperial", label: "Miles and feet" }, { value: "metric", label: "Kilometers and meters" }] },
@@ -85,6 +91,10 @@ export const trailsAdapter: ImportAdapter = {
         { facet: "distance", label: `Distance, ${per.far}`, kind: "number" },
         { facet: "gain", label: `Elevation gain, ${per.up}`, kind: "number" },
         { facet: "date", label: "Date", kind: "date" },
+      ],
+      editable: [
+        { key: "distance", label: "Distance", unit: per.far, per: per.distance, digits: 2 },
+        { key: "gain", label: "Gain", unit: per.up, per: per.gain, digits: 0 },
       ],
       suggestions: suggestions.map((s) => ({ id: JSON.stringify(s.members), label: s.name, detail: `${s.members.length} look like the same trail${s.reversed.length ? `, ${s.reversed.length} the other way round` : ""}.` })),
       summary: `${inputs.length.toLocaleString()} read, ${built.entries.length.toLocaleString()} ${hikes ? (built.entries.length === 1 ? "hike" : "hikes") : built.entries.length === 1 ? "trail" : "trails"}`,
