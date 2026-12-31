@@ -68,10 +68,14 @@ export function Play(p: PlayProps) {
     (pick: "a" | "b" | "tie" | "skip") => {
       if (!prompt) return;
       setLeaving({ prompt, pick });
-      setTimeout(() => setLeaving((l) => (l?.prompt === prompt ? null : l)), 280);
     },
     [prompt],
   );
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => setLeaving(null), 280);
+    return () => clearTimeout(timer);
+  }, [leaving]);
 
   const choose = useCallback(
     (r: "a" | "b" | "tie") => {
