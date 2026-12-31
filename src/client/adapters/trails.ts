@@ -33,9 +33,9 @@ const membersOf = (id: string): string[] => JSON.parse(id) as string[];
 
 /**
  * The groups you joined, as lists of members. A group keeps its first member for good, because that is
- * the trail's identity: when new outings make a group bigger, the earlier one goes first.
+ * its identity: when a newer file makes a group bigger, the earlier one goes first.
  */
-function joined(merges: string[]): string[][] {
+export function joined(merges: string[]): string[][] {
   const groups: string[][] = [];
   for (const id of merges) {
     const members = membersOf(id);

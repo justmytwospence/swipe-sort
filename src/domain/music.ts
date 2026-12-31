@@ -1,4 +1,4 @@
-// Plays of tracks, as Last.fm lists them, into tracks, albums and artists. Pure: no network and no
+// Plays of tracks, from Last.fm or a file, into tracks, albums and artists. Pure: no network and no
 // database, so the browser can use it too.
 //
 // Something is identified by its MusicBrainz id when the play carries one, and otherwise by its artist
@@ -16,6 +16,8 @@ export const LASTFM_USERNAME = /^[A-Za-z0-9_-]{2,15}$/;
 
 type Named = { name: string; mbid: string | null };
 export type Scrobble = { /** Unix seconds. */ at: number; artist: Named; album: Named | null; track: Named };
+/** A play, or several of one thing added up: how many, and since when. A record collection names no tracks. */
+export type Listen = Omit<Scrobble, "track"> & { track: Named | null; plays?: number; first?: number; image?: string };
 
 const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -23,7 +25,7 @@ const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const text = (v: unknown): string => (typeof v === "string" ? v.slice(0, 500).replace(/[\p{Cc}\p{Cs}\s]+/gu, " ").trim() : "");
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
-function named(name: unknown, mbid: unknown): Named | null {
+export function named(name: unknown, mbid: unknown): Named | null {
   const n = text(name);
   const id = typeof mbid === "string" ? mbid.trim().toLowerCase() : "";
   return n ? { name: n, mbid: MBID.test(id) ? id : null } : null;
@@ -86,22 +88,26 @@ export type Tally = {
   /** Unix seconds. */
   first: number;
   last: number;
+  /** A cover, where the plays came with one. */
+  image?: string;
 };
 
 /** Plays added up per artist, album and track. Names are those of the latest play. */
-export function tally(scrobbles: readonly Scrobble[]): Tally[] {
+export function tally(listens: readonly Listen[]): Tally[] {
   const out = new Map<string, Tally>();
-  for (const { at, artist, album, track } of scrobbles) {
+  for (const { at, artist, album, track, plays = 1, first = at, image } of listens) {
     const artistKey = identity(artist.mbid, artist.name);
-    const shared = { artist: artist.name, artistId: stableId(artistKey), plays: 1, first: at, last: at };
+    const shared = { artist: artist.name, artistId: stableId(artistKey), plays, first, last: at, image };
     const add = (t: Tally) => {
       const id = `${t.unit}\n${t.key}`;
       const cur = out.get(id);
-      out.set(id, cur ? { ...(at >= cur.last ? t : cur), plays: cur.plays + 1, first: Math.min(cur.first, at), last: Math.max(cur.last, at) } : t);
+      const [now, old] = cur && at < cur.last ? [cur, t] : [t, cur];
+      out.set(id, old ? { ...now, plays: now.plays + old.plays, first: Math.min(now.first, old.first), image: now.image ?? old.image } : t);
     };
-    add({ ...shared, unit: "artist", key: artistKey, mbid: !!artist.mbid, name: artist.name, album: null });
+    // Beside an album or a track, the picture is of the record.
+    add({ ...shared, unit: "artist", key: artistKey, mbid: !!artist.mbid, name: artist.name, album: null, image: album || track ? undefined : image });
     if (album) add({ ...shared, unit: "album", key: identity(album.mbid, artist.name, album.name), mbid: !!album.mbid, name: album.name, album: null });
-    add({ ...shared, unit: "track", key: identity(track.mbid, artist.name, track.name, album?.name ?? ""), mbid: !!track.mbid, name: track.name, album: album?.name ?? null });
+    if (track) add({ ...shared, unit: "track", key: identity(track.mbid, artist.name, track.name, album?.name ?? ""), mbid: !!track.mbid, name: track.name, album: album?.name ?? null });
   }
   return [...out.values()];
 }
