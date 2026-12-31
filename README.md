@@ -101,10 +101,12 @@ New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of 
 | Restaurants | Several place lists at once, as sheets or GeoJSON: one item per place, matched by place ID or by name and address. Unsure pairs are yours to join. A saved place doesn't count as visited. |
 | Beer | A check-in export or tasting log (up to 50,000 rows and 20 MB): one item per beer, by beer ID or by brewery, name and variant. |
 | Wine | A cellar list or tasting log: one item per wine and vintage, with tasted and in-the-cellar filters. |
-| Trails and hikes | GPX files (up to 25 MB each) and sheets: each trail once, or each recorded outing. Tracks of the same shape are offered as one trail; the coordinates and times stay on the device. |
+| Trails and hikes | GPX files (up to 25 MB each) and sheets: each trail once, or each recorded outing. Tracks of the same shape are offered as one trail; rows with one Trail ID are one without asking. |
 | Blogs and articles | OPML and saved RSS or Atom files: feeds, or their articles. |
 | Podcasts | OPML, saved feeds and a listening history as a sheet: shows, or episodes. Subscribing doesn't count as listening, and an unknown status is not "unplayed". |
 | Music | Spotify's streaming history (its .json files, up to 50 MB each, extended or not) and sheets of plays or of a collection (up to 50,000 rows and 20 MB): albums, tracks or artists. Podcasts and streams under 30 seconds are skipped, and a play in two files counts once. Versions stay apart, and look-alikes are yours to join. Plays and dates only filter and stay on the device. |
+
+**Trails.** Points and times stay in memory: what leaves the browser is a name, a subtitle, an outline and a link, and a route's identity is a SHA-256 digest before anything is kept in IndexedDB. Distance and gain can be corrected in the preview; corrections are kept in metric with the other choices and apply again to a newer file. A sheet can map a Trail ID, a Link and a List (a filter). AllTrails: on 2026-12-30 its help site (support.alltrails.com) refused automated reading, so what it documents about exports is unconfirmed here, and no real AllTrails file has been tested; the reader follows the GPX 1.1 format.
 
 **Looking up a feed.** For feeds and podcasts you can also have the server read one public feed at a time (`POST /api/feeds`, `src/server/feed-fetch.ts`). It refuses addresses that look private, resolves and checks every hop against private networks and connects to exactly the address it checked, follows at most 3 redirects, stops at 5 MB or 10 seconds, and stores and logs nothing. Updating such a pile keeps items the feed no longer lists unless you untick "Keep items that aren't in this file".
 
