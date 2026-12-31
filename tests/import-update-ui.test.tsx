@@ -30,7 +30,10 @@ let historical: boolean;
 let adapter: string;
 /** What the server says about a feed's address: its text, or a status. */
 let feeds: Record<string, string | number>;
+/** Holds the answer to a comparison back until it resolves. */
+let held: Promise<void> | null;
 beforeEach(async () => {
+  held = null;
   sent = [];
   historical = false;
   adapter = "teams";
@@ -52,6 +55,7 @@ beforeEach(async () => {
     }
     if (url === "/api/imports") return json({ id: "pile" }, 201);
     if (url.endsWith("/refresh")) return json({ id: "pile", revision: 1, copies: ["copy"] });
+    await held;
     const plan = planRefresh(stored, body.rows, body.links, body.keepMissing, body.sameSource);
     return typeof plan === "string" ? json({ error: plan, message: "Nothing in this file matches this pile." }, 422) : json({ digest: "d", revision: 0, ...describePlan(plan), otherPiles: 0 });
   });
@@ -180,6 +184,22 @@ describe("Update from file", () => {
   };
   const NEXT = "Team ID,Team,City,Division,Season\nsecret-3,Celtics,Boston,East,2032-33\nsecret-2,Clippers,San Diego,West,2032-33\nsecret-4,Sonics,Seattle,West,2032-33\n";
 
+  it("drops the answer about a file you have since replaced", async () => {
+    const secret = await keep();
+    await keepImport("me", "imp", { secret, selection: emptySelection() });
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    render(<UpdateImport id="pile" />);
+    await screen.findByText("League");
+    choose(NEXT);
+    fireEvent.click(await screen.findByRole("button", { name: "See what changes" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    fireEvent.click(screen.getByLabelText("Include Clippers"));
+    release();
+    await waitFor(() => expect((screen.getByRole("button", { name: "See what changes" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+  });
+
   it("matches by the keys on this device and asks before taking items out", async () => {
     const secret = await keep();
     await keepImport("me", "imp", { secret, selection: emptySelection() });
@@ -258,7 +278,7 @@ describe("feeds from the web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Blogs and articles" }));
     upload(OPML, "subs.opml");
     await within(await screen.findByRole("region", { name: "From the web" })).findByText(/^3 feeds listed/);
-    expect(web().textContent).toContain("3 feeds listed, 1 listed twice, 1 without a usable address, 0 read, 0 failed.");
+    expect(web().textContent).toContain("3 feeds listed, 1 listed twice, 1 without a usable address.");
     expect(within(web()).queryByText("Mine")).toBeNull();
     expect(sent).toEqual([]);
 
@@ -272,7 +292,7 @@ describe("feeds from the web", () => {
     feeds["https://beta.example/feed"] = rss("Beta", 1);
     press("Retry Beta");
     await waitFor(() => expect(row("Beta").textContent).toBe("Beta 1 itemRefresh"));
-    expect(web().textContent).toContain("2 read, 0 failed.");
+    expect(web().textContent).toContain("2 read.");
 
     // By address, twice: one feed. And again from its row, with more in it.
     add("https://gamma.example/feed");
