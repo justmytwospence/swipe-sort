@@ -2,8 +2,9 @@
 // by position or by name. Pure, so the preview and the update that follows it agree.
 
 import { importImageUrl, type KeyedImportRow } from "./import";
+import { sameDetails, type ItemDetails } from "./itemDetails";
 
-export type StoredRow = { id: number; /** Null for rows imported without keys. */ key: string | null; name: string; subtitle: string | null; image: string | null; removed: boolean };
+export type StoredRow = { id: number; /** Null for rows imported without keys. */ key: string | null; name: string; subtitle: string | null; image: string | null; details?: ItemDetails | null; removed: boolean };
 export type RowLabel = { name: string; subtitle: string | null };
 
 export type RefreshPlan = {
@@ -18,9 +19,10 @@ export const rowLabel = (r: { name: string; subtitle?: string | null }): RowLabe
 
 /**
  * `links` gives keys to stored rows you matched by hand (rows without one, or whose secret was lost).
- * `keepMissing` is for files that only list the latest: a row that isn't in it stays.
+ * `keepMissing` is for files that only list the latest: a row that isn't in it stays. Then nothing can be
+ * lost, so a file known to be from the same source may have nothing in common any more.
  */
-export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: { id: number; key: string }[] = [], keepMissing = false): RefreshPlan | PlanProblem {
+export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: { id: number; key: string }[] = [], keepMissing = false, sameSource = false): RefreshPlan | PlanProblem {
   const byId = new Map(stored.map((s) => [s.id, s]));
   const linked = new Map<number, string>();
   for (const l of links) {
@@ -46,10 +48,10 @@ export function planRefresh(stored: StoredRow[], rows: KeyedImportRow[], links: 
     }
     seen.add(s.id);
     const [from, to] = [rowLabel(s), rowLabel(row)];
-    plan.kept.push({ id: s.id, row, from, changed: from.name !== to.name || from.subtitle !== to.subtitle || s.image !== (row.imageUrl?.trim() ? importImageUrl(row.imageUrl) : null), returning: s.removed });
+    plan.kept.push({ id: s.id, row, from, changed: from.name !== to.name || from.subtitle !== to.subtitle || s.image !== (row.imageUrl?.trim() ? importImageUrl(row.imageUrl) : null) || !sameDetails(s.details, row.details), returning: s.removed });
   }
   // A file with nothing in common is the wrong file, or lost keys: never a reason to empty the pile.
-  if (!plan.kept.some((k) => !k.returning)) return "nothing_matches";
+  if (!plan.kept.some((k) => !k.returning) && !(keepMissing && sameSource)) return "nothing_matches";
   if (keepMissing) return plan;
   for (const s of stored) if (!s.removed && !seen.has(s.id)) plan.removed.push({ id: s.id, from: rowLabel(s) });
   return plan;
@@ -65,6 +67,8 @@ export type RefreshPreview = {
   removed: RowLabel[];
   returning: RowLabel[];
   unchanged: number;
+  /** Of those unchanged, how many get another image, link or outline. */
+  detailed: number;
   /** Other piles made from the same import: each keeps its own copy as it is. */
   otherPiles: number;
 };
@@ -78,5 +82,6 @@ export function describePlan(plan: RefreshPlan): Omit<RefreshPreview, "digest" |
     removed: plan.removed.map((r) => r.from),
     returning: plan.kept.filter((k) => k.returning).map((k) => rowLabel(k.row)),
     unchanged: plan.kept.filter((k) => !k.returning && same(k.from, rowLabel(k.row))).length,
+    detailed: plan.kept.filter((k) => k.changed && !k.returning && same(k.from, rowLabel(k.row))).length,
   };
 }

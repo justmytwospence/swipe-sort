@@ -2,6 +2,10 @@
 // Only mapped cells travel: a name, an optional subtitle and an optional HTTPS image URL per row.
 
 import { z } from "zod";
+import { IMPORT_MAX_TEXT } from "./importLimits";
+import { ItemDetails } from "./itemDetails";
+
+export { IMPORT_MAX_TEXT };
 
 /** Largest file the browser will read. */
 export const IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -12,7 +16,6 @@ export const IMPORT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const IMPORT_MAX_COLUMNS = 100;
 export const IMPORT_MIN_ROWS = 2;
 export const IMPORT_MAX_ROWS = 5000;
-export const IMPORT_MAX_TEXT = 200;
 export const IMPORT_MAX_URL = 1024;
 export const IMPORT_QUESTION = "Which do you prefer?";
 
@@ -45,6 +48,7 @@ export const ImportRow = z
       .max(IMPORT_MAX_URL)
       .refine((v) => v.trim() === "" || importImageUrl(v) != null, "Use an https:// image link without a password")
       .optional(),
+    details: ItemDetails.optional(),
     /** Identifies the same thing in a newer version of the file. Opaque: see `client/importIdentity.ts`. */
     key: RowKey.optional(),
   })
@@ -88,6 +92,8 @@ export const RefreshRequest = z
     links: z.array(z.object({ id: z.number().int().positive(), key: RowKey }).strict()).max(IMPORT_MAX_ROWS * 2).optional(),
     /** The file may be partial: rows that aren't in it stay in the pile. */
     keepMissing: z.boolean().optional(),
+    /** With `keepMissing`: the browser knows this is the same feed, so nothing in common only means it moved on. */
+    sameSource: z.boolean().optional(),
     confirmHistorical: z.boolean().optional(),
     requestId: z.string().uuid().optional(),
     digest: z.string().max(100).optional(),

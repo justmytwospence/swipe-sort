@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { ApiError, OfflineError, post } from "@/client/api";
 import { buildRequest, requestProblem } from "@/client/import";
-import type { ImportAdapter } from "@/client/importAdapters";
+import { keptSelection, requestRow, type ImportAdapter } from "@/client/importAdapters";
 import { keepImport, newSecret, rowKeys } from "@/client/importIdentity";
 import { currentMe } from "@/client/library";
 import { reloadShelves } from "@/client/shelves";
@@ -27,7 +27,7 @@ export function AdapterPile({ adapter, name, setName }: { adapter: ImportAdapter
   const questions = flow.preview?.questions ?? [];
   const question = asked ?? questions[0] ?? IMPORT_QUESTION;
   const suggestion = boundedName(flow.preview?.name || (flow.docs.length === 1 ? flow.docs[0].name : ""), adapter.label);
-  const base = buildRequest({ importId, name: name.trim() || suggestion, question, rows: flow.rows.map((r) => ({ name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(r.imageUrl ? { imageUrl: r.imageUrl } : {}) })) });
+  const base = buildRequest({ importId, name: name.trim() || suggestion, question, rows: flow.rows.map((r) => requestRow(r)) });
   const problem = flow.problem ?? requestProblem(base);
 
   const create = async () => {
@@ -44,7 +44,7 @@ export function AdapterPile({ adapter, name, setName }: { adapter: ImportAdapter
         adapter: adapter.id,
         ...(flow.preview?.historical ? { historical: true } : {}),
       });
-      if (secret && account) await keepImport(account, importId, { secret, selection: flow.selection });
+      if (secret && account) await keepImport(account, importId, { secret, selection: keptSelection(flow.selection, flow.preview) });
       void reloadShelves();
       router.push(`/s/${r.id}`);
     } catch (e) {

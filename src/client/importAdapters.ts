@@ -1,7 +1,9 @@
 "use client";
 // Readers for files that are about something in particular. Each turns files into rows to rank, with
-// facts to filter by; all of it happens in the browser, and only names and subtitles are sent.
+// facts to filter by; all of it happens in the browser, and only what `requestRow` picks is sent.
 
+import { importImageUrl, type ImportRow } from "@/domain/import";
+import { tidyDetails, type ItemDetails } from "@/domain/itemDetails";
 import { columnLabels, fileStem, looksLikeHeader, readImportFile, type Sheet } from "./import";
 import { listAdapter } from "./adapters/list";
 import { restaurantsAdapter } from "./adapters/restaurants";
@@ -18,6 +20,8 @@ export type PreviewRow = {
   name: string;
   subtitle: string | null;
   imageUrl?: string;
+  /** Kept with the item for you alone: a link to the original, a route's outline. Sent, never published. */
+  details?: ItemDetails;
   facets: Record<string, Facet>;
   /** Something to look at before importing, e.g. that two items look the same. */
   flag?: string;
@@ -39,6 +43,8 @@ export type Selection = {
   /** By identity: your own name or subtitle, and rows you left out. */
   edits: Record<string, { name?: string; subtitle?: string }>;
   left: string[];
+  /** `AdapterPreview.sources` of the files imported so far. */
+  sources?: string[];
 };
 export const emptySelection = (): Selection => ({ choices: {}, filters: {}, merges: [], edits: {}, left: [] });
 
@@ -58,6 +64,8 @@ export type AdapterPreview = {
   questions: string[];
   name?: string;
   historical?: boolean;
+  /** For files that list only the latest: what each comes from (a feed's address), to know the next one by. */
+  sources?: string[];
 };
 
 export type ImportAdapter = {
@@ -106,6 +114,16 @@ export const documentColumns = (d: ImportDocument) => (d.sheet ? columnLabels(d.
 
 /** Whether every column a sheet can't do without is mapped. */
 export const isMapped = (adapter: ImportAdapter, d: ImportDocument) => !d.sheet || adapter.fields.every((f) => !f.required || d.mapping[f.key] != null);
+
+/** What a row sends: these fields and nothing else about it. */
+export function requestRow(r: PreviewRow, key?: string): ImportRow {
+  const image = r.imageUrl ? importImageUrl(r.imageUrl) : null;
+  const details = tidyDetails(r.details);
+  return { name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(image ? { imageUrl: image } : {}), ...(details ? { details } : {}), ...(key ? { key } : {}) };
+}
+
+/** The selection to keep once `preview` has been imported. */
+export const keptSelection = (s: Selection, preview: AdapterPreview | null): Selection => (preview?.sources?.length ? { ...s, sources: [...new Set([...(s.sources ?? []), ...preview.sources])] } : s);
 
 const NONE = "";
 const valuesOf = (v: Facet): string[] => (v == null ? [NONE] : Array.isArray(v) ? (v.length ? [...v] : [NONE]) : [String(v)]);

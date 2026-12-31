@@ -90,6 +90,8 @@ export type MediaItem = Omit<MediaData, "artwork"> & {
   source: MediaSource;
   /** File import this row came from (source `import` only). */
   importId: string | null;
+  /** Imported rows: where the original is, for the owner to open. */
+  originalUrl?: string;
   removed: boolean;
 };
 

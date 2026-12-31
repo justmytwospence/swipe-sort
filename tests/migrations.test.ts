@@ -8,7 +8,7 @@ it("009 keeps existing media rows, takes a new source and unit, and still reject
   const owner = await seedAccount(database, { books: [] });
   const insert = (source: string, unit: string, key = "1") =>
     database.query("INSERT INTO media_items(account_id, source, unit, external_key, data) VALUES ($1, $2, $3, $4, $5)", [owner, source, unit, key, JSON.stringify({ title: key })]);
-  const rows = async () => (await database.query("SELECT * FROM media_items ORDER BY id")).rows;
+  const rows = async () => (await database.query("SELECT id, account_id, source, unit, external_key, data, removed_at, updated_at FROM media_items ORDER BY id")).rows;
   await insert("trakt", "movie");
   await insert("trakt", "season", "7:1");
   await insert("import", "item", "f:0");

@@ -3,6 +3,8 @@ import { db, type Queryable } from "./db";
 import { effective, type BaseBook } from "@/domain/library";
 import { Overrides, type Book, type ListRef } from "@/domain/types";
 import { MediaData, mediaKey, type MediaDataInput, type MediaItem, type MediaSource, type MediaUnit, type ScreenUnit } from "@/domain/media";
+import type { ItemDetails } from "@/domain/itemDetails";
+import { sha256 } from "./crypto";
 import { HttpError, notFound } from "./http";
 
 type LibraryRow = { book_id: number; data: BaseBook; lists: number[]; overrides: Overrides | null; removed_at: string | null; revision: number };
@@ -34,17 +36,20 @@ export async function libraryPage(owner: string, offset: number, limit: number) 
 // Media (movies, TV, imported items): separate from the Hardcover `library` table
 // ---------------------------------------------------------------------------
 
-type MediaRow = { id: string | number; unit: MediaUnit; source: MediaSource; external_key: string; data: MediaData; removed_at: string | null };
+type MediaRow = { id: string | number; unit: MediaUnit; source: MediaSource; external_key: string; data: MediaData; details?: ItemDetails | null; removed_at: string | null };
 
 /** Browser-safe item: provider artwork (or a template's copy of it) becomes the owner-only `/api/artwork/:id`, never the CDN URL. */
 export function toMediaItem(r: MediaRow): MediaItem {
   const id = Number(r.id);
   const { artwork, ...data } = MediaData.parse(r.data);
-  const image = artwork ? { url: `/api/artwork/${id}`, color: null, width: null, height: null } : r.source === "import" ? data.image : null;
-  return { ...data, image, id, unit: r.unit, source: r.source, importId: r.source === "import" ? r.external_key.split(":")[0] : null, removed: r.removed_at != null };
+  const own = (query = "") => ({ url: `/api/artwork/${id}${query}`, color: null, width: null, height: null });
+  const { originalUrl, outline } = r.details ?? {};
+  // A drawing says its title, so it is another image when either changes.
+  const image = artwork ? own() : r.source !== "import" ? null : (data.image ?? (outline ? own(`?v=${sha256(JSON.stringify([data.title, outline])).slice(0, 12)}`) : null));
+  return { ...data, image, id, unit: r.unit, source: r.source, importId: r.source === "import" ? r.external_key.split(":")[0] : null, ...(originalUrl ? { originalUrl } : {}), removed: r.removed_at != null };
 }
 
-const MEDIA_COLS = "id, unit, source, external_key, data, removed_at";
+const MEDIA_COLS = "id, unit, source, external_key, data, details, removed_at";
 
 /** An owner's items of one unit (removed ones included, flagged), optionally one import's rows only. */
 export async function loadMedia(owner: string, unit: MediaUnit, q: Queryable = db(), importId?: string | null): Promise<MediaItem[]> {

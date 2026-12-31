@@ -5,6 +5,7 @@ import { HttpError, notFound } from "./http";
 import { shelfRow } from "./shelves";
 import { importImageUrl, type ImportRequest, type ImportRow, type KeyedImportRow, type RefreshRequest } from "@/domain/import";
 import { describePlan, planRefresh, type PlanProblem, type RefreshPlan, type RefreshPreview, type StoredRow } from "@/domain/importRefresh";
+import { tidyDetails, type ItemDetails } from "@/domain/itemDetails";
 import { MediaData, mediaKey } from "@/domain/media";
 import { defaultConfig, type Action, type ShelfConfig } from "@/domain/types";
 
@@ -17,6 +18,8 @@ function rowData(r: ImportRow): MediaData {
   const url = r.imageUrl?.trim() ? importImageUrl(r.imageUrl) : null;
   return MediaData.parse({ title: r.name.trim(), subtitle: subtitle ? [subtitle] : [], image: url ? { url, color: null, width: null, height: null } : null });
 }
+
+const detailsJson = (d: ItemDetails | null | undefined) => (tidyDetails(d) ? JSON.stringify(tidyDetails(d)) : null);
 
 /**
  * Create a private, frozen `item` pile from mapped file rows, all in one transaction: the import record,
@@ -46,7 +49,7 @@ export async function createImport(owner: string, input: ImportRequest): Promise
       importId: input.importId,
       name: input.name.trim(),
       question: input.question.trim(),
-      rows: input.rows.map((r, i) => ({ key: r.key ? keyOf(input.importId, r.key) : `${input.importId}:${i}`, data: rowData(r) })),
+      rows: input.rows.map((r, i) => ({ key: r.key ? keyOf(input.importId, r.key) : `${input.importId}:${i}`, data: rowData(r), details: r.details })),
     });
     return { id, created: true };
   });
@@ -56,13 +59,13 @@ export async function createImport(owner: string, input: ImportRequest): Promise
  * The rows of a new import, the frozen pile over them and its items, in the caller's transaction (which
  * has made the import record). `ids` are the rows' local ids, in the order given.
  */
-export async function insertImportedPile(tx: Queryable, owner: string, p: { importId: string; name: string; question: string; rows: { key: string; data: MediaData }[] }): Promise<{ id: string; ids: number[] }> {
+export async function insertImportedPile(tx: Queryable, owner: string, p: { importId: string; name: string; question: string; rows: { key: string; data: MediaData; details?: ItemDetails | null }[] }): Promise<{ id: string; ids: number[] }> {
   const keys = p.rows.map((r) => r.key);
   const { rows: inserted } = await tx.query<{ id: string; external_key: string }>(
-    `INSERT INTO media_items(account_id, source, unit, external_key, data)
-     SELECT $1, 'import', 'item', u.key, u.data FROM unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS u(key, data, n) ORDER BY u.n
+    `INSERT INTO media_items(account_id, source, unit, external_key, data, details)
+     SELECT $1, 'import', 'item', u.key, u.data, u.details FROM unnest($2::text[], $3::jsonb[], $4::jsonb[]) WITH ORDINALITY AS u(key, data, details, n) ORDER BY u.n
      RETURNING id, external_key`,
-    [owner, keys, p.rows.map((r) => JSON.stringify(r.data))],
+    [owner, keys, p.rows.map((r) => JSON.stringify(r.data)), p.rows.map((r) => detailsJson(r.details))],
   );
   const byKey = new Map(inserted.map((r) => [r.external_key, Number(r.id)]));
   const ids = keys.map((k) => byKey.get(k)!);
@@ -101,14 +104,14 @@ async function importRecord(q: Queryable, owner: string, id: string, lock = fals
 }
 
 async function storedRows(q: Queryable, owner: string, importId: string): Promise<StoredRow[]> {
-  const { rows } = await q.query<{ id: string; external_key: string; data: unknown; removed: boolean }>(
-    "SELECT id, external_key, data, removed_at IS NOT NULL AS removed FROM media_items WHERE account_id = $1 AND source = 'import' AND external_key LIKE $2 ORDER BY id",
+  const { rows } = await q.query<{ id: string; external_key: string; data: unknown; details: ItemDetails | null; removed: boolean }>(
+    "SELECT id, external_key, data, details, removed_at IS NOT NULL AS removed FROM media_items WHERE account_id = $1 AND source = 'import' AND external_key LIKE $2 ORDER BY id",
     [owner, `${importId}:%`],
   );
   return rows.map((r) => {
     const d = MediaData.parse(r.data);
     const [, kind, key] = r.external_key.split(":");
-    return { id: Number(r.id), key: kind === "k" ? key : null, name: d.title, subtitle: d.subtitle[0] ?? null, image: d.image?.url ?? null, removed: r.removed };
+    return { id: Number(r.id), key: kind === "k" ? key : null, name: d.title, subtitle: d.subtitle[0] ?? null, image: d.image?.url ?? null, details: r.details, removed: r.removed };
   });
 }
 
@@ -129,11 +132,11 @@ async function prepare(q: Queryable, owner: string, importId: string, input: Ref
   const record = await importRecord(q, owner, importId, lock);
   const shelf = await shelfRow(owner, input.pile, q, lock);
   if (shelf.config.importId !== importId) throw notFound();
-  const plan = planRefresh(await storedRows(q, owner, importId), input.rows as KeyedImportRow[], input.links, input.keepMissing);
+  const plan = planRefresh(await storedRows(q, owner, importId), input.rows as KeyedImportRow[], input.links, input.keepMissing, input.sameSource);
   if (typeof plan === "string") throw new HttpError(422, plan, PLAN_PROBLEM[plan]);
   const { rows: others } = await q.query<{ id: string }>("SELECT id FROM shelves WHERE account_id = $1 AND config->>'importId' = $2 AND id <> $3 ORDER BY created_at, id", [owner, importId, shelf.id]);
   const digest = createHash("sha256")
-    .update(JSON.stringify([importId, record.revision, shelf.id, input.rows.map((r) => [r.key, r.name, r.subtitle ?? null, r.imageUrl ?? null]), (input.links ?? []).map((l) => [l.id, l.key]), !!input.keepMissing, others.map((o) => o.id)]))
+    .update(JSON.stringify([importId, record.revision, shelf.id, input.rows.map((r) => [r.key, r.name, r.subtitle ?? null, r.imageUrl ?? null, tidyDetails(r.details)]), (input.links ?? []).map((l) => [l.id, l.key]), !!input.keepMissing, !!input.sameSource, others.map((o) => o.id)]))
     .digest("base64url");
   return { record, shelf, plan, others: others.map((o) => o.id), digest };
 }
@@ -181,9 +184,9 @@ async function applyRows(tx: Queryable, owner: string, importId: string, plan: R
   const write = plan.kept.filter((k) => relinked || k.changed || k.returning);
   if (write.length)
     await tx.query(
-      `UPDATE media_items m SET external_key = u.key, data = u.data, removed_at = NULL, updated_at = now()
-         FROM unnest($2::bigint[], $3::text[], $4::jsonb[]) AS u(id, key, data) WHERE m.account_id = $1 AND m.id = u.id`,
-      [owner, write.map((k) => k.id), write.map((k) => keyOf(importId, k.row.key)), write.map((k) => JSON.stringify(rowData(k.row)))],
+      `UPDATE media_items m SET external_key = u.key, data = u.data, details = u.details, removed_at = NULL, updated_at = now()
+         FROM unnest($2::bigint[], $3::text[], $4::jsonb[], $5::jsonb[]) AS u(id, key, data, details) WHERE m.account_id = $1 AND m.id = u.id`,
+      [owner, write.map((k) => k.id), write.map((k) => keyOf(importId, k.row.key)), write.map((k) => JSON.stringify(rowData(k.row))), write.map((k) => detailsJson(k.row.details))],
     );
   if (plan.removed.length) await tx.query("UPDATE media_items SET removed_at = now(), updated_at = now() WHERE account_id = $1 AND id = ANY($2::bigint[])", [owner, plan.removed.map((r) => r.id)]);
 }
@@ -191,10 +194,10 @@ async function applyRows(tx: Queryable, owner: string, importId: string, plan: R
 async function addRows(tx: Queryable, owner: string, importId: string, rows: KeyedImportRow[]): Promise<number[]> {
   if (!rows.length) return [];
   const { rows: out } = await tx.query<{ id: string; external_key: string }>(
-    `INSERT INTO media_items(account_id, source, unit, external_key, data)
-     SELECT $1, 'import', 'item', u.key, u.data FROM unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS u(key, data, n) ORDER BY u.n
+    `INSERT INTO media_items(account_id, source, unit, external_key, data, details)
+     SELECT $1, 'import', 'item', u.key, u.data, u.details FROM unnest($2::text[], $3::jsonb[], $4::jsonb[]) WITH ORDINALITY AS u(key, data, details, n) ORDER BY u.n
      RETURNING id, external_key`,
-    [owner, rows.map((r) => keyOf(importId, r.key)), rows.map((r) => JSON.stringify(rowData(r)))],
+    [owner, rows.map((r) => keyOf(importId, r.key)), rows.map((r) => JSON.stringify(rowData(r))), rows.map((r) => detailsJson(r.details))],
   );
   return out.map((r) => Number(r.id)).sort((a, b) => a - b);
 }
@@ -205,8 +208,8 @@ async function splitImport(tx: Queryable, owner: string, importId: string, pile:
   const copy = randomUUID();
   await tx.query("INSERT INTO imports(id, account_id, revision, adapter, historical) SELECT $3, account_id, revision, adapter, historical FROM imports WHERE account_id = $1 AND id = $2", [owner, importId, copy]);
   const { rows: made } = await tx.query<{ from_id: string; to_id: string }>(
-    `WITH src AS (SELECT id, unit, substr(external_key, length($2) + 1) AS rest, data, removed_at FROM media_items WHERE account_id = $1 AND source = 'import' AND external_key LIKE $2 || ':%'),
-          ins AS (INSERT INTO media_items(account_id, source, unit, external_key, data, removed_at) SELECT $1, 'import', unit, $3 || rest, data, removed_at FROM src ORDER BY id RETURNING id, external_key)
+    `WITH src AS (SELECT id, unit, substr(external_key, length($2) + 1) AS rest, data, details, removed_at FROM media_items WHERE account_id = $1 AND source = 'import' AND external_key LIKE $2 || ':%'),
+          ins AS (INSERT INTO media_items(account_id, source, unit, external_key, data, details, removed_at) SELECT $1, 'import', unit, $3 || rest, data, details, removed_at FROM src ORDER BY id RETURNING id, external_key)
      SELECT src.id AS from_id, ins.id AS to_id FROM src JOIN ins ON ins.external_key = $3 || src.rest`,
     [owner, importId, copy],
   );
