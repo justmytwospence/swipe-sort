@@ -18,7 +18,7 @@ import { PublicShelf } from "@/ui/PublicShelf";
 import { clauseLabel, fieldOptions } from "@/ui/Rules";
 import { Shelves } from "@/ui/Shelves";
 import { ShelfEditor } from "@/ui/ShelfEditor";
-import { FakeLastfm, type Play } from "./lastfm-support";
+import { FakeLastfm, lastfmResponse, type Play } from "./lastfm-support";
 import { call, freshDb, ORIGIN, seedAccount, sessionFor, testEnv } from "./support";
 import { installDomPolyfills } from "./ui-support";
 
@@ -69,11 +69,7 @@ beforeEach(async () => {
   forgetMe();
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, ORIGIN);
-    if (url.hostname === "ws.audioscrobbler.com") {
-      const q = Object.fromEntries(url.searchParams);
-      const r = await lastfm.recentTracks(q.user, { from: Number(q.from), to: Number(q.to), page: Number(q.page), limit: Number(q.limit) });
-      return Response.json({ recenttracks: { track: r.tracks, "@attr": { page: String(r.page), totalPages: String(r.totalPages), total: String(r.total) } } });
-    }
+    if (url.hostname === "ws.audioscrobbler.com") return lastfmResponse(lastfm, url);
     if (url.origin !== ORIGIN) throw new Error(`unexpected request to ${url.origin}`);
     return dispatch(new Request(url, { method: init?.method, body: init?.body, headers: { "content-type": "application/json", origin: ORIGIN, cookie: `bs_session=${session}` } }), url.pathname.split("/").slice(2));
   });
@@ -128,6 +124,26 @@ describe("Account", () => {
     await waitFor(() => expect(row().textContent).toContain("Disconnected. Your piles and imported library stay here."));
     expect(names(row())).toEqual(["Reconnect Last.fm"]);
     expect((await db().query("SELECT 1 FROM media_items WHERE removed_at IS NULL AND source = 'lastfm'")).rows).toHaveLength(7);
+  });
+});
+
+describe("when this month's requests are used up", () => {
+  it("says so and when they reset, and goes on afterwards", async () => {
+    const now = new Date();
+    await db().query("INSERT INTO lastfm_usage(period, start, requests) VALUES ('month', $1, 50000)", [Date.UTC(now.getUTCFullYear(), now.getUTCMonth()) / 1000]);
+    await connectLastfm(owner, "listener");
+    await act(async () => void (await loadMe(true)));
+    render(<Account />);
+    fireEvent.click(within(row()).getByRole("button", { name: "Sync now" }));
+    const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+    await waitFor(() => expect(row().textContent).toContain(`Sync stopped: SwipeSort has made all the requests Last.fm allows it this month. They reset on ${reset} (UTC)`));
+    expect(lastfm.calls).toEqual([]);
+
+    await db().query("DELETE FROM lastfm_usage");
+    await db().query("UPDATE music_runs SET retry_at = NULL");
+    fireEvent.click(within(row()).getByRole("button", { name: "Sync now" }));
+    await waitFor(() => expect(row().textContent).toMatch(/Last synced just now/), { timeout: 15_000 });
+    expect(row().textContent).not.toContain("Sync stopped");
   });
 });
 
