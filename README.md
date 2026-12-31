@@ -8,9 +8,10 @@ Where the items come from:
 
 - **Books** from your [Hardcover](https://hardcover.app) library.
 - **Movies and TV** (whole shows, seasons or episodes) from your [Trakt](https://trakt.tv) history, ratings and watchlist.
+- **Music** (albums, tracks or artists) from your Spotify streaming history or a spreadsheet, or from [Last.fm](#lastfm) where the server has a key for it.
 - **Anything else** from a CSV, TSV or Excel (.xlsx) file: map a name column, and optionally a subtitle and an image link. No service connection needed.
 
-SwipeSort is an independent project and is not affiliated with Hardcover. SwipeSort uses Trakt but is not endorsed or certified by Trakt. It only reads from both services and never changes anything there.
+SwipeSort is an independent project and is not affiliated with Hardcover. SwipeSort uses Trakt but is not endorsed or certified by Trakt. It only reads from these services and never changes anything there.
 
 Source: <https://github.com/justmytwospence/swipe-sort>.
 
@@ -59,20 +60,26 @@ Trakt powers movies and TV. Read Trakt's [app registration guide](https://develo
 
 SwipeSort reads `users/settings`, movie and episode history, ratings, the watchlists and season details for the shows involved; it never writes to Trakt. Poster artwork is cached per account in the database, as Trakt's [image guidelines](https://developer.trakt.tv/docs/images) require, and served to that account through `/api/artwork/:id` (and, for titles in a shared movie or TV pile, on its public page through `/api/share/:token/artwork/:entry`, or for a template's through `/api/template/:token/artwork/:image`). Show the notice "SwipeSort uses Trakt but is not endorsed or certified by Trakt" wherever Trakt data appears.
 
-## Last.fm (not for use yet)
+## Last.fm
 
-Ranking artists, albums and tracks from a Last.fm listening history is built and tested against fixtures, and **switched off**. Don't switch it on for anyone, yourself included, until Last.fm has agreed to it. Its [API terms](https://www.last.fm/api/tos) ask for things only the operator can settle:
+Set `LASTFM_API_KEY` (from <https://www.last.fm/api/account/create>), when building and when running, to rank artists, albums and tracks from a Last.fm listening history: it adds a connection by username on Account, a Music tab in Library and the pile types. Without it there is no connection, tab, pile type or route for it, no page mentions it and nothing calls Last.fm (`src/domain/gates.ts`). The key stays on the server. Removed again, the Last.fm piles are hidden and their public pages stop; the rows stay in the database. Listening histories as files (Music, below) need no key.
 
-- this use needs an active **Pro account**;
-- data may be cached only temporarily, while a pile keeps its items for as long as it exists;
-- its data needs a linked credit ("powered by AudioScrobbler and Last.fm", with links to the user and catalogue pages), which SwipeSort shows wherever that data is;
-- artwork isn't included, so SwipeSort asks for none and sets typeset covers.
+SwipeSort keeps to these limits from the [API terms](https://www.last.fm/api/tos), for everyone on the server together (`src/server/lastfm.ts`, `db/013_lastfm_usage.sql`):
 
-Open questions to put to Last.fm first: whether the Pro account is the operator's or every connected listener's; how long titles, play counts and dates may be kept, and whether they may stay in piles after someone disconnects (today they do; the plays and totals behind them are deleted at once); and whether a published pile may show its titles. Then say what is read and kept on `/privacy` and `/copyright`, which don't mention Last.fm, and ask for a higher rate limit if many people will connect.
+- **Requests**: at most 600 in any five minutes (2 a second on average) and 50,000 per calendar month (UTC), counted before each one is sent. At a limit an import waits where it is; when the month is used up, Account says when it resets.
+- **Storage**: at most 50 MB of Last.fm data: plays, totals and library rows, without indexes. An import that would pass it stops and says so.
+- **Retention**: single plays are kept for the window being read and the day before it, and dropped once an account hasn't synced for a week. Dropping happens when anyone starts a sync, so a server nobody uses, or one whose key was removed, keeps them until then.
+- **Credit**: "Powered by AudioScrobbler and Last.fm", linked, with links to the user and catalogue pages, wherever its data is.
+- **Images**: none. The terms don't license them, so SwipeSort asks for none and sets typeset covers.
 
-It exists only when `LASTFM_API_KEY` and `LASTFM_RIGHTS_CONFIRMED=1` are both set, when building and when running (`src/domain/gates.ts`). Otherwise there is no connection, Library tab, pile type or route for it, and nothing calls Last.fm. Turned off again, its piles are hidden and their public pages stop; the rows stay in the database.
+Whoever sets the key answers for the rest of the terms:
 
-How it works: **Account → Connections** takes a public username, which is never a way to sign in. A sync (`src/server/lastfm.ts`) reads one page of plays per request, in windows of 180 days up to a time fixed when it starts, and adds each page to the account's totals in the transaction that moves its cursor, so it can stop anywhere and never counts a page twice. A refresh goes back 24 hours for plays that were sent late; plays that arrive later than that, and ones deleted on Last.fm, are only noticed after disconnecting and connecting again. An item is known by its MusicBrainz id, or else by artist and title (and album, for a track); one that reads the same with and without an id is kept twice, marked "Possible duplicate" (`src/domain/music.ts`). Release years aren't in the history, so they are unknown.
+- Each database counts only its own requests and storage. Staging, production and a laptop using one key could pass the limits together, so watch the total: `SELECT to_timestamp(start), requests FROM lastfm_usage WHERE period = 'month'`.
+- The terms ask for an active Pro account, and for Last.fm's agreement to commercial use.
+- They allow data to be cached only temporarily. Totals stay until someone disconnects, and titles, play counts and dates in the library stay with its piles, also after that, until the account is deleted. Whether that is acceptable, and whether a published pile may show its titles, is for you to settle with Last.fm.
+- Ask Last.fm for higher limits before many people connect: a history of 100,000 plays takes 500 requests or more.
+
+How it works: **Account → Connections** takes a public username, which is never a way to sign in. A sync (`src/server/lastfm.ts`) reads one page of plays per request, in windows of 180 days up to a time fixed when it starts, and adds each page to the account's totals in the transaction that moves its cursor, so it can stop anywhere and never counts a page twice. A refresh goes back 24 hours for plays that were sent late, comparing them with the ones it kept; if those have been dropped, that day is taken out of the totals first and counted again. Plays that arrive later than that, and ones deleted on Last.fm, are only noticed after disconnecting and connecting again. An item is known by its MusicBrainz id, or else by artist and title (and album, for a track); one that reads the same with and without an id is kept twice, marked "Possible duplicate" (`src/domain/music.ts`). Release years aren't in the history, so they are unknown.
 
 ## Choosing items by hand
 
@@ -97,6 +104,7 @@ New pile → Import file accepts UTF-8 `.csv` and `.tsv` and the first sheet of 
 | Trails and hikes | GPX files (up to 25 MB each) and sheets: each trail once, or each recorded outing. Tracks of the same shape are offered as one trail; the coordinates and times stay on the device. |
 | Blogs and articles | OPML and saved RSS or Atom files: feeds, or their articles. |
 | Podcasts | OPML, saved feeds and a listening history as a sheet: shows, or episodes. Subscribing doesn't count as listening, and an unknown status is not "unplayed". |
+| Music | Spotify's streaming history (its .json files, up to 50 MB each, extended or not) and sheets of plays or of a collection (up to 50,000 rows and 20 MB): albums, tracks or artists. Podcasts and streams under 30 seconds are skipped, and a play in two files counts once. Versions stay apart, and look-alikes are yours to join. Plays and dates only filter and stay on the device. |
 
 **Looking up a feed.** For feeds and podcasts you can also have the server read one public feed at a time (`POST /api/feeds`, `src/server/feed-fetch.ts`). It refuses addresses that look private, resolves and checks every hop against private networks and connects to exactly the address it checked, follows at most 3 redirects, stops at 5 MB or 10 seconds, and stores and logs nothing. Updating such a pile keeps items the feed no longer lists unless you untick "Keep items that aren't in this file".
 
@@ -155,7 +163,7 @@ Releases go through Git. The Vercel project is connected to the repository and d
 - **Pick the public origin once.** Passkeys are bound to the hostname of `APP_ORIGIN`, so moving to another address later strands every account whose only sign-in is a passkey. Register each provider's OAuth client against that exact origin.
 - **Keep Preview and Production fully separate:** their own Neon database, their own `TOKEN_KEY` (never reused or copied between environments or from a local install) and their own OAuth clients with their own redirect URIs. Never copy a local database, sessions, passkeys or grants into either.
 - **Staging is public but separate.** Vercel's Standard Protection covers `*.vercel.app` deployment URLs; custom domains like `staging.swipesort.net` are reachable without a Vercel login. Staging has its own database, `TOKEN_KEY`, Hardcover app and redirect URIs.
-- Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, and `TRAKT_CLIENT_ID`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
+- Set the variables from `.env.example` per environment in Vercel: `APP_ORIGIN`, `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED`, `TOKEN_KEY`, and for each provider `HARDCOVER_CLIENT_ID` with `HARDCOVER_CLIENT_SECRET`, `TRAKT_CLIENT_ID` and, for music, `LASTFM_API_KEY`. Leave `TAKEDOWN_EMAIL` unset until a real, monitored inbox exists; public pile sharing stays off until then.
 - **Build guard.** `pnpm build` first runs `scripts/check-deployment.ts`. Locally it does nothing. On Vercel it stops the build unless `APP_ORIGIN` is a bare `https://` origin, `DATABASE_URL` is a remote Postgres URL with `sslmode=require`, `TOKEN_KEY` is 32 base64 bytes, the provider settings are well formed and no test stub flag is set. A **Production** build also needs both Hardcover and Trakt configured and `SWIPESORT_RELEASE_READY=1`.
 - **`SWIPESORT_RELEASE_READY`** is a manual release gate. Set it in Production only once the acceptance checklist below has passed against a Preview. It only guards builds: aliasing an existing Preview deployment to the production address skips it, so never promote a staging deployment. Build Production from source with Production settings.
 - **Migrations** run inside the Vercel build: `pnpm vercel-build` is the deployment check, then `scripts/migrate.ts` against that environment's `DATABASE_URL_UNPOOLED`, then `next build`. So merging to `dev` migrates staging and releasing migrates production. They are additive and serialized by an advisory lock; a failed migration fails the build and leaves the previous deployment serving. To run one by hand: `vercel env run -e <preview|production> -- pnpm db:migrate`.
