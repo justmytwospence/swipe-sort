@@ -64,6 +64,11 @@ export function syncDriver(source: ConnectionId) {
       for (let i = 0; i < 5000 && !status.done && status.connected !== false; i++) {
         if (status.run?.phase === "failed") break;
         const wait = status.run?.retry_at ? Math.max(0, Date.parse(status.run.retry_at) - Date.now()) : 0;
+        // Longer than a page stays open: say why. The run goes on the next time SwipeSort is opened.
+        if (wait > 3600_000) {
+          store.error = status.run?.error ?? "Sync failed";
+          break;
+        }
         if (wait) await sleep(Math.min(wait + 100, 120_000));
         status = await step("continue");
         store.status = status;

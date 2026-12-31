@@ -12,6 +12,13 @@ export const lastfmRow = (p: Play) => ({
   date: { uts: String(p.at), "#text": "" },
 });
 
+/** The same, as the API answers over HTTP. */
+export async function lastfmResponse(api: FakeLastfm, url: URL): Promise<Response> {
+  const q = Object.fromEntries(url.searchParams);
+  const r = await api.recentTracks(q.user, { from: Number(q.from), to: Number(q.to), page: Number(q.page), limit: Number(q.limit) });
+  return Response.json({ recenttracks: { track: r.tracks, "@attr": { page: String(r.page), totalPages: String(r.totalPages), total: String(r.total) } } });
+}
+
 export class FakeLastfm implements LastfmTransport {
   calls: { username: string; from: number; to: number; page: number; limit: number }[] = [];
   /** Runs before a request is answered: change the history, or throw. */
