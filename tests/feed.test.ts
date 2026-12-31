@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalFeedUrl, durationSeconds, feedDate, hasFeedToken, safeText } from "@/domain/feed";
+import { canonicalFeedUrl, durationSeconds, feedDate, hasFeedToken, safeText, withoutProse } from "@/domain/feed";
 
 describe("feed URLs", () => {
   it("normalizes scheme, host, port and fragment but keeps path, query and protocol", () => {
@@ -61,5 +61,13 @@ describe("feed values", () => {
     expect(durationSeconds("1:75:00")).toBeNull();
     expect(durationSeconds("about an hour")).toBeNull();
     expect(durationSeconds("-5")).toBeNull();
+  });
+});
+
+describe("withoutProse", () => {
+  it("empties only text it can close, and leaves the rest as it was", () => {
+    expect(withoutProse('<item><title>A</title><summary type="html">a &lt;b&gt;</summary><itunes:summary>c</itunes:summary></item>')).toBe('<item><title>A</title><summary type="html"></summary><itunes:summary></itunes:summary></item>');
+    for (const kept of ['<content type="xhtml"><div>x</div></content>', "<description/><title>b</title>", "<description>never closed", "<description><![CDATA[never closed", "<contents>x</contents>", "<media:description>x</media:description>"]) expect(withoutProse(kept)).toBe(kept);
+    expect(withoutProse("<description>a<![CDATA[</description>]]>b<![CDATA[c]]></description><guid>1</guid>")).toBe("<description></description><guid>1</guid>");
   });
 });

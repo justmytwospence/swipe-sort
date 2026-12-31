@@ -102,3 +102,31 @@ export function durationSeconds(raw: string): number | null {
   }
   return Number.isSafeInteger(n) ? n : null;
 }
+
+const PROSE = /<(description|content:encoded|itunes:summary|itunes:subtitle|summary|content|psc:chapters)(?=[\s>])[^<>]*>/g;
+
+/**
+ * A feed without the text of its items, which is most of a podcast's: show notes nothing here reads.
+ * An element with markup of its own (rather than CDATA or escaped text) is left as it is.
+ */
+export function withoutProse(xml: string): string {
+  let out = "";
+  let from = 0;
+  PROSE.lastIndex = 0;
+  for (let open = PROSE.exec(xml); open; open = PROSE.exec(xml)) {
+    if (open[0].endsWith("/>")) continue;
+    const close = `</${open[1]}`;
+    let at = PROSE.lastIndex;
+    for (;;) {
+      at = xml.indexOf("<", at);
+      if (at < 0) return out + xml.slice(from);
+      if (!xml.startsWith("<![CDATA[", at)) break;
+      at = xml.indexOf("]]>", at);
+      if (at < 0) return out + xml.slice(from);
+    }
+    if (!xml.startsWith(close, at)) continue;
+    out += xml.slice(from, PROSE.lastIndex);
+    from = PROSE.lastIndex = at;
+  }
+  return out + xml.slice(from);
+}
