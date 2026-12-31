@@ -26,7 +26,7 @@ vi.hoisted(() => {
   // jsdom brings its own Uint8Array, which PGlite doesn't recognize in the Buffers Node makes.
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer) as Uint8ArrayConstructor;
   // The registry reads this when it is imported, as a build does.
-  Object.assign(process.env, { SWIPESORT_SOURCES: "lastfm", LASTFM_API_KEY: "f".repeat(32), LASTFM_RIGHTS_CONFIRMED: "1" });
+  Object.assign(process.env, { SWIPESORT_SOURCES: "lastfm", LASTFM_API_KEY: "f".repeat(32) });
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} }),

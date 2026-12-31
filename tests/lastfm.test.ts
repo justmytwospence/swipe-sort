@@ -8,7 +8,7 @@ import { FakeLastfm, type Play } from "./lastfm-support";
 import { call, freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
 // The registry reads this when it is imported, as a build does.
-vi.hoisted(() => Object.assign(process.env, { SWIPESORT_SOURCES: "lastfm", LASTFM_API_KEY: "f".repeat(32), LASTFM_RIGHTS_CONFIRMED: "1" }));
+vi.hoisted(() => Object.assign(process.env, { SWIPESORT_SOURCES: "lastfm", LASTFM_API_KEY: "f".repeat(32) }));
 
 const DAY = 86_400;
 const NOW = Date.UTC(2026, 5, 1) / 1000;
@@ -383,7 +383,7 @@ describe("the connection", () => {
   it("needs its key when it runs, not only when it was built", async () => {
     const session = await sessionFor(db(), owner);
     await connectLastfm(owner, "listener");
-    vi.stubEnv("LASTFM_RIGHTS_CONFIRMED", "");
+    vi.stubEnv("LASTFM_API_KEY", " ");
     testEnv();
     try {
       expect(() => httpTransport()).toThrow("Not found");
