@@ -59,6 +59,13 @@ export function hasFeedToken(url: string): boolean {
   });
 }
 
+/** Why an address can't be looked up, or null. */
+export function feedAddressProblem(raw: string): string | null {
+  const url = canonicalFeedUrl(raw);
+  if (!url) return "Enter the feed's address, starting with https://.";
+  return hasFeedToken(url) ? "That address looks private to you, so SwipeSort won't send it anywhere. Save the feed and choose the file instead." : null;
+}
+
 const URL_LIKE = [
   /:\/\/|\bwww\.\w/i,
   /[^\s@]@[^\s@]+\.[a-z]{2,}/i, // email addresses

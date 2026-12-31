@@ -6,7 +6,7 @@ import { append, startRound } from "./actions";
 import { serveArtwork } from "./artwork";
 import { assertSameOrigin, body, clientIp, errorResponse, HttpError, json, notFound, rateLimit } from "./http";
 import { libraryPage, loadLists, mediaPage, setOverrides } from "./library";
-import { fetchFeed } from "./feed-fetch";
+import { fetchFeed, VALIDATOR } from "./feed-fetch";
 import { applyRefresh, createImport, importInfo, previewRefresh } from "./import";
 import { buildPublic, ownerShare, publish, publishingEnabled, revoke, sharedPoster } from "./shares";
 import { claimTemplate, previewTemplate, publicTemplate, publishTemplate, templateArt, templateGone, withdrawTemplate } from "./pile-templates";
@@ -159,10 +159,12 @@ add("POST", "imports/:id/refresh", async ({ req, account, params }) => {
 });
 
 // A public feed's text, for the browser to read. Asked for one feed at a time; nothing is kept.
+const Address = z.string().max(2048);
+const Validator = z.string().regex(VALIDATOR).optional();
 add("POST", "feeds", async ({ req, account }) => {
-  const { url } = await body(req, z.object({ url: z.string().max(2048) }).strict());
+  const { url, since } = await body(req, z.object({ url: Address, since: z.object({ etag: Validator, lastModified: Validator, url: Address.optional() }).strict().optional() }).strict());
   await rateLimit("feed", account.id);
-  return json(await fetchFeed(url));
+  return json(await fetchFeed(url, since));
 });
 
 // --- shelves --------------------------------------------------------------
