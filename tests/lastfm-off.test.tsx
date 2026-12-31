@@ -12,6 +12,8 @@ import { openSources } from "@/domain/gates";
 import { MEDIA_UNITS } from "@/domain/media";
 import { CONNECTION_IDS, PROVIDER_IDS, SOURCE_IDS, UNITS } from "@/domain/registry";
 import { defaultConfig } from "@/domain/types";
+import Copyright from "@/app/copyright/page";
+import Privacy from "@/app/privacy/page";
 import { availability, getConfig } from "@/server/config";
 import { sha256 } from "@/server/crypto";
 import { db } from "@/server/db";
@@ -161,6 +163,15 @@ describe("on the pages", () => {
     expect(document.body.innerHTML.replace(/lucide[\w-]*/g, "").match(WORDS)).toBeNull();
     expect(screen.queryByRole("button", { name: "Music" })).toBeNull();
     expect(requests.filter((r) => !r.startsWith("/api/") || WORDS.test(r))).toEqual([]);
+  });
+
+  it("isn't mentioned on Privacy and Copyright", () => {
+    for (const page of [<Privacy key="p" />, <Copyright key="c" />]) {
+      render(page);
+      expect(document.body.textContent).toMatch(/Hardcover/);
+      expect(document.body.innerHTML).not.toMatch(/last\.?fm|audioscrobbler/i);
+      cleanup();
+    }
   });
 
   it("isn't synced even when an account claims to be connected to it", async () => {

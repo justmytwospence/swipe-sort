@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { SOURCE_IDS } from "@/domain/registry";
+import { Attribution } from "@/ui/Attribution";
 import "@/ui/public.css";
 
 export const metadata: Metadata = { title: "Privacy" };
+
+/** Only where the server has a key for it (`domain/gates.ts`). */
+const lastfm = SOURCE_IDS.includes("lastfm");
 
 export default function Privacy() {
   return (
@@ -38,6 +43,26 @@ export default function Privacy() {
         <p>When you connect Trakt, SwipeSort reads your Trakt username and account id, your watch history for movies and episodes, your ratings and your watchlist, plus season details for the shows that appear in them (so it can tell how many episodes have aired). It reads the poster artwork Trakt provides for those titles and keeps a private copy, because Trakt asks apps to cache its images; the copy is shown to you, and on a public page only if you publish a movie or TV pile, or a template made from one, that includes that title.</p>
         <p>SwipeSort only reads from Hardcover and Trakt. It never changes your history, ratings, lists or watchlist there.</p>
 
+        {lastfm && (
+          <>
+            <h2>What we read from Last.fm</h2>
+            <p>
+              When you enter a Last.fm username, SwipeSort reads that user&apos;s public listening history: the artist, album and title of each play, when it was, and their MusicBrainz ids. It asks for no pictures, no friends and no sign-in, so it can&apos;t tell whose username it is, and it never changes anything there.
+            </p>
+            <ul>
+              <li>
+                <b>The plays themselves</b> are kept only while they are being counted, and the last day&apos;s until the next sync so that none is counted twice. Without another sync they are deleted after a week.
+              </li>
+              <li>
+                <b>What they add up to</b> stays until you disconnect: how often each artist, album and track was played, and when first and last.
+              </li>
+              <li>
+                <b>Your music library</b>, which has those same facts for the rules of your piles, stays with the piles until you delete your SwipeSort data.
+              </li>
+            </ul>
+          </>
+        )}
+
         <h2>Watch status</h2>
         <p>Rules for movie and TV piles use only what Trakt has recorded:</p>
         <ul>
@@ -52,6 +77,9 @@ export default function Privacy() {
         <h2>Imported files</h2>
         <p>
           When you import a CSV, TSV or Excel file, your browser reads it and sends only the columns you map: a name for each row, and optionally a subtitle and an image link. The file itself and every other column stay on your device. Imported piles are private. Image links are loaded straight from the sites they point to whenever the pile is shown, without telling those sites which page you came from; those sites can still see your IP address. SwipeSort doesn&apos;t copy those images.
+        </p>
+        <p>
+          A listening history, such as the one Spotify lets you download, is added up in your browser. Only the names of the albums, tracks or artists you rank are sent, with a cover link if you map one: not what you played when, how often, or anything else in those files.
         </p>
         <p>
           To recognize the same items in a newer version of a file, your browser turns what identifies each row (an ID, for example) into a code with a secret it keeps to itself, and sends only the code. What you filter by, and the choices you make while importing, also stay in your browser. Signing out erases them from it.
@@ -71,12 +99,13 @@ export default function Privacy() {
         <p>Your appearance choice (System, Light or Dark) is saved only in this browser&apos;s local storage. It is never sent to SwipeSort&apos;s servers or tracked.</p>
 
         <h2>How long we keep it</h2>
-        <p>Until you delete it. There is no automatic expiry and no analytics or advertising profile built from your data.</p>
+        <p>Until you delete it{lastfm && ", apart from the plays read from Last.fm, as described above"}. There is no {lastfm && "other "}automatic expiry and no analytics or advertising profile built from your data.</p>
 
         <h2>Disconnecting a service</h2>
         <p>
           Disconnecting Hardcover or Trakt stops syncing, deletes the stored grant and asks the service to revoke it. Your piles, judgments and the library copy already here stay, and the service account stays reserved for you, so reconnecting the same account picks up where you left off. You can only disconnect a service when you have another way to sign in.
         </p>
+        {lastfm && <p>Disconnecting Last.fm stops syncing and deletes the plays and what they add up to. Your piles, judgments and the music library already here stay.</p>}
 
         <h2>Sharing</h2>
         <p>
@@ -89,6 +118,11 @@ export default function Privacy() {
           <li>
             <b>Movie and TV piles</b> (movies, shows, seasons and episodes) show titles, release years (for movies and shows), the show name and season and episode numbers (for seasons and episodes), Trakt&apos;s poster images, and your SwipeSort ranks or tiers. They never show when you watched something, how often, your Trakt ratings, your watchlist, your Trakt username or any account id.
           </li>
+          {lastfm && (
+            <li>
+              <b>Music piles</b> show the names of artists, albums and tracks, links to their Last.fm pages, and your SwipeSort ranks or tiers. They never show when or how often you played something, or your Last.fm username.
+            </li>
+          )}
           <li>
             <b>Imported piles</b> show only the name and subtitle of each row and your ranks or tiers. The image links in your file are never published: the page uses typeset covers instead, and nothing else from your file is included.
           </li>
@@ -119,6 +153,11 @@ export default function Privacy() {
         <p>
           Book data and cover images come from <a href="https://hardcover.app">Hardcover</a>. Movie and TV data and artwork come from <a href="https://trakt.tv">Trakt</a>. SwipeSort uses Trakt but is not endorsed or certified by Trakt. SwipeSort is an independent project and is not affiliated with, endorsed by or sponsored by Hardcover. Your use of each service is governed by its own terms and privacy policy.
         </p>
+        {lastfm && (
+          <p>
+            Music data: <Attribution source="lastfm" />. SwipeSort is not affiliated with or endorsed by Last.fm.
+          </p>
+        )}
 
         <p className="stamp">Questions about copyright or removal requests: see the <a href="/copyright">copyright page</a>.</p>
       </article>
