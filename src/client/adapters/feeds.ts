@@ -1,3 +1,5 @@
+import { originalLink } from "@/domain/itemDetails";
+import { withSuffix } from "@/domain/rollup";
 import { ApiError, post } from "../api";
 import { parseFeed, type ParsedFeed } from "../feed-xml";
 import { ImportFileError } from "../import";
@@ -35,7 +37,16 @@ function remotes(docs: ImportDocument[]) {
 
 const UNTITLED = "Your file has no title for this one. Give it a name.";
 const named = (name: string | null, fallback: string) => (name ? { name } : { name: fallback, flag: UNTITLED });
-const joinText = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ").slice(0, 200) || null;
+const DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+/** When something came out, as every device would write it. Not when it last changed. */
+const publishedOn = (f: { date: string | null; updated?: true }) => (f.date && !f.updated ? DAY.format(new Date(f.date)) : null);
+/** Whatever is known, cutting the names before the facts. */
+function lineOf(names: (string | null)[], facts: (string | null)[]): string | null {
+  const [name, fact] = [names, facts].map((l) => l.filter(Boolean).join(" · "));
+  return withSuffix(name, name && fact ? ` · ${fact}` : fact) || null;
+}
+/** The feeds the items come from, to know a newer version by when it shares none of them. */
+const sourcesOf = (docs: ImportDocument[]) => [...new Set(feeds(docs).flatMap((f) => f.feed.scope || []))];
 
 function subscriptions(docs: ImportDocument[], untitled: string): PreviewRow[] {
   const seen = new Map<string, PreviewRow>();
@@ -81,7 +92,16 @@ export const feedsAdapter: ImportAdapter = {
       f.feed.items.flatMap((i): PreviewRow[] => {
         if (seen.has(i.identity)) return [];
         seen.add(i.identity);
-        return [{ identity: `item:${i.identity}`, ...named(i.name, "Untitled article"), subtitle: joinText(f.title, i.subtitle !== f.title ? i.subtitle : null), facets: { publication: f.title, date: i.facets.date } }];
+        const originalUrl = originalLink(i.facets.link);
+        return [
+          {
+            identity: `item:${i.identity}`,
+            ...named(i.name, "Untitled article"),
+            subtitle: lineOf([f.title, i.subtitle !== f.title ? i.subtitle : null], [publishedOn(i.facets)]),
+            ...(originalUrl ? { details: { originalUrl } } : {}),
+            facets: { publication: f.title, date: i.facets.date?.slice(0, 10) ?? null },
+          },
+        ];
       }),
     );
     const isFeeds = kind === "feeds";
@@ -95,6 +115,7 @@ export const feedsAdapter: ImportAdapter = {
       errors: !isFeeds && !articles.length ? ["No articles yet. Get them for a feed above, or add its saved file."] : [],
       questions: isFeeds ? ["Which would you rather keep?"] : ["Which did you get more out of?"],
       name: isFeeds ? "Feeds" : "Articles",
+      ...(isFeeds ? {} : { sources: sourcesOf(docs) }),
     };
   },
 };
@@ -170,6 +191,7 @@ export const podcastsAdapter: ImportAdapter = {
       errors: !isShows && !list.length ? ["No episodes yet. Get them for a show above, or add a listening history."] : [],
       questions: isShows ? ["Which show would you rather keep?"] : ["Which episode did you like more?"],
       name: isShows ? "Podcasts" : "Episodes",
+      ...(isShows ? {} : { sources: sourcesOf(docs) }),
     };
   },
 };

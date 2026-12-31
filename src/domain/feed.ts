@@ -84,7 +84,9 @@ export function safeText(raw: string): string | null {
 export function feedDate(raw: string): string | null {
   const s = raw.trim();
   if (!/^\d{4}-\d{2}-\d{2}|\b\d{1,2} [a-z]{3,} \d{2,4}\b|\b[a-z]{3,} \d{1,2},? \d{4}\b/i.test(s)) return null;
-  const t = Date.parse(s);
+  // A day without a time is that day everywhere, not midnight on this device.
+  const day = s.includes(":") ? NaN : Date.parse(`${s} UTC`);
+  const t = Number.isNaN(day) ? Date.parse(s) : day;
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
