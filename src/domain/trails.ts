@@ -561,7 +561,7 @@ function parseMeasure(raw: string, unit: Unit | null, fallback: Unit): { metres:
   const own = m[2].toLowerCase();
   if (own && !Object.hasOwn(UNITS, own)) return null;
   const u = own ? UNITS[own] : unit;
-  return { metres: Math.round(n * M_PER[u ?? fallback]), guessed: !u };
+  return { metres: Math.round(n * M_PER[u ?? fallback] * 100) / 100, guessed: !u };
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

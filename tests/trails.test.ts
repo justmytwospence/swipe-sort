@@ -222,7 +222,7 @@ describe("sheet rows", () => {
 
   it("read units from the cell, then the header, then the default", () => {
     const r = rows(["Name", "Distance (km)", "Gain"], ["A", "10", "1,200"], ["B", "5.2 mi", "300 m"], ["C", "8,5", ""], ["D", "far", "0"], ["E", "0", "-"]);
-    expect(r.entries.map((e) => [e.distanceM, e.gainM])).toEqual([[10000, 366], [8369, 300], [8500, null], [null, 0], [null, null]]);
+    expect(r.entries.map((e) => [e.distanceM, e.gainM])).toEqual([[10000, 365.76], [8368.59, 300], [8500, null], [null, 0], [null, null]]);
     expect(r.warnings).toEqual(["2 distances or gains have no unit and were read as miles or feet.", "1 distance couldn't be read and was left blank.", "1 elevation gain couldn't be read and was left blank."]);
     expect(r.warnings.join()).not.toContain("far");
   });

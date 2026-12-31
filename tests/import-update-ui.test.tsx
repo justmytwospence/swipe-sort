@@ -118,6 +118,42 @@ describe("New pile from a roster", () => {
   });
 });
 
+describe("New pile from trails", () => {
+  it("corrects a distance in place, in the units shown, and takes it back", async () => {
+    render(<ImportPile />);
+    fireEvent.click(screen.getByRole("button", { name: "Trails and hikes" }));
+    const pts = [[40, 0], [40.01, 0], [40.01, 0.02]].map(([lat, lon]) => `<trkpt lat="${lat}" lon="${lon}"/>`).join("");
+    const files = [new File([`<gpx><trk><name>Bend</name><trkseg>${pts}</trkseg></trk></gpx>`], "a.gpx"), new File(["Trail,Distance\nRim Walk,5 mi\n"], "b.csv")];
+    fireEvent.change(screen.getByLabelText("Choose files to import"), { target: { files } });
+    const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+    await screen.findByLabelText("Name of Rim Walk");
+    const type = (name: string, value: string) => (fireEvent.change(field(name), { target: { value } }), fireEvent.blur(field(name)));
+
+    for (const bad of ["-3", "far", "1e9", "."]) {
+      type("Distance of Rim Walk, miles", bad);
+      expect(field("Distance of Rim Walk, miles").value).toBe("5");
+    }
+    type("Distance of Rim Walk, miles", "6.2");
+    type("Gain of Rim Walk, feet", "1,200");
+    expect(field("Subtitle of Rim Walk").value).toBe("6.2 mi · 1,200 ft gain");
+    fireEvent.click(screen.getByLabelText("Kilometers and meters"));
+    expect([field("Distance of Rim Walk, km").value, field("Gain of Rim Walk, m").value]).toEqual(["9.98", "366"]);
+    fireEvent.click(screen.getByLabelText("Miles and feet"));
+    expect([field("Distance of Rim Walk, miles").value, field("Gain of Rim Walk, feet").value]).toEqual(["6.2", "1200"]);
+    type("Distance of Rim Walk, miles", "");
+    expect(field("Subtitle of Rim Walk").value).toBe("1,200 ft gain");
+
+    fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = last<ImportRequest>();
+    expect(body.rows.map((r) => [r.name, r.subtitle])).toEqual([["Bend", expect.stringContaining("mi")], ["Rim Walk", "1,200 ft gain"]]);
+    await waitFor(async () => expect(Object.values((await keptImport("me", body.importId))!.selection.values!)).toEqual([{ distance: null, gain: expect.closeTo(365.76) }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Use the file's numbers for Rim Walk" }));
+    expect(field("Subtitle of Rim Walk").value).toBe("5.0 mi");
+  });
+});
+
 describe("Update from file", () => {
   const keep = async () => {
     const secret = (await newSecret())!;

@@ -1,8 +1,8 @@
 // What every file reader has to do: create a pile, then update it from a newer file without losing
-// what was decided, and without sending anything that isn't a name, a subtitle or an opaque key.
+// what was decided, and without sending anything but what `requestRow` picks and an opaque key.
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
-import { adapterOf, emptySelection, readDocument, selectRows, type PreviewRow, type Selection } from "@/client/importAdapters";
+import { adapterOf, emptySelection, readDocument, requestRow, selectRows, type PreviewRow, type Selection } from "@/client/importAdapters";
 import { newSecret, rowKeys } from "@/client/importIdentity";
 import { call } from "./support";
 
@@ -24,7 +24,7 @@ export function pileOf(session: string, adapter: string) {
   const body = async (rows: PreviewRow[]) => {
     secret ??= (await newSecret())!;
     const keys = await rowKeys(secret, rows.map((r) => r.identity!));
-    return rows.map((r, i) => ({ key: keys[i], name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}) }));
+    return rows.map((r, i) => requestRow(r, keys[i]));
   };
   const post = async (path: string, b: object) => {
     sent.push(JSON.stringify(b));
