@@ -18,7 +18,7 @@ export type Columns<K extends string> = Record<K, number | null>;
 const norm = (s: string) => s.normalize("NFD").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Whole header names only: a looser match could take a venue or a note for the name.
-export function detect<K extends string>(headers: string[], aliases: Record<K, string[]>): Columns<K> {
+export function detectColumns<K extends string>(headers: string[], aliases: Record<K, string[]>): Columns<K> {
   const labels = headers.map(norm);
   const used = new Set<number>();
   const out = {} as Columns<K>;
@@ -82,7 +82,7 @@ const BEER = {
 };
 export type BeerColumns = Columns<keyof typeof BEER>;
 
-export const detectBeerColumns = (headers: string[]): BeerColumns => detect(headers, BEER);
+export const detectBeerColumns = (headers: string[]): BeerColumns => detectColumns(headers, BEER);
 
 export function beerRowsFromSheet(sheet: Sheet, header: boolean, mapping: BeerColumns): BeerRow[] {
   const data = records(sheet, header, mapping);
@@ -118,7 +118,7 @@ const WINE = {
 };
 export type WineColumns = Columns<keyof typeof WINE>;
 
-export const detectWineColumns = (headers: string[]): WineColumns => detect(headers, WINE);
+export const detectWineColumns = (headers: string[]): WineColumns => detectColumns(headers, WINE);
 
 function vintage(v: string | undefined): Vintage {
   if (!v) return null;
