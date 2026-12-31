@@ -11,6 +11,7 @@ import { feedsAdapter, podcastsAdapter } from "./adapters/feeds";
 import { beerAdapter, wineAdapter } from "./adapters/tasting";
 import { teamsAdapter } from "./adapters/teams";
 import { trailsAdapter } from "./adapters/trails";
+import { musicAdapter } from "./adapters/music";
 
 export type Facet = string | number | boolean | null | readonly string[];
 
@@ -93,7 +94,7 @@ export type ImportAdapter = {
 export const SHEET_ACCEPT = ".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** The specialised readers New pile offers, after the plain list. */
-export const ADAPTERS: readonly ImportAdapter[] = [teamsAdapter, restaurantsAdapter, beerAdapter, wineAdapter, trailsAdapter, feedsAdapter, podcastsAdapter];
+export const ADAPTERS: readonly ImportAdapter[] = [teamsAdapter, restaurantsAdapter, beerAdapter, wineAdapter, trailsAdapter, feedsAdapter, podcastsAdapter, musicAdapter];
 export const adapterOf = (id: string | null | undefined): ImportAdapter => ADAPTERS.find((a) => a.id === id) ?? listAdapter;
 
 export async function readDocument(adapter: ImportAdapter, file: File): Promise<ImportDocument> {

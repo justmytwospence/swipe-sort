@@ -18,7 +18,7 @@ export type Columns<K extends string> = Record<K, number | null>;
 const norm = (s: string) => s.normalize("NFD").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Whole header names only: a looser match could take a venue or a note for the name.
-function detect<K extends string>(headers: string[], aliases: Record<K, string[]>): Columns<K> {
+export function detect<K extends string>(headers: string[], aliases: Record<K, string[]>): Columns<K> {
   const labels = headers.map(norm);
   const used = new Set<number>();
   const out = {} as Columns<K>;
@@ -31,7 +31,7 @@ function detect<K extends string>(headers: string[], aliases: Record<K, string[]
 }
 
 /** Each data row as a reader of its mapped cells; empty cells are undefined. */
-function records<K extends string>(sheet: Sheet, header: boolean, mapping: Columns<K>) {
+export function records<K extends string>(sheet: Sheet, header: boolean, mapping: Columns<K>) {
   const skip = header ? 1 : 0;
   return sheet.rows.slice(skip).map((r, k) => ({
     line: sheet.lines[k + skip],
@@ -47,7 +47,7 @@ function isoDate(y: number, m: number, d: number): string | undefined {
 const NUMERIC_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/;
 
 /** Dates as YYYY-MM-DD. Numeric dates are month first unless some value in the column can't be. */
-function dateReader(values: (string | undefined)[]) {
+export function dateReader(values: (string | undefined)[]) {
   const dayFirst = values.some((v) => Number(NUMERIC_DATE.exec(v ?? "")?.[1]) > 12);
   return (v: string | undefined): string | undefined => {
     if (!v) return undefined;
