@@ -5,6 +5,7 @@
 
 import type { RowProblem, Sheet } from "@/client/import";
 import { IMPORT_MAX_TEXT } from "./import";
+import { originalLink } from "./itemDetails";
 
 /** Elevation in metres, time in epoch milliseconds; null when the file has none. */
 export type GeoPoint = { lat: number; lon: number; ele: number | null; time: number | null };
@@ -25,12 +26,12 @@ export type TrailFacets = {
 /**
  * One route, track or sheet row. `identity` is fixed when the source is read, so correcting any other
  * field keeps it. For a GPS entry it is a digest of the geometry and times (`client/gpx.ts`), because
- * identities are kept on the device.
+ * identities are kept on the device. Rows with one `trailId` are one trail, whatever they are called.
  */
-export type TrailInput = TrailFacets & { identity: string; kind: TrailKind; name: string | null; segments: GeoPoint[][] };
+export type TrailInput = TrailFacets & { identity: string; kind: TrailKind; name: string | null; segments: GeoPoint[][]; trailId?: string | null; url?: string | null; lists?: string[] };
 
-/** `name` and `subtitle` can be published; `identity` and `facets` stay local. */
-export type TrailEntry = { identity: string; name: string; subtitle: string | null; facets: TrailFacets };
+/** `name` and `subtitle` can be published, `url` is for the owner; the rest stays local. */
+export type TrailEntry = { identity: string; name: string; subtitle: string | null; facets: TrailFacets; url: string | null; lists: string[] };
 
 export type TrailBuild = {
   entries: TrailEntry[];
@@ -154,6 +155,14 @@ export function gpsIdentity(kind: TrailKind, segments: GeoPoint[][]): string {
       .join(" ");
   });
   return `gps:${kind}:${lines.join("|")}`;
+}
+
+/** A page to go back to. Not a site's front page, nor a map address with the place in it. */
+export function trailLink(raw: string | null | undefined): string | null {
+  const link = originalLink(raw);
+  if (!link || /\d\.\d{3,}.*\d\.\d{3,}/.test(link)) return null;
+  const u = new URL(link);
+  return u.pathname === "/" && !u.search && !u.hash ? null : link;
 }
 
 const SAMPLES = 400;
@@ -296,6 +305,11 @@ function sameShape(a: Shape, b: Shape, sameName: boolean): { overlap: number; re
 // ---------------------------------------------------------------------------
 // Duplicates and suggestions
 
+const listsOf = (members: TrailInput[]) => [...new Set(members.flatMap((m) => m.lists ?? []))];
+
+/** What a trail is known by: its source's own ID, or the one entry. */
+const trailKey = (e: TrailInput) => (e.trailId ? `id:${e.trailId}` : e.identity);
+
 /** One entry per identity, in input order. A repeat only fills in what the first one lacks. */
 export function collapseDuplicates(inputs: TrailInput[]): { entries: TrailInput[]; duplicates: number } {
   const seen = new Map<string, TrailInput>();
@@ -311,6 +325,8 @@ export function collapseDuplicates(inputs: TrailInput[]): { entries: TrailInput[
     first.distanceM ??= e.distanceM;
     first.gainM ??= e.gainM;
     first.date ??= e.date;
+    first.url ??= e.url;
+    first.lists = listsOf([first, e]);
     if (e.completed != null) first.completed = first.completed || e.completed;
   }
   return { entries: [...seen.values()], duplicates: inputs.length - seen.size };
@@ -324,14 +340,24 @@ const sameRegion = (a: string, b: string) => !a || !b || ` ${a} `.includes(` ${b
 /**
  * Groups for the user to confirm; nothing is merged here. Between two GPS paths the shape decides, so
  * different loops stay apart even under one name. A row without a path needs the same specific name,
- * no conflicting region and, where both are known, a similar distance.
+ * no conflicting region and, where both are known, a similar distance. Rows with one trail ID count as
+ * one entry, `id:` and the ID; two IDs are never offered as one trail.
  */
 export function suggestGroups(inputs: TrailInput[]): { groups: TrailSuggestion[]; ambiguous: number; warnings: string[] } {
-  type Cluster = { members: TrailInput[]; keys: Set<string>; regions: string[]; shape: Shape | null; distanceM: number | null; reversed: string[] };
+  type Cluster = { members: TrailInput[]; keys: Set<string>; regions: string[]; shape: Shape | null; distanceM: number | null; reversed: string[]; trailId: string | null };
   const clusters: Cluster[] = [];
   let ambiguous = 0;
-  const all = ranked(collapseDuplicates(inputs).entries).map((e) => ({ e, shape: shapeOf(e.segments), key: nameKey(e.name), region: fold(e.region) }));
-  for (const { e, shape, key, region } of [...all.filter((x) => x.shape), ...all.filter((x) => !x.shape)]) {
+  const trails = collapseDuplicates(collapseDuplicates(inputs).entries.map((e) => ({ ...e, identity: trailKey(e) }))).entries;
+  const all = ranked(trails).map((e) => ({ e, shape: shapeOf(e.segments), key: nameKey(e.name), region: fold(e.region) }));
+  const withId = new Map<string, typeof all>();
+  for (const x of all) if (x.e.trailId) withId.set(x.key, [...(withId.get(x.key) ?? []), x]);
+  const alike = (c: Cluster, { e, key, region }: (typeof all)[number]) =>
+    c.keys.has(key) &&
+    (!c.trailId || !e.trailId || c.trailId === e.trailId) &&
+    c.regions.every((r) => sameRegion(r, region)) &&
+    (!c.distanceM || !e.distanceM || Math.min(c.distanceM, e.distanceM) / Math.max(c.distanceM, e.distanceM) >= 0.8);
+  for (const x of [...all.filter((x) => x.shape), ...all.filter((x) => !x.shape)]) {
+    const { e, shape, key, region } = x;
     const named = !isGeneric(key);
     let into: Cluster | null = null;
     let reversed = false;
@@ -346,18 +372,21 @@ export function suggestGroups(inputs: TrailInput[]): { groups: TrailSuggestion[]
         }
       }
     } else if (named) {
-      const fits = clusters.filter((c) => c.keys.has(key) && c.regions.every((r) => sameRegion(r, region)) && (!c.distanceM || !e.distanceM || Math.min(c.distanceM, e.distanceM) / Math.max(c.distanceM, e.distanceM) >= 0.8));
-      if (fits.length > 1) ambiguous++;
+      const fits = clusters.filter((c) => alike(c, x));
+      // Two IDs that fit one route: which of them it is, only you can say.
+      const rival = e.trailId && fits.length === 1 && withId.get(key)!.some((y) => y.e.trailId !== e.trailId && alike({ ...fits[0], trailId: null }, y));
+      if (fits.length > 1 || rival) ambiguous++;
       else into = fits[0] ?? null;
     }
     if (!into) {
-      clusters.push({ members: [e], keys: new Set(named ? [key] : []), regions: region ? [region] : [], shape, distanceM: e.distanceM, reversed: [] });
+      clusters.push({ members: [e], keys: new Set(named ? [key] : []), regions: region ? [region] : [], shape, distanceM: e.distanceM, reversed: [], trailId: e.trailId ?? null });
       continue;
     }
     into.members.push(e);
     if (named) into.keys.add(key);
     if (region) into.regions.push(region);
     into.distanceM ??= e.distanceM;
+    into.trailId ??= e.trailId ?? null;
     if (reversed) into.reversed.push(e.identity);
   }
   const groups = clusters
@@ -379,9 +408,9 @@ export function trailSubtitle(distanceM: number | null, gainM: number | null, un
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** The confirmed group of each entry. An entry named by two groups stays in the first. */
+/** The confirmed group of each trail, by `trailKey`. One named by two groups stays in the first. */
 function membership(entries: TrailInput[], groups: string[][]): { of: Map<string, number>; conflicts: number } {
-  const known = new Set(entries.map((e) => e.identity));
+  const known = new Set(entries.map(trailKey));
   const of = new Map<string, number>();
   const conflicts = new Set<string>();
   groups.forEach((ids, g) => {
@@ -399,7 +428,7 @@ const duplicateWarning = (n: number) => (n ? [`${plural(n, "exact duplicate was"
 const byName = (a: TrailEntry, b: TrailEntry) => cmp(fold(a.name), fold(b.name)) || cmp(a.identity, b.identity);
 
 /**
- * One entry per confirmed group and per ungrouped entry, by name. A group's identity is its first
+ * One entry per confirmed group, per trail ID and per other entry, by name. A group's identity is its first
  * listed member, present or not, so importing any one of its files again finds the same trail: keep
  * confirmed groups in order and append to them.
  */
@@ -408,15 +437,15 @@ export function buildTrails(inputs: TrailInput[], confirmedGroups: string[][] = 
   const { of, conflicts } = membership(entries, confirmedGroups);
   const trails = new Map<string, TrailInput[]>();
   for (const e of entries) {
-    const g = of.get(e.identity);
-    const id = g == null ? e.identity : confirmedGroups[g][0];
+    const g = of.get(trailKey(e));
+    const id = g == null ? trailKey(e) : confirmedGroups[g][0];
     const t = trails.get(id);
     if (t) t.push(e);
     else trails.set(id, [e]);
   }
   const out = [...trails].map(([identity, members]): TrailEntry => {
     const order = ranked(members);
-    const first = <K extends keyof TrailFacets>(k: K) => order.find((m) => m[k] != null)?.[k] ?? null;
+    const first = <K extends keyof TrailFacets | "url">(k: K) => order.find((m) => m[k] != null)?.[k] ?? null;
     const done = order.filter((m) => m.completed);
     const facets: TrailFacets = {
       region: first("region"),
@@ -427,7 +456,7 @@ export function buildTrails(inputs: TrailInput[], confirmedGroups: string[][] = 
       // The latest outing, or the date of a trail not done yet.
       date: (done.length ? done : order).map((m) => m.date).filter((d) => d != null).sort().at(-1) ?? null,
     };
-    return { identity, name: pickName(members) ?? "Untitled trail", subtitle: trailSubtitle(facets.distanceM, facets.gainM, units), facets };
+    return { identity, name: pickName(members) ?? "Untitled trail", subtitle: trailSubtitle(facets.distanceM, facets.gainM, units), facets, url: first("url") ?? null, lists: listsOf(order) };
   });
   return {
     entries: out.sort(byName),
@@ -444,20 +473,26 @@ const startOf = (e: TrailInput) => {
 
 /**
  * One entry per outing, oldest first: every recording, and every completed sheet row that isn't one
- * of those recordings. Outings that share a confirmed group or a name are numbered by date.
+ * of those recordings. Outings that share a confirmed group, a trail ID or a name are numbered by date.
  */
 export function buildHikes(inputs: TrailInput[], confirmedGroups: string[][] = [], units: Units = "imperial"): TrailBuild {
   const { entries, duplicates } = collapseDuplicates(inputs);
   const { of, conflicts } = membership(entries, confirmedGroups);
-  const groupName = confirmedGroups.map((_, g) => pickName(entries.filter((e) => of.get(e.identity) === g)));
+  const groupName = confirmedGroups.map((_, g) => pickName(entries.filter((e) => of.get(trailKey(e)) === g)));
 
   // One name in two regions is two trails.
   const regions = new Map<string, Set<string>>();
   for (const e of entries) if (e.region) regions.set(nameKey(e.name), (regions.get(nameKey(e.name)) ?? new Set()).add(fold(e.region)));
+  const ids = new Map<string, Set<string>>();
+  for (const e of entries) if (e.trailId) ids.set(nameKey(e.name), (ids.get(nameKey(e.name)) ?? new Set()).add(e.trailId));
   const trailOf = (e: TrailInput) => {
-    const g = of.get(e.identity);
+    const g = of.get(trailKey(e));
     if (g != null) return `group:${g}`;
+    if (e.trailId) return `id:${e.trailId}`;
     const key = nameKey(e.name);
+    // A recording has no ID: it belongs with the one that has its name, when only one does.
+    const known = ids.get(key);
+    if (known?.size === 1 && !isGeneric(key) && (regions.get(key)?.size ?? 0) <= 1) return `id:${[...known][0]}`;
     return `name:${key}:${(regions.get(key)?.size ?? 0) > 1 ? fold(e.region) : ""}`;
   };
   const trails = new Map<string, TrailInput[]>();
@@ -471,7 +506,7 @@ export function buildHikes(inputs: TrailInput[], confirmedGroups: string[][] = [
   let merged = 0;
   const outings: { e: TrailInput; start: number; entry: TrailEntry }[] = [];
   for (const [key, members] of trails) {
-    const specific = key.startsWith("group:") || !isGeneric(nameKey(members[0].name));
+    const specific = !key.startsWith("name:") || !isGeneric(nameKey(members[0].name));
     const recorded = members.filter((e) => e.kind === "recorded");
     const rows = members.filter((e) => e.kind === "text" && e.completed);
     const extra = rows.filter((r) => !(specific && recorded.some((e) => r.date == null || r.date === e.date)));
@@ -482,11 +517,16 @@ export function buildHikes(inputs: TrailInput[], confirmedGroups: string[][] = [
       const values = specific ? members.map((m) => m[k]).filter((v) => v != null) : [];
       return new Set(values.map(fold)).size === 1 ? values[0] : null;
     };
-    const base = (key.startsWith("group:") ? groupName[Number(key.slice(6))] : publicName(members[0].name)) ?? "Untitled hike";
+    // What is said about an outing, or about its trail, by rows that aren't an outing of their own.
+    const own = new Set(extra);
+    const others = specific ? members.filter((m) => m.kind !== "recorded" && !own.has(m)) : [];
+    const base = (key.startsWith("group:") ? groupName[Number(key.slice(6))] : key.startsWith("id:") ? pickName(members) : publicName(members[0].name)) ?? "Untitled hike";
     hikes.forEach(({ e, start }, i) => {
       const suffix = hikes.length > 1 ? `, outing ${i + 1}` : "";
       const facets: TrailFacets = { region: e.region ?? agreed("region"), difficulty: e.difficulty ?? agreed("difficulty"), distanceM: e.distanceM, gainM: e.gainM, completed: true, date: e.date };
-      outings.push({ e, start, entry: { identity: e.identity, name: clip(base, IMPORT_MAX_TEXT - suffix.length) + suffix, subtitle: trailSubtitle(e.distanceM, e.gainM, units), facets } });
+      const about = others.filter((m) => !m.completed || m.date == null || m.date === e.date);
+      const links = new Set(about.flatMap((m) => m.url ?? []));
+      outings.push({ e, start, entry: { identity: e.identity, name: clip(base, IMPORT_MAX_TEXT - suffix.length) + suffix, subtitle: trailSubtitle(e.distanceM, e.gainM, units), facets, url: e.url ?? (links.size === 1 ? [...links][0] : null), lists: listsOf([e, ...about]) } });
     });
   }
   const unknown = entries.filter((e) => e.kind === "unknown").length;
@@ -508,7 +548,7 @@ function inTime(a: { e: TrailInput; start: number }, b: { e: TrailInput; start: 
 // Sheet rows
 
 /** Mapped column indexes; only `name` is required. */
-export type TrailColumns = Record<"name" | "region" | "difficulty" | "distance" | "gain" | "completed" | "date", number | null>;
+export type TrailColumns = Record<"name" | "region" | "difficulty" | "distance" | "gain" | "completed" | "date" | "trailId" | "link" | "list", number | null>;
 
 const HEADERS: Record<keyof TrailColumns, string[]> = {
   name: ["name", "trail name", "trail", "hike name", "hike", "route name", "route", "activity name", "title"],
@@ -518,6 +558,10 @@ const HEADERS: Record<keyof TrailColumns, string[]> = {
   gain: ["elevation gain", "elev gain", "total elevation gain", "gain", "vertical gain", "total ascent", "ascent", "climb", "climbing"],
   completed: ["completed", "complete", "done", "hiked", "walked", "finished", "status"],
   date: ["date", "date completed", "completed on", "completed date", "completion date", "completed at", "date hiked", "hiked on", "hike date", "activity date", "start date"],
+  // Not a bare “ID”: in a log of outings that is the outing's, and would keep each one a trail of its own.
+  trailId: ["trail id", "alltrails id", "alltrails trail id", "route id"],
+  link: ["link", "url", "trail link", "trail url", "alltrails link", "alltrails url", "trail page", "web page", "website"],
+  list: ["list", "lists", "list name", "saved list", "collection", "folder"],
 };
 const UNITS: Record<string, Unit> = { mi: "mi", mile: "mi", miles: "mi", km: "km", kms: "km", kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km", m: "m", meter: "m", meters: "m", metre: "m", metres: "m", ft: "ft", foot: "ft", feet: "ft", "'": "ft", "′": "ft", yd: "yd", yds: "yd", yards: "yd" };
 
@@ -542,7 +586,7 @@ export function detectTrailColumns(headers: string[]): TrailColumns {
     }
     return null;
   };
-  return { name: pick(HEADERS.name), region: pick(HEADERS.region), difficulty: pick(HEADERS.difficulty), distance: pick(HEADERS.distance), gain: pick(HEADERS.gain), completed: pick(HEADERS.completed), date: pick(HEADERS.date) };
+  return { name: pick(HEADERS.name), region: pick(HEADERS.region), difficulty: pick(HEADERS.difficulty), distance: pick(HEADERS.distance), gain: pick(HEADERS.gain), completed: pick(HEADERS.completed), date: pick(HEADERS.date), trailId: pick(HEADERS.trailId), link: pick(HEADERS.link), list: pick(HEADERS.list) };
 }
 
 function parseNumber(raw: string): number | null {
@@ -614,7 +658,7 @@ export function trailsFromSheet(sheet: Sheet, header: boolean, mapping: TrailCol
   // “Date completed” completes the rows it dates; a plain “Date” may be when the trail was saved.
   const datesOutings = /complet|hiked|walked|finished|hike date|activity date/.test(words(label(mapping.date)).join(" "));
 
-  const bad = { distance: 0, gain: 0, completed: 0, date: 0 };
+  const bad = { distance: 0, gain: 0, completed: 0, date: 0, link: 0 };
   let ambiguous = 0;
   let guessed = 0;
   const entries: TrailInput[] = [];
@@ -653,9 +697,16 @@ export function trailsFromSheet(sheet: Sheet, header: boolean, mapping: TrailCol
     }
     if (!status && datesOutings && rawDate && parseDate(rawDate, order)) completed = true;
     const difficulty = at(r, mapping.difficulty).toLowerCase();
+    const trailId = at(r, mapping.trailId) || null;
+    const distance = at(r, mapping.distance).toLowerCase();
+    const link = at(r, mapping.link);
+    const url = trailLink(link);
+    if (link && !url) bad.link++;
+    const list = clip(at(r, mapping.list), IMPORT_MAX_TEXT);
     entries.push({
       // The source text, so units, corrections and a later “completed” don't make it a new trail.
-      identity: `text:${JSON.stringify([fold(name), fold(at(r, mapping.region)), rawDate.toLowerCase(), at(r, mapping.distance).toLowerCase()])}`,
+      // With an ID the name isn't needed, but a date in the status column tells outings apart too.
+      identity: trailId ? `text:id:${JSON.stringify([trailId, (rawDate || (parseDate(status, order) ? status : "")).toLowerCase(), distance])}` : `text:${JSON.stringify([fold(name), fold(at(r, mapping.region)), rawDate.toLowerCase(), distance])}`,
       kind: "text",
       name,
       region: clip(at(r, mapping.region), IMPORT_MAX_TEXT) || null,
@@ -665,6 +716,9 @@ export function trailsFromSheet(sheet: Sheet, header: boolean, mapping: TrailCol
       completed,
       date,
       segments: [],
+      trailId,
+      url,
+      lists: list ? [list] : [],
     });
   });
 
@@ -672,5 +726,6 @@ export function trailsFromSheet(sheet: Sheet, header: boolean, mapping: TrailCol
   if (guessed) warnings.push(`${plural(guessed, "distance or gain has", "distances or gains have")} no unit and ${guessed === 1 ? "was" : "were"} read as ${units === "metric" ? "kilometres or metres" : "miles or feet"}.`);
   if (ambiguous) warnings.push(`${plural(ambiguous, "date")} could be day or month first and ${ambiguous === 1 ? "was" : "were"} left blank.`);
   for (const [k, what] of [["distance", "distance"], ["gain", "elevation gain"], ["completed", "completion value"], ["date", "date"]] as const) if (bad[k]) warnings.push(`${plural(bad[k], what)} couldn't be read and ${bad[k] === 1 ? "was" : "were"} left blank.`);
+  if (bad.link) warnings.push(`${plural(bad.link, "link isn't", "links aren't")} a public page about one trail and ${bad.link === 1 ? "was" : "were"} left out.`);
   return { entries, errors, total: data.length, warnings };
 }

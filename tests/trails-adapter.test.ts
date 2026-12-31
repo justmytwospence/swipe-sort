@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { emptySelection, keptSelection, type Selection } from "@/client/importAdapters";
+import { emptySelection, keptSelection, requestRow, type Selection } from "@/client/importAdapters";
 import { pileOf, readRows } from "./adapter-support";
 import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
@@ -106,6 +106,17 @@ describe("trails and hikes", () => {
     expect(await within("imperial", { distance: { min: "7" } })).toEqual(["Rim Walk"]);
     expect(await within("metric", { distance: { min: "11", max: "13" } })).toEqual(["Rim Walk"]);
     expect(await within("imperial", { gain: { min: "0" } })).toEqual(["Lake Path"]);
+  });
+
+  it("offers a route walked the other way, and filters by list", async () => {
+    const back = gpx("back.gpx", `<trk><name>Afternoon Walk</name><trkseg>${Array.from({ length: 30 }, (_, i) => `<trkpt lat="${at(29 - i).lat}" lon="${at(29 - i).lon}"><time>2026-09-01T15:${10 + i}:00Z</time></trkpt>`).join("")}</trkseg></trk>`);
+    const { preview } = await readRows("trails", [planned, back]);
+    expect(preview.suggestions.map((s) => s.detail)).toEqual(["2 look like the same trail, 1 the other way round."]);
+    const sheet = new File(["Trail ID,Trail,Link,List,Completed on\n7,Rim Walk,https://trails.example.com/rim?utm_source=app,Favorites,2026-05-01\n7,Rim Walk,,Done,2026-06-01\n8,Rim Walk,,Done,2026-06-02\n"], "trails.csv");
+    const { rows, preview: listed } = await readRows("trails", [sheet], { filters: { list: ["Favorites"] } });
+    expect([rows.length, listed.rows.length, listed.suggestions]).toEqual([1, 2, []]);
+    expect(requestRow(rows[0])).toEqual({ name: "Rim Walk", details: { originalUrl: "https://trails.example.com/rim" } });
+    expect((await readRows("trails", [sheet], { choices: { kind: "hikes" } })).rows).toHaveLength(3);
   });
 
   it("ranks a list with no tracks at all", async () => {
