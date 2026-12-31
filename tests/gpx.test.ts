@@ -92,6 +92,17 @@ describe("GPX files", () => {
     }
   });
 
+  it("takes a link from the track, or else from the file", () => {
+    const at = (href: string) => `<link href="${href}"><text>x</text></link>`;
+    const page = "https://trails.example.com/trail/";
+    const of = (meta: string, body: string) => parseGpx(gpx(`<metadata>${meta}</metadata>${body}`)).entries.map((e) => e.url);
+    const own = trk("A", line(3)).replace("<trkseg>", `${at(`${page}a`)}<trkseg>`);
+    const planned = rte("B", line(3)).replace("<rtept", `${at("https://www.garmin.com/")}${at(`${page}b`)}<rtept`);
+    expect(of(at(`${page}all`), planned + own + trk("C", line(3)))).toEqual([`${page}b`, `${page}a`, `${page}all`]);
+    expect(of(`<author>${at(`${page}me`)}</author>`, trk("C", line(3)))).toEqual([null]);
+    expect(parseGpx(gpx(trk("C", line(3)))).entries[0].url).toBeNull();
+  });
+
   it("digests the identity it hands on", async () => {
     const text = gpx(trk("A", line(4, (i) => ({ time: at(i) }))) + rte("B", line(4)));
     const [a, b] = (await readGpx(text)).entries;

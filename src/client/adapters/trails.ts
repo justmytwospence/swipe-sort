@@ -1,12 +1,13 @@
 import { buildHikes, buildTrails, detectTrailColumns, suggestGroups, trailsFromSheet, trailSubtitle, type TrailColumns, type TrailEntry, type TrailFacets, type TrailInput, type TrailSuggestion, type Units } from "@/domain/trails";
+import { tidyDetails } from "@/domain/itemDetails";
 import { readGpx, type Gpx } from "../gpx";
 import type { ImportAdapter, ImportDocument, PreviewRow, Selection } from "../importAdapters";
 
 const PER = { imperial: { distance: 1609.344, gain: 0.3048, far: "miles", up: "feet" }, metric: { distance: 1000, gain: 1, far: "km", up: "m" } } as const;
 
-function facts(f: TrailFacets, units: Units): PreviewRow["facets"] {
+function facts(f: TrailFacets, lists: string[], units: Units): PreviewRow["facets"] {
   const per = PER[units];
-  return { region: f.region, difficulty: f.difficulty, completed: f.completed, date: f.date, distance: f.distanceM == null ? null : f.distanceM / per.distance, gain: f.gainM == null ? null : f.gainM / per.gain };
+  return { region: f.region, difficulty: f.difficulty, completed: f.completed, list: lists, date: f.date, distance: f.distanceM == null ? null : f.distanceM / per.distance, gain: f.gainM == null ? null : f.gainM / per.gain };
 }
 
 type Read = { inputs: TrailInput[]; notes: string[]; suggestions: TrailSuggestion[] };
@@ -49,13 +50,14 @@ export function joined(merges: string[]): string[][] {
 function toRow(e: TrailEntry, kind: string, units: Units, values: Selection["values"]): PreviewRow {
   const identity = `${kind}:${e.identity}`;
   const { distance = e.facets.distanceM, gain = e.facets.gainM } = values?.[identity] ?? {};
-  return { identity, name: e.name, subtitle: trailSubtitle(distance, gain, units), facets: facts({ ...e.facets, distanceM: distance, gainM: gain }, units) };
+  const details = tidyDetails({ originalUrl: e.url ?? undefined });
+  return { identity, name: e.name, subtitle: trailSubtitle(distance, gain, units), ...(details ? { details } : {}), facets: facts({ ...e.facets, distanceM: distance, gainM: gain }, e.lists, units) };
 }
 
 export const trailsAdapter: ImportAdapter = {
   id: "trails",
   label: "Trails and hikes",
-  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. Coordinates, times and dates are read on this device and never sent; check that the names don't say where you live.",
+  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. A link in the file is kept with the trail, only for you. Coordinates, times and dates are read on this device and never sent; check that the names don't say where you live.",
   accept: ".gpx,.csv,.tsv,.xlsx,application/gpx+xml,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   multiple: true,
   fields: [
@@ -66,6 +68,9 @@ export const trailsAdapter: ImportAdapter = {
     { key: "gain", label: "Elevation gain" },
     { key: "completed", label: "Completed" },
     { key: "date", label: "Date" },
+    { key: "trailId", label: "Trail ID" },
+    { key: "link", label: "Link" },
+    { key: "list", label: "List" },
   ],
   detect: (headers) => detectTrailColumns(headers),
   async readDocument(file) {
@@ -88,6 +93,7 @@ export const trailsAdapter: ImportAdapter = {
         { facet: "region", label: "Region", kind: "choice" },
         { facet: "difficulty", label: "Difficulty", kind: "choice" },
         ...(hikes ? [] : [{ facet: "completed", label: "Completed", kind: "choice" as const, labels: { true: "Completed", false: "Not completed" } }]),
+        { facet: "list", label: "List", kind: "choice" },
         { facet: "distance", label: `Distance, ${per.far}`, kind: "number" },
         { facet: "gain", label: `Elevation gain, ${per.up}`, kind: "number" },
         { facet: "date", label: "Date", kind: "date" },

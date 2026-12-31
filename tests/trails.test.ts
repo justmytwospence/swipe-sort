@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { parseGpx } from "@/client/gpx";
 import { toSheet } from "@/client/import";
-import { buildHikes, buildTrails, collapseDuplicates, detectTrailColumns, publicName, suggestGroups, trailsFromSheet, trailSubtitle, type TrailInput } from "@/domain/trails";
+import { buildHikes, buildTrails, collapseDuplicates, detectTrailColumns, publicName, suggestGroups, trailLink, trailsFromSheet, trailSubtitle, type TrailInput } from "@/domain/trails";
 
 type XY = [number, number];
 const LAT = 40.123456;
@@ -166,6 +166,57 @@ describe("suggested groups", () => {
   });
 });
 
+describe("source ids", () => {
+  const log = (...raw: string[][]) => rows(["Trail ID", "Trail", "Date hiked", "Link", "List"], ...raw).entries;
+  const PAGE = "https://trails.example.com/trail/us/colorado/skyline-loop--2";
+
+  it("make rows one trail without asking, and never one outing", () => {
+    const entries = log(["7", "Skyline Loop", "2024-05-01", "", "Favorites"], ["7", "Skyline (north side)", "2024-06-12", PAGE, "Summer"], ["7", "Skyline Loop", "2024-06-12", "", "Favorites"]);
+    expect(suggestGroups(entries).groups).toEqual([]);
+    const [trail, ...rest] = buildTrails(entries).entries;
+    expect(rest).toEqual([]);
+    expect(trail).toMatchObject({ identity: "id:7", name: "Skyline Loop", url: PAGE, lists: ["Favorites", "Summer"] });
+    expect(buildHikes(entries).entries.map((e) => [e.name, e.facets.date, e.lists])).toEqual([["Skyline Loop, outing 1", "2024-05-01", ["Favorites"]], ["Skyline Loop, outing 2", "2024-06-12", ["Summer", "Favorites"]]]);
+  });
+
+  it("tell outings apart by a date in the status column too", () => {
+    const { entries } = rows(["Trail ID", "Trail", "Completed"], ["7", "Skyline", "2024-05-01"], ["7", "Skyline", "2024-06-12"]);
+    expect([buildTrails(entries).entries.length, buildHikes(entries).entries.length]).toEqual([1, 2]);
+  });
+
+  it("keep different ids apart, even under one name", () => {
+    const entries = log(["7", "Skyline Loop", "2024-05-01", "", ""], ["8", "Skyline Loop", "2024-06-12", "", ""]);
+    expect(suggestGroups(entries).groups).toEqual([]);
+    expect(buildTrails(entries).entries.map((e) => e.identity)).toEqual(["id:7", "id:8"]);
+    // Which of the two a recording is, isn't guessed.
+    const both = suggestGroups([...read(plan()), ...entries]);
+    expect(both.groups).toEqual([]);
+    expect(both.ambiguous).toBe(2);
+  });
+
+  it("join a recording once confirmed, and later rows with the id by themselves", () => {
+    const [route] = read(plan());
+    const seen = log(["7", "Skyline Loop", "2024-05-01", PAGE, ""]);
+    const { groups } = suggestGroups([route, ...seen]);
+    expect(groups.map((g) => g.members)).toEqual([[route.identity, "id:7"]]);
+    const later = [route, ...seen, ...log(["7", "Skyline again", "2024-08-01", "", ""])];
+    expect(buildTrails(later, [groups[0].members]).entries).toMatchObject([{ identity: route.identity, url: PAGE }]);
+    expect(buildHikes(later, [groups[0].members]).entries).toHaveLength(2);
+  });
+
+  it("describe a recording of the same name instead of adding an outing", () => {
+    const hikes = buildHikes([...read(first()), ...log(["7", "Skyline Loop", "2024-05-01", PAGE, "Favorites"])]).entries;
+    expect(hikes).toMatchObject([{ url: PAGE, lists: ["Favorites"] }]);
+  });
+});
+
+it("keeps a link to a page, not to a front page or a place on a map", () => {
+  expect(trailLink("https://www.alltrails.com/trail/us/colorado/bear-lake-trail--2?utm_source=x")).toBe("https://www.alltrails.com/trail/us/colorado/bear-lake-trail--2");
+  for (const bad of ["https://www.garmin.com/", "https://maps.example.com/#map=14/40.12345/-105.65432", "https://maps.example.com/?at=40.12345%2C-105.65432", "http://localhost/a", "bear lake", null]) expect([bad, trailLink(bad)]).toEqual([bad, null]);
+  const r = rows(["Trail", "Link"], ["A", "https://www.garmin.com/"], ["B", ""]);
+  expect(r.warnings).toEqual(["1 link isn't a public page about one trail and was left out."]);
+});
+
 describe("names and subtitles", () => {
   it.each([
     ["Skyline Loop 2024-05-01", "Skyline Loop"],
@@ -204,8 +255,10 @@ describe("names and subtitles", () => {
 
 describe("sheet rows", () => {
   it("find their columns by header", () => {
-    expect(detectTrailColumns(["Trail Name", "Distance (km)", "Elevation Gain ft", "Date Completed", "Area", "Difficulty", "Status"])).toEqual({ name: 0, distance: 1, gain: 2, date: 3, region: 4, difficulty: 5, completed: 6 });
-    expect(detectTrailColumns(["title", "Miles", "elevationGain"])).toEqual({ name: 0, distance: 1, gain: 2, date: null, region: null, difficulty: null, completed: null });
+    expect(detectTrailColumns(["Trail Name", "Distance (km)", "Elevation Gain ft", "Date Completed", "Area", "Difficulty", "Status"])).toMatchObject({ name: 0, distance: 1, gain: 2, date: 3, region: 4, difficulty: 5, completed: 6, trailId: null });
+    expect(detectTrailColumns(["ID", "Trail ID", "Trail", "Trail URL", "List name"])).toMatchObject({ name: 2, trailId: 1, link: 3, list: 4 });
+    expect(detectTrailColumns(["ID", "Trail"]).trailId).toBeNull();
+    expect(detectTrailColumns(["title", "Miles", "elevationGain"])).toMatchObject({ name: 0, distance: 1, gain: 2, date: null, region: null, difficulty: null, completed: null });
     expect(detectTrailColumns(["Foo", "Rating"]).name).toBeNull();
   });
 

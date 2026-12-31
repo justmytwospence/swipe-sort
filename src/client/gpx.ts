@@ -2,7 +2,7 @@
 // GPX files, browser side: tracks and routes become trail inputs with a distance and, where the
 // elevation supports it, a gain. The points stay in memory for grouping and are never sent or kept.
 
-import { gpsIdentity, metresBetween, plural, type GeoPoint, type TrailInput } from "@/domain/trails";
+import { gpsIdentity, metresBetween, plural, trailLink, type GeoPoint, type TrailInput } from "@/domain/trails";
 import { ImportFileError } from "./import";
 
 export const GPX_MAX_BYTES = 25 * 1024 * 1024;
@@ -23,6 +23,15 @@ function* children(el: Element, name: string): Generator<Element> {
   for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.localName === name) yield c;
 }
 const childText = (el: Element, name: string) => children(el, name).next().value?.textContent?.trim() ?? "";
+
+/** The first usable `<link href>` directly under an element. */
+function linkOf(el: Element | undefined): string | null {
+  for (const l of el ? children(el, "link") : []) {
+    const url = trailLink(l.getAttribute("href"));
+    if (url) return url;
+  }
+  return null;
+}
 
 const DECIMAL = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 const decimal = (s: string | null, min: number, max: number): number | null => {
@@ -109,6 +118,7 @@ export function parseGpx(text: string): Gpx {
 
   const out: Gpx = { entries: [], counts: { planned: 0, recorded: 0, unknown: 0, skipped: 0, badPoints: 0 }, warnings: [] };
   const { counts } = out;
+  const source = linkOf(children(root, "metadata").next().value);
   const points = (el: Element, tag: string) => {
     const seg: GeoPoint[] = [];
     for (const c of children(el, tag)) {
@@ -138,6 +148,7 @@ export function parseGpx(text: string): Gpx {
       completed: kind === "recorded" ? true : kind === "planned" ? false : null,
       date: kind === "recorded" ? dayOf(segments) : null,
       segments,
+      url: linkOf(el) ?? source,
     });
   };
   for (const rte of children(root, "rte")) add(rte, [points(rte, "rtept")], true);
