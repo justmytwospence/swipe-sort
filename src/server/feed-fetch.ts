@@ -8,7 +8,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
-import { canonicalFeedUrl, hasFeedToken } from "@/domain/feed";
+import { canonicalFeedUrl, feedAddressProblem } from "@/domain/feed";
 import { HttpError } from "./http";
 
 export const FEED_MAX_BYTES = 5 * 1024 * 1024;
@@ -35,12 +35,19 @@ export function isPublicAddress(ip: string): boolean {
 export type FeedNetwork = {
   resolve(host: string): Promise<{ address: string; family: number }[]>;
   /** Connect to `address` and to nothing else, whatever the host name says by then. */
-  open(url: URL, address: { address: string; family: number }, signal: AbortSignal): Promise<IncomingMessage>;
+  open(url: URL, address: { address: string; family: number }, signal: AbortSignal, headers?: Record<string, string>): Promise<IncomingMessage>;
 };
+
+/** What a feed's host said about the copy you have, and the exact address it said it at. */
+export type FeedValidators = { etag?: string; lastModified?: string; url?: string };
+export type FetchedFeed = ({ text: string; notModified?: undefined } & FeedValidators) | { notModified: true; text?: undefined };
+/** A header value worth repeating: short, printable, on one line. */
+export const VALIDATOR = /^[\x20-\x7e\xa0-\xff]{1,200}$/;
+const validator = (v: string | undefined) => (v && VALIDATOR.test(v) ? v : undefined);
 
 export const network: FeedNetwork = {
   resolve: (host) => dnsLookup(host, { all: true, verbatim: true }),
-  open: (url, address, signal) =>
+  open: (url, address, signal, headers) =>
     new Promise((resolve, reject) => {
       const send = url.protocol === "https:" ? httpsRequest : httpRequest;
       const req = send(
@@ -48,7 +55,7 @@ export const network: FeedNetwork = {
         {
           signal,
           agent: false,
-          headers: { "User-Agent": "SwipeSort feed reader", Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1", "Accept-Encoding": "gzip, deflate, br" },
+          headers: { "User-Agent": "SwipeSort feed reader", Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1", "Accept-Encoding": "gzip, deflate, br", ...headers },
           lookup: (_host, options, done) => (options.all ? (done as unknown as (e: null, a: typeof address[]) => void)(null, [address]) : done(null, address.address, address.family)),
         },
         resolve,
@@ -100,24 +107,38 @@ function decode(body: Buffer, type: string): string {
   }
 }
 
-/** The text of a public feed and the address it came from in the end. */
-export async function fetchFeed(raw: string, net: FeedNetwork = network, timeout = TIMEOUT_MS): Promise<{ text: string }> {
+/**
+ * The text of a public feed, or that it hasn't changed since the copy `since` describes. Validators go
+ * only to the address that gave them, so `url` says which when a redirect led away from the one asked for.
+ */
+export async function fetchFeed(raw: string, since: FeedValidators | null = null, net: FeedNetwork = network, timeout = TIMEOUT_MS): Promise<FetchedFeed> {
   const start = canonicalFeedUrl(raw);
-  if (!start) throw refused("Enter the feed's address, starting with https://.");
-  if (hasFeedToken(start)) throw refused("That address looks private to you, so SwipeSort won't send it anywhere. Save the feed and choose the file instead.");
+  const problem = feedAddressProblem(raw);
+  if (!start || problem) throw refused(problem!);
+  const known = since && canonicalFeedUrl(since.url ?? start);
+  const [etag, modified] = [validator(since?.etag), validator(since?.lastModified)];
+  const conditions = { ...(etag ? { "If-None-Match": etag } : {}), ...(modified ? { "If-Modified-Since": modified } : {}) };
   const signal = AbortSignal.timeout(timeout);
   try {
     let url = new URL(start);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (url.port) throw unreachable();
-      const res = await net.open(url, await publicAddress(url, net), signal);
+      const asked = url.href === known && !!(etag || modified);
+      const res = await net.open(url, await publicAddress(url, net), signal, asked ? conditions : {});
       const status = res.statusCode ?? 0;
+      if (status === 304) {
+        res.destroy();
+        if (asked) return { notModified: true };
+        throw unreachable();
+      }
       if (status >= 300 && status < 400 && res.headers.location) {
         res.destroy();
         const next = canonicalFeedUrl(new URL(res.headers.location, url).href);
         if (!next) throw unreachable();
         // Never from https down to http, where anyone on the way could answer.
         if (url.protocol === "https:" && next.startsWith("http:")) throw unreachable();
+        const odd = feedAddressProblem(next);
+        if (odd) throw refused(odd);
         url = new URL(next);
         continue;
       }
@@ -129,7 +150,8 @@ export async function fetchFeed(raw: string, net: FeedNetwork = network, timeout
         res.destroy();
         throw tooLarge();
       }
-      return { text: decode(await readBody(res), res.headers["content-type"] ?? "") };
+      const text = decode(await readBody(res), res.headers["content-type"] ?? "");
+      return { text, etag: validator(res.headers.etag), lastModified: validator(res.headers["last-modified"]), ...(url.href === start ? {} : { url: url.href }) };
     }
     throw unreachable();
   } catch (e) {
