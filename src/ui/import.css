@@ -235,6 +235,26 @@
   border-color: var(--line-2);
   background: var(--bg);
 }
+.im-shaped {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.im-shaped .input {
+  flex: 1;
+  min-width: 0;
+}
+.im-outline {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .im-amounts {
   grid-column: 2 / -1;
   display: flex;
@@ -289,6 +309,7 @@
     gap: 0 8px;
   }
   .im-rows li > .input + .input,
+  .im-rows li > .im-shaped + .input,
   .im-rows li > span + span + span {
     grid-column: 2;
     color: var(--ink-2);

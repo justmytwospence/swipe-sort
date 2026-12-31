@@ -128,6 +128,8 @@ describe("New pile from trails", () => {
     const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
     await screen.findByLabelText("Name of Rim Walk");
     const type = (name: string, value: string) => (fireEvent.change(field(name), { target: { value } }), fireEvent.blur(field(name)));
+    // Only the row with a route has an outline.
+    expect(screen.getByLabelText("Preview").querySelectorAll("svg.im-outline")).toHaveLength(1);
 
     for (const bad of ["-3", "far", "1e9", "."]) {
       type("Distance of Rim Walk, miles", bad);
@@ -146,7 +148,7 @@ describe("New pile from trails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create pile" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     const body = last<ImportRequest>();
-    expect(body.rows.map((r) => [r.name, r.subtitle])).toEqual([["Bend", expect.stringContaining("mi")], ["Rim Walk", "1,200 ft gain"]]);
+    expect(body.rows.map((r) => [r.name, r.subtitle, !!r.details?.outline])).toEqual([["Bend", expect.stringContaining("mi"), true], ["Rim Walk", "1,200 ft gain", false]]);
     await waitFor(async () => expect(Object.values((await keptImport("me", body.importId))!.selection.values!)).toEqual([{ distance: null, gain: expect.closeTo(365.76) }]));
 
     fireEvent.click(screen.getByRole("button", { name: "Use the file's numbers for Rim Walk" }));

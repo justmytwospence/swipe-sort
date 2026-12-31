@@ -1,11 +1,11 @@
 // Trails and hikes from GPS files and mapped sheets: collapse repeated outings, suggest which entries
 // are the same trail, and build one entry per trail or per outing. Everything here runs in the
 // browser. Coordinates, timestamps and dates are private: they stay in `TrailInput` and `facets.date`,
-// and never reach a name, a subtitle or a warning.
+// and never reach a name, a subtitle, an outline or a warning.
 
 import type { RowProblem, Sheet } from "@/client/import";
 import { IMPORT_MAX_TEXT } from "./import";
-import { originalLink } from "./itemDetails";
+import { originalLink, OUTLINE_MAX_POINTS, OUTLINE_SIZE } from "./itemDetails";
 
 /** Elevation in metres, time in epoch milliseconds; null when the file has none. */
 export type GeoPoint = { lat: number; lon: number; ele: number | null; time: number | null };
@@ -30,8 +30,8 @@ export type TrailFacets = {
  */
 export type TrailInput = TrailFacets & { identity: string; kind: TrailKind; name: string | null; segments: GeoPoint[][]; trailId?: string | null; url?: string | null; lists?: string[] };
 
-/** `name` and `subtitle` can be published, `url` is for the owner; the rest stays local. */
-export type TrailEntry = { identity: string; name: string; subtitle: string | null; facets: TrailFacets; url: string | null; lists: string[] };
+/** `name` and `subtitle` can be published, `url` and `outline` are for the owner; the rest stays local. */
+export type TrailEntry = { identity: string; name: string; subtitle: string | null; facets: TrailFacets; url: string | null; outline: number[][] | null; lists: string[] };
 
 export type TrailBuild = {
   entries: TrailEntry[];
@@ -155,6 +155,116 @@ export function gpsIdentity(kind: TrailKind, segments: GeoPoint[][]): string {
       .join(" ");
   });
   return `gps:${kind}:${lines.join("|")}`;
+}
+
+/** A path shorter than this many metres across is someone standing still. */
+const MIN_OUTLINE_M = 10;
+
+type XY = { x: number; y: number };
+
+/** How far each point is from the line its neighbours would make without it (Douglas-Peucker), so the most telling can go first. */
+function weights(line: XY[]): number[] {
+  const out = line.map(() => 0);
+  const todo: [number, number, number][] = [[0, line.length - 1, Infinity]];
+  for (let part = todo.pop(); part; part = todo.pop()) {
+    const [from, to, most] = part;
+    const [a, b] = [line[from], line[to]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const d2 = dx * dx + dy * dy;
+    let far = 0;
+    let at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const t = d2 ? Math.min(1, Math.max(0, ((line[i].x - a.x) * dx + (line[i].y - a.y) * dy) / d2)) : 0;
+      const d = Math.hypot(line[i].x - a.x - t * dx, line[i].y - a.y - t * dy);
+      if (d > far) [far, at] = [d, i];
+    }
+    if (at < 0) continue;
+    out[at] = Math.min(far, most);
+    todo.push([from, at, out[at]], [at, to, out[at]]);
+  }
+  return out;
+}
+
+/**
+ * The shape of a path as `ItemDetails.outline`: north up, in a box of whole numbers that says neither
+ * where it is nor how big. Gaps stay gaps. Null when there is no shape to show.
+ */
+export function routeOutline(segments: GeoPoint[][]): number[][] | null {
+  const o = segments.find((s) => s.length)?.[0];
+  if (!o) return null;
+  let [south, north] = [90, -90];
+  for (const seg of segments) for (const p of seg) [south, north] = [Math.min(south, p.lat), Math.max(north, p.lat)];
+  const k = Math.cos(((south + north) / 2) * RAD);
+  const M = RAD * 6371008.8;
+  const lines = segments.map((seg) => seg.map((p): XY => ({ x: wrap(p.lon - o.lon) * k * M, y: (o.lat - p.lat) * M })));
+  const boxOf = (all: XY[][]) => {
+    const b = { x: Infinity, y: Infinity, w: -Infinity, h: -Infinity };
+    for (const l of all) for (const p of l) [b.x, b.y, b.w, b.h] = [Math.min(b.x, p.x), Math.min(b.y, p.y), Math.max(b.w, p.x), Math.max(b.h, p.y)];
+    return { x: b.x, y: b.y, w: b.w - b.x, h: b.h - b.y, size: Math.max(b.w - b.x, b.h - b.y) };
+  };
+  const whole = boxOf(lines);
+  if (whole.size < MIN_OUTLINE_M) return null;
+
+  // A line needs its two ends; one that closes also needs a point between them. The longest go first.
+  let room = OUTLINE_MAX_POINTS;
+  const kept = lines
+    .map((line, i) => ({ line, i, length: line.reduce((n, p, j) => (j ? n + Math.hypot(p.x - line[j - 1].x, p.y - line[j - 1].y) : 0), 0) }))
+    .filter((l) => l.length > 0)
+    .sort((a, b) => b.length - a.length || a.i - b.i)
+    .flatMap((l) => {
+      const [a, b] = [l.line[0], l.line[l.line.length - 1]];
+      const least = Math.hypot(a.x - b.x, a.y - b.y) < whole.size * 0.02 ? 3 : 2;
+      if (room < least) return [];
+      room -= least;
+      return [{ ...l, least }];
+    })
+    .sort((a, b) => a.i - b.i);
+  const box = boxOf(kept.map((l) => l.line));
+  const scale = OUTLINE_SIZE / box.size;
+
+  const ready = kept.map(({ line, least }) => {
+    const pts: XY[] = [];
+    // Steps too small to draw go first: a day's track has tens of thousands of points.
+    line.forEach((p, i) => {
+      const q = { x: (p.x - box.x) * scale + (OUTLINE_SIZE - box.w * scale) / 2, y: (p.y - box.y) * scale + (OUTLINE_SIZE - box.h * scale) / 2 };
+      const last = pts[pts.length - 1];
+      if (!last || i === line.length - 1 || Math.hypot(q.x - last.x, q.y - last.y) >= 0.2) pts.push(q);
+    });
+    const w = weights(pts);
+    w[0] = w[pts.length - 1] = Infinity;
+    if (least === 3) {
+      let top = 1;
+      for (let i = 2; i < pts.length - 1; i++) if (w[i] > w[top]) top = i;
+      w[top] = Infinity;
+    }
+    return { pts, w };
+  });
+  // Bends of less than a unit don't show. Equal ones, as on switchbacks, are thinned evenly rather than from one end.
+  const spread = (i: number) => (i * 0.618034) % 1;
+  const chosen = ready.map(() => new Set<number>());
+  ready
+    .flatMap(({ w }, l) => w.map((d, i) => ({ d, l, i })))
+    .filter(({ d }) => d >= 0.75)
+    .sort((a, b) => (a.d === b.d ? spread(a.i) - spread(b.i) : b.d - a.d))
+    .slice(0, OUTLINE_MAX_POINTS)
+    .forEach(({ l, i }) => chosen[l].add(i));
+  const out = ready.flatMap(({ pts }, l) => {
+    const line: number[] = [];
+    pts.forEach((p, i) => {
+      const [x, y] = [Math.round(p.x) + 0, Math.round(p.y) + 0]; // never -0
+      if (chosen[l].has(i) && (line.at(-2) !== x || line.at(-1) !== y)) line.push(x, y);
+    });
+    return line.length > 3 ? [line] : [];
+  });
+  return out.length ? out : null;
+}
+
+const drawn = new WeakMap<GeoPoint[][], number[][] | null>();
+/** Drawn once per path, not for each choice made about it. */
+function outlineOf(e: TrailInput | undefined): number[][] | null {
+  if (!e) return null;
+  if (!drawn.has(e.segments)) drawn.set(e.segments, routeOutline(e.segments));
+  return drawn.get(e.segments)!;
 }
 
 /** A page to go back to. Not a site's front page, nor a map address with the place in it. */
@@ -427,6 +537,13 @@ const conflictWarning = (n: number) => (n ? [`${plural(n, "entry is", "entries a
 const duplicateWarning = (n: number) => (n ? [`${plural(n, "exact duplicate was", "exact duplicates were")} merged.`] : []);
 const byName = (a: TrailEntry, b: TrailEntry) => cmp(fold(a.name), fold(b.name)) || cmp(a.identity, b.identity);
 
+/** The path to draw for a trail: the first by rank that is about as long as the longest, since a recording may start late. */
+function mostComplete(order: TrailInput[]): TrailInput | undefined {
+  const paths = order.filter((m) => m.segments.length);
+  const longest = Math.max(...paths.map((m) => m.distanceM ?? 0));
+  return paths.find((m) => (m.distanceM ?? 0) >= longest * 0.9);
+}
+
 /**
  * One entry per confirmed group, per trail ID and per other entry, by name. A group's identity is its first
  * listed member, present or not, so importing any one of its files again finds the same trail: keep
@@ -456,7 +573,7 @@ export function buildTrails(inputs: TrailInput[], confirmedGroups: string[][] = 
       // The latest outing, or the date of a trail not done yet.
       date: (done.length ? done : order).map((m) => m.date).filter((d) => d != null).sort().at(-1) ?? null,
     };
-    return { identity, name: pickName(members) ?? "Untitled trail", subtitle: trailSubtitle(facets.distanceM, facets.gainM, units), facets, url: first("url") ?? null, lists: listsOf(order) };
+    return { identity, name: pickName(members) ?? "Untitled trail", subtitle: trailSubtitle(facets.distanceM, facets.gainM, units), facets, url: first("url") ?? null, outline: outlineOf(mostComplete(order)), lists: listsOf(order) };
   });
   return {
     entries: out.sort(byName),
@@ -526,7 +643,7 @@ export function buildHikes(inputs: TrailInput[], confirmedGroups: string[][] = [
       const facets: TrailFacets = { region: e.region ?? agreed("region"), difficulty: e.difficulty ?? agreed("difficulty"), distanceM: e.distanceM, gainM: e.gainM, completed: true, date: e.date };
       const about = others.filter((m) => !m.completed || m.date == null || m.date === e.date);
       const links = new Set(about.flatMap((m) => m.url ?? []));
-      outings.push({ e, start, entry: { identity: e.identity, name: clip(base, IMPORT_MAX_TEXT - suffix.length) + suffix, subtitle: trailSubtitle(e.distanceM, e.gainM, units), facets, url: e.url ?? (links.size === 1 ? [...links][0] : null), lists: listsOf([e, ...about]) } });
+      outings.push({ e, start, entry: { identity: e.identity, name: clip(base, IMPORT_MAX_TEXT - suffix.length) + suffix, subtitle: trailSubtitle(e.distanceM, e.gainM, units), facets, url: e.url ?? (links.size === 1 ? [...links][0] : null), outline: outlineOf(e), lists: listsOf([e, ...about]) } });
     });
   }
   const unknown = entries.filter((e) => e.kind === "unknown").length;

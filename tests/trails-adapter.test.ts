@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptySelection, keptSelection, requestRow, type Selection } from "@/client/importAdapters";
+import { OUTLINE_MAX_POINTS } from "@/domain/itemDetails";
 import { pileOf, readRows } from "./adapter-support";
 import { freshDb, seedAccount, sessionFor, testEnv } from "./support";
 
@@ -58,6 +59,7 @@ describe("trails and hikes", () => {
     const start = [planned, first, second, other];
     const merges = [(await readRows("trails", start)).preview.suggestions[0].id];
     const skyline = (await readRows("trails", start, { merges })).rows.find((r) => r.name === "Skyline Trail")!;
+    expect(skyline.details!.outline!.flat().length).toBeLessThanOrEqual(2 * OUTLINE_MAX_POINTS);
     const chosen: Selection = { ...emptySelection(), merges, values: { [skyline.identity!]: { distance: 10 * 1609.344, gain: null } }, edits: { [skyline.identity!]: { name: "Skyline" } } };
     const a = await readRows("trails", start, chosen);
     const pile = pileOf(session, "trails");
@@ -72,6 +74,7 @@ describe("trails and hikes", () => {
     expect(await pile.update(b.rows)).toMatchObject({ added: [{ name: "Skyline Trail" }], renamed: [], removed: [], unchanged: 2 });
     const now = await pile.get();
     expect(now.events).toHaveLength(1);
+    expect(now.items.filter((i: { image: { url: string } | null }) => i.image?.url.startsWith("/api/artwork/"))).toHaveLength(3);
 
     const points = [0, 1].flatMap((i) => [at(i).lat, at(i).lon]);
     const encoded = [...points.map((n) => Math.round(n * 1e6)), Date.parse("2026-05-01T15:00:00Z") / 1000].map((n) => n.toString(36));
