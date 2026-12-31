@@ -1,6 +1,6 @@
 "use client";
 // GPX files, browser side: tracks and routes become trail inputs with a distance and, where the
-// elevation supports it, a gain. The points stay in memory for grouping and are never sent.
+// elevation supports it, a gain. The points stay in memory for grouping and are never sent or kept.
 
 import { gpsIdentity, metresBetween, plural, type GeoPoint, type TrailInput } from "@/domain/trails";
 import { ImportFileError } from "./import";
@@ -151,4 +151,17 @@ export function parseGpx(text: string): Gpx {
   if (counts.unknown) warnings.push(`${plural(counts.unknown, "track has", "tracks have")} no timestamps, so ${counts.unknown === 1 ? "it" : "they"} may be planned or recorded.`);
   if (flat) warnings.push(`${plural(flat, "track or route has", "tracks or routes have")} too little elevation data for a gain.`);
   return out;
+}
+
+/**
+ * `parseGpx`, with each identity digested. The choices you make are kept on this device under
+ * identities, and those hold the whole route and its times.
+ */
+export async function readGpx(text: string): Promise<Gpx> {
+  const gpx = parseGpx(text);
+  // Without Web Crypto nothing is kept either (`newSecret`), so the identity never leaves memory.
+  if (typeof crypto === "undefined" || !crypto.subtle) return gpx;
+  const enc = new TextEncoder();
+  const digest = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { ...gpx, entries: await Promise.all(gpx.entries.map(async (e) => ({ ...e, identity: `gps:${await digest(e.identity)}` }))) };
 }

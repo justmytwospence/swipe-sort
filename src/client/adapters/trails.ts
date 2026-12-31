@@ -1,5 +1,5 @@
 import { buildHikes, buildTrails, detectTrailColumns, suggestGroups, trailsFromSheet, type TrailColumns, type TrailEntry, type TrailFacets, type TrailInput, type TrailSuggestion, type Units } from "@/domain/trails";
-import { parseGpx, type Gpx } from "../gpx";
+import { readGpx, type Gpx } from "../gpx";
 import type { ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
 
 const PER = { imperial: { distance: 1609.344, gain: 0.3048, far: "miles", up: "feet" }, metric: { distance: 1000, gain: 1, far: "km", up: "m" } } as const;
@@ -49,7 +49,7 @@ export function joined(merges: string[]): string[][] {
 export const trailsAdapter: ImportAdapter = {
   id: "trails",
   label: "Trails and hikes",
-  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. Routes, times and places are read on this device and never sent; check that the names don't say where you live.",
+  hint: "GPX files, several at once, or a spreadsheet of trails. Rank each trail once, or each time you hiked. Coordinates, times and dates are read on this device and never sent; check that the names don't say where you live.",
   accept: ".gpx,.csv,.tsv,.xlsx,application/gpx+xml,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   multiple: true,
   fields: [
@@ -63,7 +63,7 @@ export const trailsAdapter: ImportAdapter = {
   ],
   detect: (headers) => detectTrailColumns(headers),
   async readDocument(file) {
-    return /\.gpx$/i.test(file.name) ? parseGpx(await file.text()) : null;
+    return /\.gpx$/i.test(file.name) ? readGpx(await file.text()) : null;
   },
   parse(docs, selection) {
     const units: Units = selection.choices.units === "metric" ? "metric" : "imperial";

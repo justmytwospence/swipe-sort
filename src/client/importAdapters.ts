@@ -123,8 +123,18 @@ export function requestRow(r: PreviewRow, key?: string): ImportRow {
   return { name: r.name, ...(r.subtitle ? { subtitle: r.subtitle } : {}), ...(image ? { imageUrl: image } : {}), ...(details ? { details } : {}), ...(key ? { key } : {}) };
 }
 
+/** A GPS identity from before they were digests: the route itself. */
+const RAW_ROUTE = /gps:(planned|recorded|unknown):/;
+const withoutRoutes = (s: Selection): Selection => {
+  const edits = Object.fromEntries(Object.entries(s.edits).filter(([id]) => !RAW_ROUTE.test(id)));
+  return { ...s, merges: s.merges.filter((id) => !RAW_ROUTE.test(id)), left: s.left.filter((id) => !RAW_ROUTE.test(id)), edits };
+};
+
 /** The selection to keep once `preview` has been imported. */
-export const keptSelection = (s: Selection, preview: AdapterPreview | null): Selection => (preview?.sources?.length ? { ...s, sources: [...new Set([...(s.sources ?? []), ...preview.sources])] } : s);
+export function keptSelection(selection: Selection, preview: AdapterPreview | null): Selection {
+  const s = withoutRoutes(selection);
+  return preview?.sources?.length ? { ...s, sources: [...new Set([...(s.sources ?? []), ...preview.sources])] } : s;
+}
 
 const NONE = "";
 const valuesOf = (v: Facet): string[] => (v == null ? [NONE] : Array.isArray(v) ? (v.length ? [...v] : [NONE]) : [String(v)]);
