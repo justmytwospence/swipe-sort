@@ -5,7 +5,7 @@
 import { importImageUrl } from "@/domain/import";
 import { fold, named, type Listen } from "@/domain/music";
 import { ImportFileError, type Sheet } from "./import";
-import { dateReader, detect, records, type Columns } from "./tasting-import";
+import { dateReader, detectColumns, records, type Columns } from "./tasting-import";
 
 const MAX_JSON_BYTES = 50 * 1024 * 1024;
 /** Shorter than this and Spotify itself doesn't count it as a play. */
@@ -80,7 +80,7 @@ const MUSIC = {
 export type MusicColumns = Columns<keyof typeof MUSIC | "image">;
 
 /** A column of images is never taken for covers by its name: those would be sent. */
-export const detectMusicColumns = (headers: string[]): MusicColumns => ({ ...detect(headers, MUSIC), image: null });
+export const detectMusicColumns = (headers: string[]): MusicColumns => ({ ...detectColumns(headers, MUSIC), image: null });
 
 const CLOCK = /[T ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(am|pm)?.*$/i;
 

@@ -1,11 +1,12 @@
 import { originalLink } from "@/domain/itemDetails";
 import { withSuffix } from "@/domain/rollup";
 import { ApiError, post } from "../api";
-import { parseFeed, type ParsedFeed } from "../feed-xml";
-import { ImportFileError } from "../import";
+import { parseFeed, type FeedItem, type ParsedFeed } from "../feed-xml";
+import { fileKind, ImportFileError } from "../import";
 import type { FilterDef, ImportAdapter, ImportDocument, PreviewRow } from "../importAdapters";
 import { detectListeningColumns, listeningFromSheet, type Listening, type ListeningColumns, type ListeningStatus } from "../listening";
 import { parseOpml, type Opml } from "../opml";
+import { articleLink, detectSavedColumns, savedFromSheet, type SavedColumns } from "../saved-articles";
 
 type FeedData = { opml: Opml } | { feed: ParsedFeed; url: string | null };
 const data = (d: ImportDocument) => d.data as FeedData | undefined;
@@ -48,6 +49,24 @@ function lineOf(names: (string | null)[], facts: (string | null)[]): string | nu
 /** The feeds the items come from, to know a newer version by when it shares none of them. */
 const sourcesOf = (docs: ImportDocument[]) => [...new Set(feeds(docs).flatMap((f) => f.feed.scope || []))];
 
+const articleRow = (i: { identity: string; name: string | null; subtitle: string | null; facets: Pick<FeedItem["facets"], "date" | "updated" | "link"> }, publication: string | null): PreviewRow => {
+  const originalUrl = originalLink(i.facets.link);
+  return {
+    identity: `item:${i.identity}`,
+    ...named(i.name, "Untitled article"),
+    subtitle: lineOf([publication, i.subtitle !== publication ? i.subtitle : null], [publishedOn(i.facets)]),
+    ...(originalUrl ? { details: { originalUrl } } : {}),
+    facets: { publication, date: i.facets.date?.slice(0, 10) ?? null },
+  };
+};
+
+/** The values given exactly once: one that many items share says nothing about which. */
+function once(values: (string | null)[]): string[] {
+  const counts = new Map<string, number>();
+  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].flatMap(([v, n]) => (n === 1 ? v : []));
+}
+
 function subscriptions(docs: ImportDocument[], untitled: string): PreviewRow[] {
   const seen = new Map<string, PreviewRow>();
   for (const f of opmls(docs).flatMap((o) => o.feeds)) {
@@ -68,21 +87,28 @@ function notesOf(docs: ImportDocument[]): string[] {
   ];
 }
 
-const ACCEPT = ".opml,.xml,.rss,.atom,text/x-opml,application/rss+xml,application/atom+xml,application/xml,text/xml";
+const ACCEPT =
+  ".opml,.xml,.rss,.atom,text/x-opml,application/rss+xml,application/atom+xml,application/xml,text/xml,.csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const FOLDER: FilterDef = { facet: "folder", label: "Folder", kind: "choice" };
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 export const feedsAdapter: ImportAdapter = {
   id: "feeds",
   label: "Blogs and articles",
-  hint: "The OPML file your reader exports, or a saved RSS or Atom feed. Rank the feeds to decide what to keep, or their articles. Nothing is unsubscribed, and feed addresses and folders stay on this device.",
+  hint: "The OPML file your reader exports, a saved RSS or Atom feed, or a spreadsheet of saved articles. Rank the feeds to decide what to keep, or their articles. Nothing is unsubscribed, and feed addresses and folders stay on this device.",
   accept: ACCEPT,
   multiple: true,
   // A feed lists only its latest items: an article that dropped off it isn't gone.
   keepsMissing: true,
-  fields: [],
-  detect: () => ({}),
-  readDocument: async (file) => (await readXmlFile(file)) ?? Promise.reject(new ImportFileError("Choose an .opml, .xml, .rss or .atom file.")),
+  fields: [
+    { key: "title", label: "Title", required: true },
+    { key: "link", label: "Link" },
+    { key: "publication", label: "Publication" },
+    { key: "author", label: "Author" },
+    { key: "date", label: "Date published" },
+  ],
+  detect: (headers) => detectSavedColumns(headers),
+  readDocument: async (file) => (await readXmlFile(file)) ?? (fileKind(file.name) ? null : Promise.reject(new ImportFileError("Choose an .opml, .xml, .rss, .atom, .csv, .tsv or .xlsx file."))),
   remote: { label: "Get articles", list: remotes, read: readRemote },
   parse(docs, selection) {
     const subs = subscriptions(docs, "Untitled feed");
@@ -92,18 +118,19 @@ export const feedsAdapter: ImportAdapter = {
       f.feed.items.flatMap((i): PreviewRow[] => {
         if (seen.has(i.identity)) return [];
         seen.add(i.identity);
-        const originalUrl = originalLink(i.facets.link);
-        return [
-          {
-            identity: `item:${i.identity}`,
-            ...named(i.name, "Untitled article"),
-            subtitle: lineOf([f.title, i.subtitle !== f.title ? i.subtitle : null], [publishedOn(i.facets)]),
-            ...(originalUrl ? { details: { originalUrl } } : {}),
-            facets: { publication: f.title, date: i.facets.date?.slice(0, 10) ?? null },
-          },
-        ];
+        return [articleRow(i, f.title)];
       }),
     );
+    // A saved article is also a feed's only by its address, and the feed's item is the one to keep.
+    const saved = docs.flatMap((d) => (d.sheet ? [savedFromSheet(d.sheet, d.header, d.mapping as SavedColumns)] : []));
+    const links = new Set(feeds(docs).flatMap((f) => once(f.feed.items.map((i) => articleLink(i.facets.link)))));
+    let both = 0;
+    for (const i of saved.flatMap((s) => s.rows)) {
+      if (seen.has(i.identity)) continue;
+      seen.add(i.identity);
+      if (links.has(i.identity)) both++;
+      else articles.push(articleRow(i, i.facets.publication));
+    }
     const isFeeds = kind === "feeds";
     return {
       rows: isFeeds ? subs : articles,
@@ -111,8 +138,8 @@ export const feedsAdapter: ImportAdapter = {
       filters: isFeeds ? [FOLDER] : [{ facet: "publication", label: "Publication", kind: "choice" }, { facet: "date", label: "Published", kind: "date" }],
       suggestions: [],
       summary: isFeeds ? count(subs.length, "feed", "feeds") : count(articles.length, "article", "articles"),
-      notes: notesOf(docs),
-      errors: !isFeeds && !articles.length ? ["No articles yet. Get them for a feed above, or add its saved file."] : [],
+      notes: [...notesOf(docs), ...saved.flatMap((s) => s.warnings), ...(both ? [`Saved articles that are also in a feed, counted once: ${both}`] : [])],
+      errors: !isFeeds && !articles.length ? ["No articles yet. Get them for a feed above, or add its saved file or a list of saved articles."] : [],
       questions: isFeeds ? ["Which would you rather keep?"] : ["Which did you get more out of?"],
       name: isFeeds ? "Feeds" : "Articles",
       ...(isFeeds ? {} : { sources: sourcesOf(docs) }),
@@ -127,7 +154,7 @@ export const podcastsAdapter: ImportAdapter = {
   id: "podcasts",
   label: "Podcasts",
   hint: "The OPML file your podcast app exports, a listening history as a spreadsheet, or a saved feed. Rank shows or episodes. Subscribing isn't counted as listening, and no audio is ever loaded.",
-  accept: `${ACCEPT},.csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
+  accept: ACCEPT,
   multiple: true,
   keepsMissing: true,
   fields: [

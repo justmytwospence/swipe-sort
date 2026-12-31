@@ -94,6 +94,44 @@ describe("feeds and podcasts", () => {
     expect(feedsAdapter.parse([webDoc("https://alpha.example/feed", rss("Alpha", []))], { ...emptySelection(), choices: { kind: "feeds" } }).sources).toBeUndefined();
   });
 
+  it("reads a list of saved articles, which are a feed's only by their address", async () => {
+    const list = (...rows: string[]) => new File([`Title,URL,Publication,Author,Published\n${rows.join("\n")}\n`], "saved.csv");
+    const saved = list(
+      "On Walking,https://essays.example/walking?utm_source=app,Essays,Jane,2026-03-04",
+      "On walking (again),https://essays.example/walking#top,Essays,,",
+      'Same Title,,Essays,Ann,"Mar 5, 2026"',
+      "Same Title,,Other,,yesterday",
+      ",,Essays,,",
+      "One,https://x.example/1,,,",
+      "Two,https://y.example/2,Alpha,,",
+      "Private,https://essays.example/p?token=abc,Essays,,",
+    );
+    const { rows, preview } = await readRows("feeds", [saved]);
+    expect(rows.map((r) => [r.name, r.subtitle, r.details?.originalUrl])).toEqual([
+      ["On Walking", "Essays · Jane · Mar 4, 2026", "https://essays.example/walking"],
+      ["Same Title", "Essays · Ann · Mar 5, 2026", undefined],
+      ["Same Title", "Other", undefined],
+      ["One", null, "https://x.example/1"],
+      ["Two", "Alpha", "https://y.example/2"],
+      ["Private", "Essays", undefined],
+    ]);
+    expect(preview.notes).toEqual(["Skipped rows without a usable title or link: 1", "Repeated articles merged: 1", "Dates that couldn't be read: 1"]);
+    const pile = pileOf(session, "feeds");
+    await pile.create(rows);
+    expect(await pile.update((await readRows("feeds", [list("On Walking,https://essays.example/walking,Essays,Jane,2026-03-04", "New,https://essays.example/new,Essays,,")])).rows, { keepMissing: true })).toMatchObject({ added: [{ name: "New" }], unchanged: 1 });
+    expect(pile.sent.join()).not.toMatch(/token|utm_/);
+
+    // Same address: one item, the feed's, as it already is in a pile. Same title: two.
+    const feed = feedFile("Alpha", [["1", "One, as published", "2026-01-01"], ["2", "Two", "2026-02-01"]]);
+    const alone = await readRows("feeds", [feed]);
+    const both = await readRows("feeds", [saved, feed]);
+    expect(both.rows.map((r) => r.name)).toEqual(["One, as published", "Two", "On Walking", "Same Title", "Same Title", "Two", "Private"]);
+    expect(both.rows.slice(0, 2)).toEqual(alone.rows);
+    expect(both.preview.notes).toContain("Saved articles that are also in a feed, counted once: 1");
+    expect(new Set(both.rows.map((r) => r.identity)).size).toBe(7);
+    await expect(readRows("feeds", [new File(["x"], "notes.pdf")])).rejects.toThrow("Choose an .opml");
+  });
+
   it("never uses a file name for a feed without a title", async () => {
     const { rows } = await readRows("feeds", [new File([rss("site.example", [["1", "One", "2026-01-01"], ["2", "Two", "2026-02-01"]])], "home-secret.xml")]);
     expect(rows.map((r) => [r.name, r.subtitle])).toEqual([["One", "Jan 1, 2026"], ["Two", "Feb 1, 2026"]]);
